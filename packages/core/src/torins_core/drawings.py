@@ -520,14 +520,37 @@ def _roof(sh: Sheet, model: dict, lv: dict) -> None:
     sh.add("</g>")
 
 
+def net_area(room: dict, walls: mf.CrossSection | None) -> float:
+    """The floor area inside the walls, as plans print it (room polygons usually run to the wall
+    centres): the polygon minus the wall footprints."""
+    poly = mf.CrossSection([[[float(p[0]), float(p[1])] for p in room["polygon"]]])
+    try:
+        return float((poly - walls).area()) if walls is not None else float(poly.area())
+    except Exception:
+        return _area(room["polygon"])
+
+
+def wall_section(lv: dict) -> mf.CrossSection | None:
+    walls = lv.get("walls", [])
+    if not walls:
+        return None
+    adj = geometry.wall_end_adjustments(walls)
+    try:
+        parts = [mf.CrossSection([[[float(p[0]), float(p[1])] for p in geometry.wall_footprint(w, adj[w["id"]])]]) for w in walls]
+        return mf.CrossSection.batch_boolean(parts, mf.OpType.Add)
+    except Exception:
+        return None
+
+
 def _labels(sh: Sheet, lv: dict) -> None:
     sh.add('<g class="layer-labels">')
+    walls = wall_section(lv)
     for r in lv.get("rooms", []):
         x, y = label_point(r["polygon"])
         u, v = sh.P(x, y)
-        area = _area(r["polygon"])
+        area = net_area(r, walls)
         sh.add(
-            f'<text class="label" x="{_fmt(u)}" y="{_fmt(v)}" data-area="{area:.2f}"{_attrs(r["id"], "room")}>'
+            f'<text class="label" x="{_fmt(u)}" y="{_fmt(v)}" data-area="{area:.2f}" data-gross="{_area(r["polygon"]):.2f}"{_attrs(r["id"], "room")}>'
             f"<tspan>{escape(r.get('name') or r['id'])}</tspan>"
             f'<tspan class="area" x="{_fmt(u)}" dy="3.2">{f"{area:.2f}".replace(".", ",")} m²</tspan></text>'
         )

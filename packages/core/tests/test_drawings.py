@@ -40,14 +40,31 @@ def test_default_plan_per_level_with_every_element(pj):
     assert {w["id"] for w in lv["walls"]} <= ids
     assert {o["id"] for o in lv.get("openings", [])} <= ids
     assert {r["id"] for r in lv.get("rooms", [])} <= ids
-    # room labels state the polygon area
+    # room labels state the net area: the polygon less the walls on it
+    walls = D.wall_section(lv)
     for r in lv["rooms"]:
         label = next(e for e in root.iter(f"{NS}text") if e.get("data-id") == r["id"])
-        assert float(label.get("data-area")) == pytest.approx(D._area(r["polygon"]), abs=0.005)
-        assert f"{D._area(r['polygon']):.2f}".replace(".", ",") in "".join(label.itertext())
+        net = D.net_area(r, walls)
+        assert float(label.get("data-gross")) == pytest.approx(D._area(r["polygon"]), abs=0.005)
+        assert 0 < net < D._area(r["polygon"]) and float(label.get("data-area")) == pytest.approx(net, abs=0.005)
+        assert f"{net:.2f}".replace(".", ",") in "".join(label.itertext())
     # walls are cut: a filled path, at the scale the info says
     assert info["scale"] in D.SCALES and info["mm_per_m"] == 1000 / info["scale"]
     assert any(e.get("class") == "cut" for e in root.iter(f"{NS}path"))
+
+
+def test_net_area_is_inside_the_walls():
+    # a 4 x 3 m room to the centres of 0.2 m walls: 3.8 x 2.8 m inside
+    lv = {
+        "elevation": 0.0,
+        "wall_height": 2.5,
+        "walls": [
+            {"id": f"w{i}", "start": a, "end": b, "thickness": 0.2}
+            for i, (a, b) in enumerate([([0, 0], [4, 0]), ([4, 0], [4, 3]), ([4, 3], [0, 3]), ([0, 3], [0, 0])])
+        ],
+    }
+    room = {"id": "r", "polygon": [[0, 0], [4, 0], [4, 3], [0, 3]]}
+    assert D.net_area(room, D.wall_section(lv)) == pytest.approx(3.8 * 2.8, abs=1e-6)
 
 
 def test_paper_mapping_and_label_point():
