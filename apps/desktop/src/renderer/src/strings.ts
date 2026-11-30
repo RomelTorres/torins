@@ -91,6 +91,8 @@ const en = {
   "panel.nothing": "Nothing selected",
   "panel.nothing.text": "Click a wall, floor, window or piece of furniture in the view.",
   "panel.history": "History",
+  "assets.credit": "Materials and sky: {sources} (CC0)",
+  "assets.failed": "A material could not be downloaded, so its plain colour is shown: {error}",
   "first.title": "Let's build your house",
   "first.lead": "Three steps, from the plans on your desktop to a house you can walk through.",
   "first.files": "Your plans and photos",

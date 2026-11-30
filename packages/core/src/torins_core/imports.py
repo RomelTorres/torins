@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import tempfile
 import zipfile
@@ -124,10 +125,65 @@ def export_zip(pj: Project, dest: str | Path) -> Path:
                         continue
                     stored = f.suffix.lower() in STORED or rel_dir.startswith(".git/objects/")
                     z.write(f, f"{top}/{rel_dir}{n}", compress_type=zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED)
+            # the real materials it uses that are not built in, so it looks the same offline
+            for f, arc in _material_files(pj):
+                z.write(f, f"{top}/{arc}", compress_type=zipfile.ZIP_STORED)
         part.replace(dest)
     finally:
         part.unlink(missing_ok=True)
     return dest
+
+
+_ASSET = re.compile(r"^assets/materials/(polyhaven|ambientcg)/([A-Za-z0-9_\-]+)/(color\.jpg|normal\.jpg|rough\.jpg|meta\.json)$")
+
+
+def _material_files(pj: Project) -> list[tuple[Path, str]]:
+    from torins_core import assets
+
+    try:
+        ids = {m.get("texture") for m in (pj.load().get("materials") or {}).values()} - {None}
+    except Exception:
+        return []
+    starter = assets.starter_dir()
+    out = []
+    for aid in sorted(ids):
+        try:
+            d = assets.material_dir(aid)
+        except Exception:
+            continue
+        if not d or (starter and d.is_relative_to(starter)):
+            continue
+        src, i = assets.parse(aid)
+        out += [
+            (d / n, f"assets/materials/{src}/{i}/{n}") for n in ("color.jpg", "normal.jpg", "rough.jpg", "meta.json") if (d / n).is_file()
+        ]
+    return out
+
+
+def _install_materials(z: zipfile.ZipFile, items: list[tuple[zipfile.ZipInfo, str]]) -> None:
+    """Materials that came in a shared house go to the shared cache (never over one already there)."""
+    from torins_core import assets
+
+    groups: dict[tuple[str, str], list] = {}
+    for info, rel in items:
+        m = _ASSET.match(rel)
+        if m and info.file_size < 64 * 2**20:
+            groups.setdefault((m[1], m[2]), []).append((info, m[3]))
+    for (src, i), files in groups.items():
+        d = assets.cache_dir() / "materials" / src / i
+        if {n for _, n in files} != {"color.jpg", "normal.jpg", "rough.jpg", "meta.json"} or (d / "meta.json").exists():
+            continue
+        tmp = d.with_name(f".{i}.part")
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True)
+        for info, n in files:
+            with z.open(info) as a, open(tmp / n, "wb") as b:
+                shutil.copyfileobj(a, b)
+        try:
+            json.loads((tmp / "meta.json").read_text(encoding="utf-8"))
+            tmp.rename(d)
+        except (OSError, ValueError):
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _free_root(dest_dir: Path, name: str) -> Path:
@@ -152,14 +208,16 @@ def import_zip(zip_path: str | Path, dest_dir: str | Path) -> Path:
         prefix = _zip_house(z.namelist())
         if prefix is None:
             raise ProjectError(f"{zip_path.name} has no house in it (no {MODEL} at its top)")
-        members = []
+        members, shared = [], []
         for info in z.infolist():
             name = info.filename.replace("\\", "/")
             parts = PurePosixPath(name).parts
             if name.startswith("/") or ".." in parts or any(":" in p for p in parts[:1]):
                 raise ProjectError(f"{zip_path.name} is not safe to unpack: {info.filename!r} points outside the house folder")
             rel = name[len(prefix) :] if name.startswith(prefix) else None
-            if rel and not info.is_dir() and not _left_out(rel) and rel != ".git/config":
+            if rel and rel.startswith("assets/"):
+                shared.append((info, rel))  # into the material cache, not the house
+            elif rel and not info.is_dir() and not _left_out(rel) and rel != ".git/config":
                 members.append((info, rel))
         if sum(info.file_size for info, _ in members) > shutil.disk_usage(dest_dir).free:
             raise ProjectError(f"not enough room on the disk to unpack {zip_path.name}")
@@ -178,6 +236,7 @@ def import_zip(zip_path: str | Path, dest_dir: str | Path) -> Path:
             else:
                 _start_history(tmp, name)
             Project(tmp)
+            _install_materials(z, shared)
             root = _free_root(dest_dir, name)
             tmp.rename(root)
         except BaseException:

@@ -52,6 +52,16 @@ export interface AgentInfo {
 }
 
 /** What the app remembers between runs (main process, userData/app.json). */
+/** A real material that is here: its map files, real size, and credit line. */
+export interface AssetLocal {
+  id: string;
+  dir: string;
+  files: { color: string; normal: string; rough: string };
+  size_m: [number, number];
+  name?: string;
+  credit: string;
+}
+
 /** One step of "what's next", as facts; the app words it. */
 export interface NextStep {
   key: "plans" | "sort" | "scale" | "walls" | "roof" | "photos" | "furnish";
@@ -187,6 +197,9 @@ export interface RpcMethods {
   "sources.add": [{ paths: string[]; kind?: "auto" | "plan" | "photo" }, { text: string }];
   "photo.project": [{ photo: string; opacity?: number }, { image: string }];
   "house.next": [Record<string, never>, NextSteps];
+  "assets.local": [{ ids: string[]; fetch?: boolean }, Record<string, AssetLocal | null>];
+  "assets.sky": [{ sky_id?: string; fetch?: boolean }, { id: string; file: string | null; paint_base: AssetLocal | null; skies: string[] }];
+  "assets.dirs": [Record<string, never>, { starter: string | null; cache: string }];
   "drawings.list": [Record<string, never>, { drawings: DrawingDef[]; saved: KeptDrawing[] }];
   "drawings.render": [{ drawing_id: string }, { svg: string; info: DrawingInfo | null }];
   "drawings.keep": [{ drawing_id: string; title?: string }, KeptDrawing];
@@ -238,7 +251,7 @@ export interface SourcesInfo {
 export type RpcMethod = keyof RpcMethods;
 
 export interface SidecarNote {
-  method: "model.changed" | "model.invalid" | "sources.progress" | "build.failed" | "sidecar.exited" | "app.show" | "app.say" | "sources.changed";
+  method: "model.changed" | "model.invalid" | "sources.progress" | "build.failed" | "sidecar.exited" | "app.show" | "app.say" | "sources.changed" | "assets.ready";
   params: Record<string, unknown>;
 }
 

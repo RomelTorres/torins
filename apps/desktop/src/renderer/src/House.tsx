@@ -28,6 +28,8 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
   const viewer = useRef<Viewer | null>(null);
   const [house, setHouse] = useState<Model>(project.model);
   const [sel, setSel] = useState<Selection | null>(null);
+  const [credits, setCredits] = useState<string[]>([]);
+  const assetFailShown = useRef(false);
   const [log, setLog] = useState<HistoryLog | null>(null);
   const [status, setStatus] = useState<Status>({ tone: "ok", text: t("status.saved"), detail: t("status.built", { ms: project.ms }) });
   const [invalid, setInvalid] = useState<string | null>(null);
@@ -96,7 +98,13 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
     });
     viewer.current = v;
     window.__viewer = v;
+    v.onSources = setCredits;
     void show(project.glb, project.model, true).then(thumbSoon, failed);
+    void v.useAssets({
+      local: (ids) => api.rpc("assets.local", { ids }),
+      sky: (id) => api.rpc("assets.sky", id ? { sky_id: id } : {}),
+      read: (p) => api.readFile(p),
+    });
     return () => {
       clearTimeout(thumbTimer.current);
       v.dispose();
@@ -127,6 +135,13 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
         } else if (note.method === "sources.changed") {
           setSourcesBump((b) => b + 1);
           void refreshLog();
+        } else if (note.method === "assets.ready") {
+          const p = note.params as { id: string; kind: string; ok: boolean; error?: string };
+          if (p.ok) viewer.current?.assetReady(p.id, p.kind);
+          else if (!assetFailShown.current) {
+            assetFailShown.current = true; // once: offline, every material would say so
+            toast({ text: t("assets.failed", { error: p.error ?? "" }), tone: "info" });
+          }
         } else if (note.method === "app.show") {
           setView("3d");
           if (!viewer.current?.focus(String(note.params.id))) toast({ text: t("show.missing"), tone: "info" });
@@ -343,6 +358,9 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
         <div className="stage">
           <div className="view-area">
             <div className="viewport" ref={host} />
+            {credits.length > 0 && view === "3d" && (
+              <div className="credit" data-testid="credit">{t("assets.credit", { sources: credits.join(" · ") })}</div>
+            )}
             {mode.mode === "walk" && <div className="crosshair" />}
             {view === "3d" && !marking && (
               <>

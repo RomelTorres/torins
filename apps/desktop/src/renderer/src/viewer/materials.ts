@@ -51,14 +51,68 @@ export function patternTexture(id: string, spec: Material): THREE.CanvasTexture 
   return t;
 }
 
-export function applyMaterial(mat: THREE.MeshStandardMaterial, specs: Record<string, Material>): void {
+/** A scanned material's maps (colour in sRGB, OpenGL normal, roughness) and its real size in metres. */
+export interface TexSet {
+  color: THREE.Texture;
+  normal: THREE.Texture;
+  rough: THREE.Texture;
+  size: [number, number];
+  /** the colour map's average (sRGB hex): match_color scales the texture to the material's colour */
+  avg?: string;
+}
+
+const perMaterial = new Map<string, THREE.Texture>();
+/** The set's texture, repeating every `size` metres (the GLB's UVs are metres); one clone per use. */
+function tiled(key: string, t: THREE.Texture, size: [number, number]): THREE.Texture {
+  const k = `${key}|${t.uuid}|${size.join("x")}`;
+  let c = perMaterial.get(k);
+  if (!c) {
+    c = t.clone();
+    c.wrapS = c.wrapT = THREE.RepeatWrapping;
+    c.repeat.set(1 / size[0], 1 / size[1]);
+    c.needsUpdate = true;
+    perMaterial.set(k, c);
+  }
+  return c;
+}
+
+/** Paints: a colour over a shared, subtle plaster surface (its bumps and roughness, not its colour). */
+const isPaint = (id: string, spec: Material) => id.startsWith("paint") || /\bpaint\b/i.test(spec.name ?? "");
+
+export function applyMaterial(
+  mat: THREE.MeshStandardMaterial,
+  specs: Record<string, Material>,
+  tex: (assetId: string) => TexSet | null = () => null,
+  paintBase: TexSet | null = null,
+): void {
   const id = (mat.name || "").replace(/^hg:/, "");
   const spec = specs[id];
   if (!spec) return;
-  const patterned = !!spec.pattern && spec.pattern !== "none";
-  mat.map = patterned ? patternTexture(id, spec) : null;
-  mat.color = new THREE.Color(patterned ? "#ffffff" : (spec.base_color ?? "#cccccc")); // the texture carries the colour
+  const set = spec.texture ? tex(spec.texture) : null;
+  const patterned = !set && !!spec.pattern && spec.pattern !== "none";
+  mat.normalMap = mat.roughnessMap = null;
   mat.roughness = spec.roughness ?? 0.5;
+  if (set) {
+    const s = (spec.texture_scale_m ? [spec.texture_scale_m, spec.texture_scale_m * (set.size[1] / set.size[0])] : set.size) as [number, number];
+    mat.map = tiled(id + ":c", set.color, s);
+    mat.normalMap = tiled(id + ":n", set.normal, s);
+    mat.roughnessMap = tiled(id + ":r", set.rough, s);
+    mat.roughness = 1; // the map carries it
+    mat.color = new THREE.Color(spec.tint ?? "#ffffff");
+    if (spec.match_color && set.avg) {
+      // texture / its average * the wanted colour (linear): the scanned surface in this colour
+      const want = new THREE.Color(spec.base_color ?? "#cccccc"), avg = new THREE.Color(set.avg);
+      mat.color.setRGB(want.r / Math.max(avg.r, 0.02), want.g / Math.max(avg.g, 0.02), want.b / Math.max(avg.b, 0.02));
+    }
+  } else {
+    mat.map = patterned ? patternTexture(id, spec) : null;
+    mat.color = new THREE.Color(patterned ? "#ffffff" : (spec.base_color ?? "#cccccc")); // a pattern carries the colour
+    if (paintBase && isPaint(id, spec) && !(spec.transmission ?? 0)) {
+      mat.normalMap = tiled("paint:n", paintBase.normal, paintBase.size);
+      mat.normalScale.set(0.35, 0.35);
+    }
+  }
+  if (set) mat.normalScale.set(1, 1);
   mat.metalness = spec.metallic ?? 0;
   if ((spec.transmission ?? 0) > 0.5) Object.assign(mat, { transparent: true, opacity: 0.18, depthWrite: false, roughness: 0.05 });
   mat.needsUpdate = true;

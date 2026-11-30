@@ -1,0 +1,120 @@
+import json
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+
+from torins_core import assets
+from torins_core.glb import _world_uvs
+from torins_core.material_tools import MATERIAL_TOOLS
+from torins_core.project import Project
+from torins_core.tools import ToolError, run_tool
+
+EX = Path(__file__).resolve().parents[3] / "examples" / "simple_house.json"
+
+
+def fake_material(root: Path, aid: str, name: str, size=(1.0, 1.0), bgr=(40, 60, 160)):
+    src, i = assets.parse(aid)
+    d = root / "materials" / src / i
+    d.mkdir(parents=True)
+    for k in assets.MAPS:
+        cv2.imwrite(str(d / f"{k}.jpg"), np.full((8, 8, 3), bgr, np.uint8))
+    (d / "meta.json").write_text(
+        json.dumps(
+            {
+                "id": aid,
+                "source": src,
+                "name": name,
+                "size_m": list(size),
+                "authors": ["Someone"],
+                "tags": ["red", "brick"],
+                "categories": ["wall"],
+            }
+        )
+    )
+
+
+@pytest.fixture
+def offline(tmp_path, monkeypatch):
+    """No starter set, an empty cache, and no network."""
+    monkeypatch.setenv("TORINS_STARTER", str(tmp_path / "starter"))
+    monkeypatch.setenv("TORINS_ASSETS", str(tmp_path / "cache"))
+
+    def no_net(*a, **k):
+        raise OSError("offline in tests")
+
+    monkeypatch.setattr(assets, "_get", no_net)
+    return tmp_path
+
+
+def test_local_material_and_search_order(offline):
+    fake_material(offline / "starter", "polyhaven:red_brick_03", "Red Brick 03")
+    fake_material(offline / "cache", "polyhaven:old_brick", "Old Brick", (2.0, 2.0))
+    loc = assets.local("polyhaven:red_brick_03")
+    assert loc and loc["size_m"] == [1.0, 1.0] and Path(loc["files"]["color"]).exists()
+    assert "Poly Haven (CC0)" in loc["credit"]
+    hits = assets.search("red brick", online=False)
+    assert hits[0]["id"] == "polyhaven:red_brick_03" and hits[0]["here"]  # the starter set first
+    assert assets.local("polyhaven:nope") is None
+    with pytest.raises(ToolError):
+        assets.parse("http://evil/x")
+
+
+def test_use_material_sets_texture_and_flat_colour(offline, tmp_path):
+    fake_material(offline / "cache", "polyhaven:red_brick_03", "Red Brick 03", bgr=(40, 60, 160))
+    pj = Project.create(tmp_path / "T.house", json.loads(EX.read_text(encoding="utf-8")))
+    r = run_tool(MATERIAL_TOOLS, pj, "use_material", {"texture": "polyhaven:red_brick_03", "material_id": "brick_red"})
+    assert not r.is_error, r.text
+    m = pj.load()["materials"]["brick_red"]
+    assert m["texture"] == "polyhaven:red_brick_03"
+    r_, g_, b_ = (int(m["base_color"][i : i + 2], 16) for i in (1, 3, 5))
+    assert abs(r_ - 160) <= 3 and abs(g_ - 60) <= 3 and abs(b_ - 40) <= 3  # the scan's average, as RGB
+    pj.house()  # still valid
+    # a material that is not here and cannot be downloaded: a clear error, nothing changed
+    r = run_tool(MATERIAL_TOOLS, pj, "use_material", {"texture": "polyhaven:missing_thing"})
+    assert r.is_error and "could not get" in r.text
+
+
+def test_search_tool_shows_pictures(offline, tmp_path):
+    fake_material(offline / "starter", "polyhaven:red_brick_03", "Red Brick 03")
+    pj = Project.create(tmp_path / "T.house", json.loads(EX.read_text(encoding="utf-8")))
+    r = run_tool(MATERIAL_TOOLS, pj, "search_materials", {"query": "brick"})
+    assert not r.is_error and "polyhaven:red_brick_03" in r.text and r.images
+
+
+def test_roof_uvs_run_along_the_eaves_at_true_length():
+    # a roof face rising 3 m over 4 m towards +x (eaves along y): u along y, v up the slope
+    tri = np.array([[[0, 0, 0], [0, 2, 0], [4, 0, 3]]], float)
+    n = np.cross(tri[0, 1] - tri[0, 0], tri[0, 2] - tri[0, 0])
+    n = n / np.linalg.norm(n)
+    uv = _world_uvs(tri, n[None])[0]
+    assert abs(abs(uv[1, 0] - uv[0, 0]) - 2.0) < 1e-9  # along the eaves
+    assert abs(abs(uv[2, 1] - uv[0, 1]) - 5.0) < 1e-9  # the slope is 5 m long
+    # a wall keeps along-wall / height
+    wall = np.array([[[0, 0, 0], [3, 0, 0], [3, 0, 2.5]]], float)
+    uvw = _world_uvs(wall, np.array([[0.0, -1.0, 0.0]]))[0]
+    assert abs(uvw[2, 1] - 2.5) < 1e-9 and abs(abs(uvw[1, 0] - uvw[0, 0]) - 3) < 1e-9
+
+
+def test_share_carries_downloaded_materials(offline, tmp_path, monkeypatch):
+    from torins_core.imports import export_zip, import_zip
+
+    fake_material(offline / "cache", "polyhaven:old_brick", "Old Brick")
+    fake_material(offline / "starter", "polyhaven:red_brick_03", "Red Brick 03")
+    m = json.loads(EX.read_text(encoding="utf-8"))
+    m.setdefault("materials", {})["old"] = {"name": "Old", "base_color": "#884433", "texture": "polyhaven:old_brick"}
+    m["materials"]["red"] = {"name": "Red", "base_color": "#884433", "texture": "polyhaven:red_brick_03"}
+    pj = Project.create(tmp_path / "T.house", m)
+    z = export_zip(pj, tmp_path)
+    import zipfile
+
+    names = zipfile.ZipFile(z).namelist()
+    assert "T.house/assets/materials/polyhaven/old_brick/color.jpg" in names
+    assert not any("red_brick_03" in n for n in names)  # built in: not copied
+    # someone else, with an empty cache, opens it
+    monkeypatch.setenv("TORINS_ASSETS", str(tmp_path / "other-cache"))
+    (tmp_path / "in").mkdir()
+    root = import_zip(z, tmp_path / "in")
+    assert assets.local("polyhaven:old_brick") is not None
+    assert not (root / "assets").exists()

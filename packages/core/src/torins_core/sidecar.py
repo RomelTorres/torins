@@ -31,9 +31,10 @@ import traceback
 from pathlib import Path
 
 from torins_core import __version__ as core_version
-from torins_core import agents, bridge, drawings, extract, geometry, glb, guide, imports, library, stairs
+from torins_core import agents, assets, bridge, drawings, extract, geometry, glb, guide, imports, library, stairs
 from torins_core.diff import changed_ids
 from torins_core.edit import EDIT_TOOLS, _find, run_edit_tool
+from torins_core.material_tools import MATERIAL_TOOLS
 from torins_core.project import Project, ProjectError
 from torins_core.schema import validate
 from torins_core.select import enrich
@@ -236,6 +237,8 @@ class Sidecar:
     def rpc_edit_run(self, tool: str, args: dict | None = None) -> dict:
         if tool == "move_wall_point":
             r = run_tool(extract.EXTRACT_TOOLS, self._project(), tool, args or {})
+        elif tool in MATERIAL_TOOLS:
+            r = run_tool(MATERIAL_TOOLS, self._project(), tool, args or {})
         elif tool not in EDIT_TOOLS:
             raise RpcError(f"unknown tool {tool!r}", -32602)
         else:
@@ -347,6 +350,56 @@ class Sidecar:
         if r.is_error:
             raise RpcError(r.text.removeprefix("error: "), -32602)
         return {"text": r.text}
+
+    # ------------------------------------------------------------------ real materials and skies
+    def _fetch_later(self, kind: str, asset_id: str) -> None:
+        """Download in the background (requests are handled one at a time); an assets.ready note
+        says when it is there or why not."""
+        with self.lock:
+            busy = self.__dict__.setdefault("_fetching", set())
+            if asset_id in busy:
+                return
+            busy.add(asset_id)
+
+        def run() -> None:
+            try:
+                (assets.ensure_sky if kind == "sky" else assets.ensure)(asset_id)
+                self.notify("assets.ready", {"id": asset_id, "kind": kind, "ok": True})
+            except Exception as e:
+                self.notify("assets.ready", {"id": asset_id, "kind": kind, "ok": False, "error": str(e)})
+            finally:
+                busy.discard(asset_id)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def rpc_assets_local(self, ids: list[str], fetch: bool = True) -> dict:
+        """The map files of materials that are here; missing ones are fetched in the background."""
+        out = {}
+        for aid in ids:
+            try:
+                out[aid] = assets.local(aid)
+            except Exception:
+                out[aid] = None
+                continue
+            if out[aid] is None and fetch:
+                self._fetch_later("material", aid)
+        return out
+
+    def rpc_assets_sky(self, sky_id: str | None = None, fetch: bool = True) -> dict:
+        aid = sky_id or assets.DEFAULT_SKY
+        f = assets.sky_file(aid)
+        if f is None and fetch:
+            self._fetch_later("sky", aid)
+        return {
+            "id": aid,
+            "file": str(f) if f else None,
+            "paint_base": assets.local(assets.PAINT_BASE),
+            "skies": list(assets.STARTER_SKIES),
+        }
+
+    def rpc_assets_dirs(self) -> dict:
+        s = assets.starter_dir()
+        return {"starter": str(s) if s else None, "cache": str(assets.cache_dir())}
 
     def rpc_house_next(self) -> dict:
         """What's next for this house: the guide's steps, from its state."""

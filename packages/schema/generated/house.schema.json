@@ -314,6 +314,12 @@
           "title": "Base Color",
           "type": "string"
         },
+        "match_color": {
+          "default": false,
+          "description": "Scale the texture so its average colour is base_color (keeps the scanned surface, takes the colour: plaster, render, lawn)",
+          "title": "Match Color",
+          "type": "boolean"
+        },
         "metallic": {
           "default": 0.0,
           "maximum": 1,
@@ -401,6 +407,7 @@
         "texture": {
           "anyOf": [
             {
+              "pattern": "^(polyhaven|ambientcg):[A-Za-z0-9_\\-]+$",
               "type": "string"
             },
             {
@@ -408,13 +415,29 @@
             }
           ],
           "default": null,
+          "description": "A scanned PBR material, 'polyhaven:<id>' or 'ambientcg:<id>' (search_materials finds them). base_color stays the flat colour (drawings, and the fallback while the texture is missing); tint multiplies the texture",
           "title": "Texture"
         },
         "texture_scale_m": {
-          "default": 1.0,
-          "exclusiveMinimum": 0,
-          "title": "Texture Scale M",
-          "type": "number"
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Width in metres one repeat of the texture covers; None = its real size",
+          "title": "Texture Scale M"
+        },
+        "tint": {
+          "default": "#ffffff",
+          "description": "Multiplies the texture: #ffffff = as scanned",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Tint",
+          "type": "string"
         },
         "transmission": {
           "default": 0.0,

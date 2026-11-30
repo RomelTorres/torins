@@ -44,7 +44,7 @@ writeFileSync(join(profile, "data", "app.json"), JSON.stringify({ theme: small ?
 const launch = async (args = []) => {
   const a = await electron.launch({
     args: [resolve("out/main/index.js"), ...args],
-    env: { ...process.env, TORINS_AGENTS: agent ?? "none", TORINS_USER_DATA: join(profile, "data"), TORINS_LIBRARY: libraryDir }, // never start the user's agents unless asked
+    env: { ...process.env, TORINS_AGENTS: agent ?? "none", TORINS_USER_DATA: join(profile, "data"), TORINS_LIBRARY: libraryDir, TORINS_OFFLINE: "1" }, // no downloads; never start the user's agents unless asked
   });
   a.process().stderr.on("data", (d) => process.stderr.write(d));
   return a;

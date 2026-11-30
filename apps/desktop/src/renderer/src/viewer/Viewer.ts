@@ -5,7 +5,20 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js";
 import type { House } from "@torins/schema";
-import { applyMaterial } from "./materials";
+import { applyMaterial, type TexSet } from "./materials";
+import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+
+type AssetFiles = { files: { color: string; normal: string; rough: string }; size_m: [number, number]; avg?: string } | null;
+/** Where the viewer gets real materials and skies (the core finds or downloads them; main reads files). */
+export interface AssetSource {
+  local(ids: string[]): Promise<Record<string, AssetFiles>>;
+  sky(id?: string): Promise<{ id: string; file: string | null; paint_base: AssetFiles }>;
+  read(path: string): Promise<ArrayBuffer>;
+}
 
 export type V3 = [number, number, number];
 export const toModel = (v: THREE.Vector3): V3 => [v.x, -v.z, v.y];
@@ -86,6 +99,26 @@ export class Viewer {
   private disposed = false;
   private fly: { p0: THREE.Vector3; p1: THREE.Vector3; t0: THREE.Vector3; t1: THREE.Vector3; t: number } | null = null;
   private flashes: { box: THREE.BoxHelper; node: THREE.Object3D; until: number }[] = [];
+  private composer: EffectComposer;
+  private gtao: GTAOPass;
+  private dome: THREE.Mesh;
+  private hemi: THREE.HemisphereLight;
+  private headlamp: THREE.PointLight;
+  private assets: AssetSource | null = null;
+  private texCache = new Map<string, Promise<TexSet | null>>();
+  private texReady = new Map<string, TexSet | null>();
+  private paintBase: TexSet | null = null;
+  private skyId: string | null = null;
+  /** where the scanned materials and the sky in view come from (shown as a credit) */
+  private sources = new Set<string>();
+  onSources: ((s: string[]) => void) | null = null;
+  private source(id: string): void {
+    const name = id.startsWith("ambientcg:") ? "ambientCG" : "Poly Haven";
+    if (!this.sources.has(name)) {
+      this.sources.add(name);
+      this.onSources?.([...this.sources]);
+    }
+  }
   showRoof = true;
   cutLevel = "";
   walking = false;
@@ -93,17 +126,17 @@ export class Viewer {
   constructor(private host: HTMLElement, private events: ViewerEvents) {
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }));
     r.setPixelRatio(Math.min(devicePixelRatio, 2));
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.25;
+    r.toneMapping = THREE.AgXToneMapping; // what Blender uses, so the stills match
+    r.toneMappingExposure = 1.1;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
     host.appendChild(r.domElement);
 
     this.scene.background = new THREE.Color("#dce8f0");
     this.scene.fog = new THREE.Fog("#dce8f0", 60, 160);
-    this.scene.add(sky());
+    this.scene.add((this.dome = sky()));
     this.camera.position.set(-14, 12, 14);
-    this.scene.add(new THREE.HemisphereLight("#eaf3ff", "#7a6550", 1.9));
+    this.scene.add((this.hemi = new THREE.HemisphereLight("#eaf3ff", "#7a6550", 1.9)));
     const sun = new THREE.DirectionalLight("#fff4e2", 2.6);
     sun.position.set(-12, 25, 18);
     sun.castShadow = true;
@@ -111,7 +144,7 @@ export class Viewer {
     Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 80 });
     sun.shadow.bias = -0.0005;
     this.scene.add(sun);
-    this.camera.add(new THREE.PointLight("#fff1dd", 6, 10, 1.0)); // headlamp: lights interiors
+    this.camera.add((this.headlamp = new THREE.PointLight("#fff1dd", 6, 10, 1.0))); // headlamp: lights interiors
     this.scene.add(this.camera);
     this.highlight.visible = false;
     this.scene.add(this.highlight);
@@ -122,6 +155,15 @@ export class Viewer {
     this.walk = new PointerLockControls(this.camera, r.domElement);
     this.walk.addEventListener("lock", () => this.events.mode("walk", true));
     this.walk.addEventListener("unlock", () => this.events.mode(this.walking ? "walk" : "orbit", false));
+
+    // ambient occlusion: contact shadows in corners and under things, then tone mapping
+    this.composer = new EffectComposer(r);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.gtao = new GTAOPass(this.scene, this.camera, 2, 2);
+    this.gtao.updateGtaoMaterial({ radius: 0.5, distanceExponent: 1.5, thickness: 1.0, scale: 1.0, samples: 12 });
+    this.gtao.blendIntensity = 0.9;
+    this.composer.addPass(this.gtao);
+    this.composer.addPass(new OutputPass());
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
@@ -148,6 +190,7 @@ export class Viewer {
   private resize(): void {
     const w = this.host.clientWidth || 1, h = this.host.clientHeight || 1;
     this.renderer.setSize(w, h);
+    this.composer?.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -175,16 +218,119 @@ export class Viewer {
       for (const mat of ([] as THREE.Material[]).concat(m.material)) {
         if (!seen.has(mat)) {
           seen.add(mat);
-          applyMaterial(mat as THREE.MeshStandardMaterial, house.materials ?? {});
+          this.applyMat(mat as THREE.MeshStandardMaterial);
         }
       }
     });
+    void this.texturize();
     this.scene.add(this.root);
     this.levels.clear();
     for (const l of house.levels) this.levels.set(l.id, l.elevation ?? 0);
     if (frame) this.frameAll();
     this.applyVisibility();
     if (keep) this.reselect(keep.kind, keep.id);
+  }
+
+  // ------------------------------------------------------------------ real materials and the sky
+  private applyMat(mat: THREE.MeshStandardMaterial): void {
+    applyMaterial(mat, this.house?.materials ?? {}, (id) => this.texReady.get(id) ?? null, this.paintBase);
+  }
+
+  private reapply(): void {
+    const seen = new Set<THREE.Material>();
+    this.root?.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      for (const mat of ([] as THREE.Material[]).concat(m.material)) if (!seen.has(mat) && seen.add(mat)) this.applyMat(mat as THREE.MeshStandardMaterial);
+    });
+  }
+
+  private async texture(path: string, srgb: boolean): Promise<THREE.Texture> {
+    const url = URL.createObjectURL(new Blob([await this.assets!.read(path)], { type: "image/jpeg" }));
+    try {
+      const t = await new THREE.TextureLoader().loadAsync(url);
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+      return t;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  private async texSet(f: NonNullable<AssetFiles>): Promise<TexSet> {
+    const [color, normal, rough] = await Promise.all([this.texture(f.files.color, true), this.texture(f.files.normal, false), this.texture(f.files.rough, false)]);
+    return { color, normal, rough, size: f.size_m, avg: f.avg };
+  }
+
+  /** Swap the flat colours for scanned materials as their files become available. */
+  private async texturize(): Promise<void> {
+    if (!this.assets || !this.house) return;
+    const ids = [...new Set(Object.values(this.house.materials ?? {}).map((m) => m.texture).filter((x): x is string => !!x))].filter((id) => !this.texCache.has(id));
+    if (!ids.length) return;
+    const found = await this.assets.local(ids).catch(() => ({}) as Record<string, AssetFiles>);
+    const loading = ids
+      .filter((id) => found[id])
+      .map((id) => {
+        const p = this.texSet(found[id]!).catch(() => null);
+        this.texCache.set(id, p);
+        return p.then((t) => {
+          this.texReady.set(id, t);
+          if (t) this.source(id);
+        });
+      });
+    await Promise.all(loading);
+    if (loading.length && !this.disposed) this.reapply();
+  }
+
+  /** Connect the viewer to the asset source; loads the sky and the paint base. */
+  async useAssets(src: AssetSource): Promise<void> {
+    this.assets = src;
+    await this.setSky();
+    void this.texturize();
+  }
+
+  /** A material or sky arrived (downloaded in the background): use it. */
+  assetReady(id: string, kind: string): void {
+    if (kind === "sky") void this.setSky(id);
+    else {
+      this.texCache.delete(id);
+      void this.texturize();
+    }
+  }
+
+  async setSky(id?: string): Promise<void> {
+    if (!this.assets) return;
+    const s = await this.assets.sky(id).catch(() => null);
+    if (!s) return;
+    if (s.paint_base && !this.paintBase) {
+      this.paintBase = await this.texSet(s.paint_base).catch(() => null);
+      this.reapply();
+    }
+    if (!s.file || s.id === this.skyId) return;
+    const d = new HDRLoader().parse(await this.assets.read(s.file)) as { data: Uint16Array | Float32Array; width: number; height: number; type: THREE.TextureDataType; flipY?: boolean };
+    const t = new THREE.DataTexture(d.data, d.width, d.height, THREE.RGBAFormat, d.type);
+    t.colorSpace = THREE.LinearSRGBColorSpace;
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.generateMipmaps = false;
+    t.flipY = d.flipY ?? true;
+    t.needsUpdate = true;
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    const env = pm.fromEquirectangular(t).texture;
+    pm.dispose();
+    this.scene.environment?.dispose();
+    this.scene.environment = env;
+    this.scene.environmentIntensity = 1.0;
+    (this.scene.background as THREE.Texture | null)?.dispose?.();
+    this.scene.background = t;
+    this.dome.visible = false;
+    // the sky lights the scene now; a soft fill stands in for light bounced indoors (until lightmaps)
+    this.hemi.color.set("#f4f1ea");
+    this.hemi.groundColor.set("#b9ab96");
+    this.hemi.intensity = 0.9;
+    this.headlamp.intensity = 3;
+    this.skyId = s.id;
+    this.source(s.id);
   }
 
   /** Outline an element: the edges of its meshes, visible through walls. */
@@ -293,7 +439,7 @@ export class Viewer {
 
   /** The rendered view (for mark-up snapshots; the drawing buffer is preserved). */
   get canvas(): HTMLCanvasElement {
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
     return this.renderer.domElement;
   }
 
@@ -545,6 +691,6 @@ export class Viewer {
         this.flashes = [];
       }
     }
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
   }
 }

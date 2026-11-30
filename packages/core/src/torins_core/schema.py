@@ -50,9 +50,17 @@ class Material(_Model):
     roughness: float = Field(0.5, ge=0, le=1)
     metallic: float = Field(0.0, ge=0, le=1)
     transmission: float = Field(0.0, ge=0, le=1, description="1 = glass")
-    # Later: PBR texture set (Poly Haven / ambientCG id), with real-world tile size.
-    texture: str | None = None
-    texture_scale_m: float = Field(1.0, gt=0)
+    texture: str | None = Field(
+        None,
+        description="A scanned PBR material, 'polyhaven:<id>' or 'ambientcg:<id>' (search_materials finds them). base_color stays the flat colour (drawings, and the fallback while the texture is missing); tint multiplies the texture",
+        pattern=r"^(polyhaven|ambientcg):[A-Za-z0-9_\-]+$",
+    )
+    texture_scale_m: float | None = Field(None, gt=0, description="Width in metres one repeat of the texture covers; None = its real size")
+    tint: HexColor = Field("#ffffff", description="Multiplies the texture: #ffffff = as scanned")
+    match_color: bool = Field(
+        False,
+        description="Scale the texture so its average colour is base_color (keeps the scanned surface, takes the colour: plaster, render, lawn)",
+    )
     pattern: Literal["none", "brick", "tile", "planks"] = Field(
         "none", description="Procedural pattern in world metres (no image files needed)"
     )
@@ -238,13 +246,15 @@ class Meta(_Model):
 
 DEFAULT_MATERIALS: dict[str, Material] = {
     "paint_white": Material(name="White paint", base_color="#f2f0eb", roughness=0.6),
-    "plaster_exterior": Material(name="Exterior render", base_color="#e6e1d6", roughness=0.85),
+    "plaster_exterior": Material(
+        name="Exterior render", base_color="#e6e1d6", roughness=0.85, texture="polyhaven:white_plaster_02", match_color=True
+    ),
     "wall_edge": Material(name="Wall reveal", base_color="#ebe8e1", roughness=0.7),
-    "floor_oak": Material(name="Oak floor", base_color="#a8794e", roughness=0.45),
+    "floor_oak": Material(name="Oak floor", base_color="#a8794e", roughness=0.45, texture="polyhaven:wood_floor"),
     "frame_white": Material(name="White frame", base_color="#f5f5f5", roughness=0.4),
-    "door_wood": Material(name="Door wood", base_color="#8a6240", roughness=0.5),
+    "door_wood": Material(name="Door wood", base_color="#8a6240", roughness=0.5, texture="polyhaven:oak_veneer_01"),
     "glass": Material(name="Glass", base_color="#ffffff", roughness=0.0, transmission=1.0),
-    "ground_grass": Material(name="Grass", base_color="#4f6b34", roughness=0.95),
+    "ground_grass": Material(name="Grass", base_color="#55702f", roughness=0.95, texture="polyhaven:grass_ground", match_color=True),
     "placeholder": Material(name="Placeholder", base_color="#9aa4b2", roughness=0.6),
     "steel": Material(name="Brushed steel", base_color="#9a9da1", roughness=0.35, metallic=0.85),
     "brick_red": Material(
@@ -255,6 +265,7 @@ DEFAULT_MATERIALS: dict[str, Material] = {
         pattern="brick",
         pattern_size=(0.24, 0.0715),
         mortar_color="#3a3532",
+        texture="polyhaven:red_brick_03",
     ),
     "roof_tile": Material(
         name="Red clay roof tile",
@@ -265,6 +276,7 @@ DEFAULT_MATERIALS: dict[str, Material] = {
         pattern_size=(0.3, 0.33),
         mortar_color="#5a2a1e",
         mortar_m=0.015,
+        texture="polyhaven:clay_roof_tiles",
     ),
     "roof_flat": Material(name="Bitumen flat roof", base_color="#3d3d3b", roughness=0.9),
     "wood_panel": Material(

@@ -25,7 +25,16 @@ function argProject(): string | null {
   return p ? resolve(p) : null;
 }
 
+/** Real materials and skies: the built-in starter set and the cache shared by all houses. The core,
+ * and the agents' MCP servers (started from terminals with this environment), use the same folders. */
+function assetDirs(): string[] {
+  process.env.TORINS_STARTER ||= join(app.getAppPath(), "resources", "assets");
+  process.env.TORINS_ASSETS ||= join(app.getPath("userData"), "assets");
+  return [resolve(process.env.TORINS_STARTER), resolve(process.env.TORINS_ASSETS)];
+}
+
 function startSidecar(): Sidecar {
+  assetDirs();
   const sc = new Sidecar(sidecarCommand(app.getAppPath()));
   sc.on("note", (note) => win?.webContents.send("torins:note", note));
   sc.on("stderr", (s) => process.stderr.write(`[core] ${s}`));
@@ -171,7 +180,8 @@ ipcMain.handle("torins:rpc", async (_e, method: RpcMethod, params: unknown) => {
 });
 
 ipcMain.handle("torins:readFile", async (_e, path: string) => {
-  if (!projectRoot || !inside(resolve(path), projectRoot)) throw new Error("only files of the open house can be read");
+  const p = resolve(path);
+  if (!(projectRoot && inside(p, projectRoot)) && !assetDirs().some((d) => inside(p, d))) throw new Error("only files of the open house and of the material library can be read");
   const buf = await readFile(path);
   return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
 });

@@ -266,6 +266,10 @@ export interface WallFinish {
  */
 export interface Material {
   base_color?: string;
+  /**
+   * Scale the texture so its average colour is base_color (keeps the scanned surface, takes the colour: plaster, render, lawn)
+   */
+  match_color?: boolean;
   metallic?: number;
   mortar_color?: string;
   /**
@@ -289,8 +293,18 @@ export interface Material {
    * Second colour that units vary towards
    */
   secondary_color?: string | null;
+  /**
+   * A scanned PBR material, 'polyhaven:<id>' or 'ambientcg:<id>' (search_materials finds them). base_color stays the flat colour (drawings, and the fallback while the texture is missing); tint multiplies the texture
+   */
   texture?: string | null;
-  texture_scale_m?: number;
+  /**
+   * Width in metres one repeat of the texture covers; None = its real size
+   */
+  texture_scale_m?: number | null;
+  /**
+   * Multiplies the texture: #ffffff = as scanned
+   */
+  tint?: string;
   /**
    * 1 = glass
    */

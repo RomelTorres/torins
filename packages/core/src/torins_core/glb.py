@@ -32,12 +32,17 @@ def _color(hexstr: str) -> list[float]:
 
 
 def _world_uvs(soup: np.ndarray, nrm: np.ndarray) -> np.ndarray:
-    flat = np.abs(nrm[:, 2]) > 0.7
-    t = np.stack([-nrm[:, 1], nrm[:, 0]], axis=1)
-    ln = np.linalg.norm(t, axis=1, keepdims=True)
-    t = np.where(ln < 1e-6, np.array([[1.0, 0.0]]), t / np.where(ln < 1e-6, 1, ln))
-    u = np.where(flat[:, None], soup[:, :, 0], soup[:, :, 0] * t[:, None, 0] + soup[:, :, 1] * t[:, None, 1])
-    v = np.where(flat[:, None], soup[:, :, 1], soup[:, :, 2])
+    """UVs in metres in each face's own plane, so a texture lies at its real size: floors use x, y;
+    any other face u along its level contour, v up its slope (walls: along the wall, height; a
+    roof: along the eaves, up the slope, so tile rows run along the eaves)."""
+    flat = np.abs(nrm[:, 2]) > 0.999
+    h = np.stack([-nrm[:, 1], nrm[:, 0], np.zeros(len(nrm))], axis=1)
+    ln = np.linalg.norm(h, axis=1, keepdims=True)
+    h = np.where(ln < 1e-6, np.array([[1.0, 0.0, 0.0]]), h / np.where(ln < 1e-6, 1, ln))
+    up = np.cross(nrm, h)  # in the plane, pointing up the slope (z for walls)
+    up = up / np.maximum(np.linalg.norm(up, axis=1, keepdims=True), 1e-9)
+    u = np.where(flat[:, None], soup[:, :, 0], np.einsum("mvk,mk->mv", soup, h))
+    v = np.where(flat[:, None], soup[:, :, 1], np.einsum("mvk,mk->mv", soup, up))
     return np.stack([u, v], axis=2)  # (m, 3, 2)
 
 
