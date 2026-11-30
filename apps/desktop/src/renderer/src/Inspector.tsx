@@ -1,13 +1,28 @@
 // The selection panel: what is selected, in plain words, and the few things that can be changed
 // directly. Everything else goes to the assistant.
-import { Send } from "lucide-react";
+import { ArrowLeftRight, FlipHorizontal2, Send, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { House } from "@torins/schema";
 import type { Selection } from "../../shared/ipc";
 import { useApp } from "./App";
 import { FIELDS, findElement, type FieldSpec } from "./model";
 import { MOD, t } from "./strings";
-import { Button } from "./ui";
+import { Button, Confirm } from "./ui";
+
+/** Paint colours offered in the inspector: [material id, name, colour]. */
+export const PAINTS: [string, string, string][] = [
+  ["paint_white", "White", "#f4f2ee"],
+  ["paint_warm_grey", "Warm grey", "#c9c2b8"],
+  ["paint_sage", "Sage", "#a9b8a0"],
+  ["paint_sky", "Sky", "#a9c3d6"],
+  ["paint_sand", "Sand", "#e2cfa8"],
+  ["paint_terracotta", "Terracotta", "#c46a4a"],
+  ["paint_ochre", "Ochre", "#cf9f45"],
+  ["paint_charcoal", "Charcoal", "#4a4a4a"],
+];
+
+/** A change made from the inspector: one edit tool with its arguments. */
+export type EditCall = { tool: string; args: Record<string, unknown> };
 
 const api = window.torins;
 
@@ -24,7 +39,10 @@ export function Inspector(props: {
   onPreview: (id: string, f: Record<string, unknown>) => void;
   onCommit: (id: string, f: Record<string, unknown>) => void;
   onSend: () => void;
+  /** run edit tools in order (one user action); the last result is announced with Undo */
+  onEdit: (calls: EditCall[]) => Promise<void>;
 }) {
+  const [deleting, setDeleting] = useState(false);
   const { app } = useApp();
   const { house, sel } = props;
   const found = findElement(house, sel.id);
@@ -53,10 +71,25 @@ export function Inspector(props: {
           onCommit={(v) => props.onCommit(sel.id, { [f.key]: v })} />
       ))}
       {sel.kind === "stair" && <StairChecks id={sel.id} house={house} />}
+      {found?.coll === "rooms" && el && <RoomName key={sel.id} name={String(el.name ?? "")} onCommit={(name) => void props.onEdit([{ tool: "update_element", args: { element_id: sel.id, fields: { name } } }])} />}
+      {(sel.kind === "door" || sel.kind === "door_leaf") && el && found?.coll === "openings" && (
+        <div className="inspector-row">
+          <Button size="small" icon={ArrowLeftRight} testid="flip-hinge" tip={t("panel.flipHinge.tip")}
+            onClick={() => void props.onEdit([{ tool: "update_element", args: { element_id: sel.id, fields: { hinge: el.hinge === "end" ? "start" : "end" } } }])}>{t("panel.flipHinge")}</Button>
+          <Button size="small" icon={FlipHorizontal2} testid="flip-swing" tip={t("panel.flipSwing.tip")}
+            onClick={() => void props.onEdit([{ tool: "update_element", args: { element_id: sel.id, fields: { swing: el.swing === "right" ? "left" : "right" } } }])}>{t("panel.flipSwing")}</Button>
+        </div>
+      )}
+      {(sel.kind === "wall" || found?.coll === "rooms") && el && <Swatches house={house} sel={sel} isRoom={found?.coll === "rooms"} onEdit={props.onEdit} />}
       {!fields.length && el && <p className="muted">{t("panel.agentOnly")}</p>}
       <Button variant="primary" block icon={Send} onClick={props.onSend} tip={t("panel.send.tip")} keys={`${MOD}+Enter`} testid="send-selection" className="send">
         {t("panel.send")}
       </Button>
+      {el && found && !["levels", "cameras"].includes(found.coll) && (
+        <Button variant="ghost" size="small" icon={Trash2} className="danger-text" testid="delete-element" onClick={() => setDeleting(true)}>{t("panel.delete")}</Button>
+      )}
+      <Confirm open={deleting} danger title={t("panel.delete.title", { name: sel.label || kind })} text={t("panel.delete.text")} ok={t("panel.delete")}
+        onClose={() => setDeleting(false)} onOk={() => { setDeleting(false); void props.onEdit([{ tool: "remove_element", args: { element_id: sel.id } }]); }} />
     </div>
   );
 }
@@ -101,7 +134,56 @@ function Slider(props: { spec: FieldSpec; initial: number; onInput: (v: number) 
       <input type="range" min={spec.min} max={spec.max} step={spec.step} value={v} data-testid={`slider-${spec.key}`}
         onChange={(e) => { const n = +e.target.value; setV(n); latest.current = n; dirty.current = true; props.onInput(n); }}
         onPointerUp={done} onKeyUp={soon} onBlur={done} />
-      <output>{v.toFixed(spec.step < 1 ? 2 : 0)} {spec.unit}</output>
+      <span className="num">
+        <input type="number" className="input" min={spec.min} max={spec.max} step={spec.step} value={Number(v.toFixed(spec.step < 1 ? 2 : 0))} data-testid={`number-${spec.key}`}
+          onChange={(e) => { const n = +e.target.value; if (Number.isFinite(n)) { setV(n); latest.current = n; dirty.current = true; } }}
+          onKeyDown={(e) => { if (e.key === "Enter") done(); }} onBlur={done} />
+        <span className="unit">{spec.unit}</span>
+      </span>
     </label>
+  );
+}
+
+function RoomName(props: { name: string; onCommit: (name: string) => void }) {
+  const [v, setV] = useState(props.name);
+  const done = () => { const n = v.trim(); if (n && n !== props.name) props.onCommit(n); else setV(props.name); };
+  return (
+    <label className="field inline">
+      <span>{t("panel.roomName")}</span>
+      <input className="input" value={v} data-testid="room-name" onChange={(e) => setV(e.target.value)} onBlur={done}
+        onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setV(props.name); }} />
+    </label>
+  );
+}
+
+/** Paint the wall face that was clicked (or both sides) or a room's walls; the house's own materials too. */
+function Swatches(props: { house: House; sel: Selection; isRoom: boolean; onEdit: (calls: EditCall[]) => Promise<void> }) {
+  const { sel, isRoom } = props;
+  const mats = Object.entries((props.house.materials ?? {}) as Record<string, { name?: string | null; base_color?: string; transmission?: number }>)
+    .filter(([id, m]) => !PAINTS.some(([p]) => p === id) && !(m.transmission && m.transmission > 0.5));
+  const apply = (id: string, paint?: [string, string, string]) => {
+    const calls: EditCall[] = paint && !props.house.materials?.[id] ? [{ tool: "upsert_material", args: { material_id: id, base_color: paint[2], name: paint[1], roughness: 0.85 } }] : [];
+    calls.push(isRoom
+      ? { tool: "paint_room", args: { room_id: sel.id, material_id: id, surface: "walls" } }
+      : { tool: "set_wall_finish", args: { wall_id: sel.id, side: sel.face_room || "both", material_id: id } });
+    void props.onEdit(calls);
+  };
+  const where = isRoom ? t("panel.paint.room") : sel.face_room ? t("panel.paint.face", { room: sel.room_name || sel.face_room }) : t("panel.paint.both");
+  return (
+    <div className="swatches" data-testid="swatches">
+      <span className="muted small">{where}</span>
+      <div className="swatch-row">
+        {PAINTS.map((p) => (
+          <button key={p[0]} type="button" className="swatch" style={{ background: p[2] }} title={p[1]} aria-label={p[1]} data-testid="swatch" data-material={p[0]} onClick={() => apply(p[0], p)} />
+        ))}
+      </div>
+      {mats.length > 0 && (
+        <div className="swatch-row">
+          {mats.slice(0, 16).map(([id, m]) => (
+            <button key={id} type="button" className="swatch" style={{ background: m.base_color ?? "#ccc" }} title={m.name || id} aria-label={m.name || id} data-material={id} onClick={() => apply(id)} />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

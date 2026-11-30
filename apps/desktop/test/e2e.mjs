@@ -233,6 +233,18 @@ try {
   await page.waitForFunction(() => window.__viewer.flashes?.length > 0, null, { timeout: 5000 });
   await page.evaluate(() => window.torins.rpc("history.undo", {}));
 
+  // The inspector: a typed number and a paint swatch, each announced with an Undo toast.
+  const topIs = (re) => page.waitForFunction((src) => new RegExp(src).test(document.querySelector(".history li")?.dataset.detail ?? ""), re.source, { timeout: 15000 });
+  await page.locator(tid("number-thickness")).fill("0.25");
+  await page.locator(tid("number-thickness")).press("Enter");
+  await topIs(/thickness/);
+  await page.locator(".toast button", { hasText: "Undo" }).first().click();
+  await page.waitForFunction(() => document.querySelector(".history li")?.textContent?.startsWith("Undo:"), null, { timeout: 15000 });
+  await page.locator(`${tid("swatch")}[data-material="paint_ochre"]`).click();
+  await topIs(/paint_ochre/);
+  await shot(page, "4b-swatch");
+  await page.evaluate(async () => { await window.torins.rpc("history.undo", {}); await window.torins.rpc("history.undo", {}); });
+
   // Mark-up: box around the middle of the view (show centred the wall there), send it. Without an
   // agent the mark-up is still stored; the dock says no agent is installed.
   await page.waitForTimeout(900); // the camera glide

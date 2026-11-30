@@ -246,8 +246,10 @@ sort, scale, walls, roof and stairs, photos, furnish) as facts; the side panel's
 them, marks the current one and offers "Add plans… / Add photos…" or "Ask the assistant" with a
 complete request. Suggestion chips above the terminal (shown when an agent is installed) depend
 on the selection, the open page, photo or drawing, and the current step. Rooms tab: levels and
-rooms, a click selects and shows. Next: S4b (inspector: swatches, number fields, rename, flip,
-delete; Undo toast), S4c (first run on Home).
+rooms, a click selects and shows. S4b done: the inspector has number fields beside the sliders,
+paint swatches (the clicked face, both sides, or a room's walls; the house's own materials in a
+second row), a room name field, hinge side / opening direction for doors, Delete with a confirm;
+every change made in the app is announced in a toast with Undo. Next: S4c (first run on Home).
 
 Next up (decided 2026-11-30): the studio track S0–S4 (section 8), before M6. M5's two open items
 (a full re-extraction by an agent in the app, a second house) run alongside it, since S2 and S3

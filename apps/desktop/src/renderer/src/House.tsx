@@ -271,12 +271,35 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
     },
     [show], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  /** A change made in the app: announced with Undo once it is saved. */
+  const changed = async () => {
+    const l = await api.rpc("history.log", { limit: 40 });
+    setLog(l);
+    const top = l.entries[0];
+    if (top) toast({ text: top.message, tone: "ok", action: { label: t("undo.action"), run: () => void undo() } });
+  };
   const commit = (id: string, fields: Record<string, unknown>) =>
     guard(async () => {
       queued.current = null;
       const r = await api.rpc("edit.run", { tool: "update_element", args: { element_id: id, fields } });
-      if (r.is_error && !r.text.startsWith("nothing changed")) throw new Error(r.text);
+      if (r.is_error && !/nothing changed/.test(r.text)) throw new Error(r.text);
       if (r.is_error) saved();
+      else await changed();
+    });
+  const runEdits = (calls: { tool: string; args: Record<string, unknown> }[]) =>
+    guard(async () => {
+      let any = false;
+      for (const c of calls) {
+        const r = await api.rpc("edit.run", c);
+        if (r.is_error && !/nothing changed/.test(r.text)) throw new Error(r.text);
+        any ||= !r.is_error;
+      }
+      if (any) await changed();
+      else saved();
+      if (calls.some((c) => c.tool === "remove_element")) {
+        setSel(null);
+        void api.rpc("select.clear", {}).catch(() => {});
+      }
     });
 
   // ---------------------------------------------------------------- render
@@ -372,7 +395,7 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
               <section>
                 <h2>{t("panel.selection")}</h2>
                 {sel ? (
-                  <Inspector house={house} sel={sel} onPreview={preview} onCommit={commit} onSend={sendSelection} />
+                  <Inspector house={house} sel={sel} onPreview={preview} onCommit={commit} onSend={sendSelection} onEdit={runEdits} />
                 ) : (
                   <p className="muted" data-testid="nothing-selected"><b>{t("panel.nothing")}.</b> {t("panel.nothing.text")}</p>
                 )}
