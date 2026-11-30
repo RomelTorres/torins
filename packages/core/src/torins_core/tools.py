@@ -49,6 +49,8 @@ def tool_specs(tools: dict) -> list[dict]:
             ann = str(p.annotation)
             if "list[list" in ann:
                 schema = {"type": "array", "items": {"type": "array", "items": {"type": "number"}}}
+            elif "list[int]" in ann:
+                schema = {"type": "array", "items": {"type": "integer"}}
             elif "list[float]" in ann:
                 schema = {"type": "array", "items": {"type": "number"}}
             elif "list[str]" in ann:

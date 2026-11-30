@@ -109,3 +109,35 @@ def test_markup_save_and_get_markup_tool(rpc, tmp_path):
     res = get_markup(pj, 1)
     assert "wall w4, face in" in res.text and "this one" in res.text and len(res.images) == 1
     assert "not on any element" in get_markup(pj).text  # latest = 2
+
+
+def test_sources_rpcs_and_move_corner(rpc, tmp_path):
+    import cv2
+    import numpy as np
+
+    from torins_core.extract import EXTRACT_TOOLS
+    from torins_core.project import Project
+    from torins_core.tools import run_tool
+
+    info = rpc.call("project.import", model_path=str(EXAMPLE), path=str(tmp_path / "S.house"))
+    img = tmp_path / "front.jpg"
+    cv2.imwrite(str(img), np.full((600, 800, 3), 120, np.uint8))
+    assert "ph0" in rpc.call("sources.add", paths=[str(img)])["text"]
+    s = rpc.call("sources.list")
+    assert s["photos"][0]["id"] == "ph0" and s["photos"][0]["camera"] is None and Path(s["photos"][0]["image"]).exists()
+    with pytest.raises(RuntimeError, match="calibrate_photo"):
+        rpc.call("photo.project", photo="ph0")
+    # an agent calibrates it (through the tools); the app is told and can draw the model on it
+    pj = Project(tmp_path / "S.house")
+    lv = info["model"]["levels"][0]
+    pts = [[100 + 60 * i, 400 - 30 * (i % 2), *w["start"], 0.0] for i, w in enumerate(lv["walls"][:4])]
+    pts += [[120 + 60 * i, 200, *w["start"], 2.5] for i, w in enumerate(lv["walls"][:4])]
+    run_tool(EXTRACT_TOOLS, pj, "calibrate_photo", {"photo": "ph0", "points": pts})
+    rpc.wait_note("sources.changed")
+    assert Path(rpc.call("photo.project", photo="ph0")["image"]).exists()
+    # the plan overlay's corner drag
+    w = lv["walls"][0]
+    r = rpc.call(
+        "edit.run", tool="move_wall_point", args={"level_id": lv["id"], "from_xy": w["end"], "to_xy": [w["end"][0] + 0.1, w["end"][1]]}
+    )
+    assert not r["is_error"] and r["build"]["changed"], r

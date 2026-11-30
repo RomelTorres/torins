@@ -8,6 +8,7 @@ const api: TorinsApi = {
   openProjectDialog: () => ipcRenderer.invoke("torins:openProjectDialog"),
   newProjectDialog: () => ipcRenderer.invoke("torins:newProjectDialog"),
   importModelDialog: () => ipcRenderer.invoke("torins:importModelDialog"),
+  addSourcesDialog: () => ipcRenderer.invoke("torins:addSourcesDialog"),
   initialProject: () => ipcRenderer.invoke("torins:initialProject"),
   startAgent: (agent, cols, rows, resume) => ipcRenderer.invoke("torins:startAgent", agent, cols, rows, resume),
   termWrite: (id, data) => ipcRenderer.send("torins:termWrite", id, data),

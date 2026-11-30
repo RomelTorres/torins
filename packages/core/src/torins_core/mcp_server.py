@@ -21,12 +21,13 @@ from torins_core import __version__
 from torins_core.agents import SERVER_NAME
 from torins_core.context import CONTEXT_TOOLS
 from torins_core.edit import EDIT_TOOLS
+from torins_core.extract import EXTRACT_TOOLS
 from torins_core.project import Project
 from torins_core.tools import ToolResult, run_tool, tool_specs
 
 
 def project_tools() -> dict:
-    return {**CONTEXT_TOOLS, **EDIT_TOOLS}
+    return {**CONTEXT_TOOLS, **EDIT_TOOLS, **EXTRACT_TOOLS}
 
 
 def build_server(specs: list[dict], runner: Callable[[str, dict], ToolResult], instructions: str | None = None) -> Server:
@@ -39,7 +40,13 @@ def build_server(specs: list[dict], runner: Callable[[str, dict], ToolResult], i
         res = await anyio.to_thread.run_sync(runner, params.name, dict(params.arguments or {}))
         content: list = [types.TextContent(type="text", text=res.text or "(no output)")]
         for p in res.images:
-            content.append(types.ImageContent(type="image", data=base64.standard_b64encode(p.read_bytes()).decode(), mime_type="image/png"))
+            content.append(
+                types.ImageContent(
+                    type="image",
+                    data=base64.standard_b64encode(p.read_bytes()).decode(),
+                    mime_type="image/jpeg" if p.suffix == ".jpg" else "image/png",
+                )
+            )
         return types.CallToolResult(content=content, is_error=res.is_error)
 
     return Server(SERVER_NAME, version=__version__, instructions=instructions, on_list_tools=list_tools, on_call_tool=call_tool)

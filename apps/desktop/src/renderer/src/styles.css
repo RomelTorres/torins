@@ -93,3 +93,30 @@ h2 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing
 .checks li { padding: 2px 0; }
 .checks li.ok { color: var(--muted); }
 .checks li.bad { color: var(--err); }
+
+/* Sources: plans and photos with the model on top */
+.sources { position: absolute; inset: 0; z-index: 4; display: flex; background: var(--bg); }
+.sources-list { width: 210px; flex: none; overflow: auto; padding: 10px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; background: var(--panel); }
+.sources-list h3 { margin: 12px 0 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.source-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; text-align: left; padding: 6px 8px; }
+.source-item.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); color: var(--ink); }
+.source-item .note { flex-basis: 100%; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.badge { padding: 1px 6px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: 11px; }
+.sources-main { flex: 1; min-width: 0; position: relative; display: flex; }
+.sources-main .center { margin: auto; }
+.page-view { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.source-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.source-bar .spacer { flex: 1; }
+.source-bar label { display: flex; align-items: center; gap: 4px; }
+.source-hint { margin: 0; padding: 5px 10px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.zoom-box { flex: 1; min-height: 0; overflow: hidden; position: relative; cursor: grab; touch-action: none; background: #8a8d91; }
+.zoom-box:active { cursor: grabbing; }
+.plan-overlay .wall { stroke: #e0221a; stroke-opacity: .45; stroke-linecap: butt; }
+.plan-overlay .opening.window { stroke: #1a73e8; stroke-opacity: .75; }
+.plan-overlay .opening.door, .plan-overlay .opening.opening { stroke: #12a150; stroke-opacity: .75; }
+.plan-overlay .room { fill: #a020f0; fill-opacity: .05; stroke: #a020f0; stroke-opacity: .7; }
+.plan-overlay .room-label { fill: #7a10c0; text-anchor: middle; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3px; pointer-events: none; }
+.plan-overlay .corner { fill: #fff; stroke: #e0221a; cursor: move; }
+.plan-overlay .corner.on, .plan-overlay .corner:hover { fill: #e0221a; }
+.plan-overlay .origin { stroke: #ff8c00; fill: none; }
+.drag-readout { position: absolute; right: 12px; bottom: 12px; padding: 4px 8px; border-radius: 6px; background: #000b; color: #fff; font: 12px ui-monospace, monospace; }

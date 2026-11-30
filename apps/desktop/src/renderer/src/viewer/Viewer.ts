@@ -178,7 +178,30 @@ export class Viewer {
     const c = box.getCenter(new THREE.Vector3());
     const r = Math.max(16, box.getSize(new THREE.Vector3()).length() * 1.1) / Math.min(1, this.camera.aspect); // narrow views: step back
     this.orbit.target.copy(c);
+    if (this.camera.fov !== 60) {
+      this.camera.fov = 60; // after a photo view
+      this.camera.updateProjectionMatrix();
+    }
     this.camera.position.set(c.x - r * 0.8, c.y + r * 0.55, c.z - r * 0.8); // from the north-west
+  }
+
+  /** Look at the model as a calibrated photo's camera saw it (model coordinates; OpenCV-style
+   * camera: forward, up, vertical field of view). The whole photo fits the view. */
+  viewFromPhoto(cam: { position: V3; forward: V3; up: V3; vfov_deg: number; width: number; height: number }): void {
+    this.stopWalk();
+    this.fly = null;
+    const photoAspect = cam.width / cam.height;
+    let fov = cam.vfov_deg;
+    if (this.camera.aspect < photoAspect) fov = (2 * Math.atan(Math.tan((fov * Math.PI) / 360) * (photoAspect / this.camera.aspect)) * 180) / Math.PI;
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.copy(fromModel(cam.position));
+    this.camera.up.copy(fromModel(cam.up)).normalize();
+    const f = fromModel(cam.forward).normalize();
+    this.orbit.target.copy(this.camera.position).add(f.multiplyScalar(10));
+    this.camera.lookAt(this.orbit.target);
+    this.orbit.update();
+    this.camera.up.set(0, 1, 0);
   }
 
   /** Look from `at` towards `look` (model coordinates). */

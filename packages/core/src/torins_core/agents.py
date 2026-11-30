@@ -39,6 +39,10 @@ How to work:
   ridge height; change them with update_element (pitch_deg, ridge_z, eave_z ...).
 - Stairs: add_stair from a walking line; then fit_stair_well and check_stair. Report failed
   checks to the user rather than hiding them.
+- Plans and photos ("[Plan page d0p10 ...]", "[Photo ph0 ...]"): the extraction tools read them
+  (list_sources, view_page, overlay_plan, calibrate_photo, project_model, locate_on_photo ...).
+  Call extraction_guide first when asked to extract a house or check it against photos. The
+  user sees the same overlays in the Sources view and may drag wall corners there.
 - Use show to point the user at an element. Undo reverts the last change.
 - A message may contain "[Selected: wall w3, face in Living room]": that is what the user has
   selected in the window, i.e. what "this" and "here" mean (get_selection has the details).

@@ -4,6 +4,7 @@ import type { HistoryLog, ProjectInfo, Selection } from "../../shared/ipc";
 import { Viewer, type Pick } from "./viewer/Viewer";
 import { FIELDS, findElement, type FieldSpec } from "./model";
 import { AgentDock, type DockControl } from "./AgentDock";
+import { Sources } from "./Sources";
 import { Markup, type MarkPick } from "./Markup";
 
 const api = window.torins;
@@ -33,6 +34,8 @@ export function App() {
   const [said, setSaid] = useState<string | null>(null);
   const dock = useRef<DockControl | null>(null);
   const [marking, setMarking] = useState(false);
+  const [view, setView] = useState<"3d" | "sources">("3d");
+  const [sourcesBump, setSourcesBump] = useState(0);
   const saidTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // ---------------------------------------------------------------- viewer lifecycle
@@ -95,9 +98,13 @@ export function App() {
           setInvalid(null);
           await show(p.glb, model);
           if (p.changed?.length) viewer.current?.flash(p.changed);
+          setSourcesBump((b) => b + 1);
           setStatus({ text: `${p.message ? p.message + " · " : ""}built in ${p.ms} ms`, tone: "ok" });
           void refreshLog();
+        } else if (note.method === "sources.changed") {
+          setSourcesBump((b) => b + 1);
         } else if (note.method === "app.show") {
+          setView("3d");
           const id = String(note.params.id);
           if (!viewer.current?.focus(id)) setStatus({ text: `An agent wanted to show ${id}, but it isn't in the view`, tone: "err" });
         } else if (note.method === "app.say") {
@@ -247,6 +254,10 @@ export function App() {
       <header className="bar">
         <strong className="title">{house?.name || project.name}</strong>
         <div className="group">
+          <button className={view === "3d" ? "on" : ""} onClick={() => setView("3d")} title="The 3D house">3D</button>
+          <button className={view === "sources" ? "on" : ""} onClick={() => { viewer.current?.stopWalk(); setMarking(false); setView("sources"); }} title="Plans and photos, with the model on top">Sources</button>
+        </div>
+        <div className="group">
           <button className={mode.mode === "orbit" ? "on" : ""} onClick={() => { viewer.current?.stopWalk(); viewer.current?.frameAll(); }} title="Look at the house from outside">Overview</button>
           <button className={mode.mode === "walk" ? "on" : ""} onClick={() => { setCut(""); setRoof(true); viewer.current?.startWalk(); }} title="Walk inside: WASD + mouse. Or double-click a floor.">Walk</button>
           <select value={cut} onChange={(e) => { setCut(e.target.value); if (e.target.value) setRoof(false); viewer.current?.setCut(e.target.value); }} title="Cut the house at a level">
@@ -271,6 +282,11 @@ export function App() {
         <div className={`chip ${status.tone}`}>{status.text}</div>
         {marking && viewer.current && <Markup viewer={viewer.current} onSend={sendMarkup} onClose={() => setMarking(false)} />}
         {said && <div className="said" onClick={() => setSaid(null)} title="From your agent. Click to dismiss.">{said}</div>}
+        {view === "sources" && (
+          <Sources house={house} bump={sourcesBump} onSend={(t) => void sendToAgent(t)}
+            onStatus={(text, tone) => setStatus({ text, tone })}
+            onViewFrom={(ph) => { if (ph.camera) { setView("3d"); viewer.current?.viewFromPhoto(ph.camera); } }} />
+        )}
         {invalid && <div className="banner err">house.json was changed outside Torins and is invalid, so the view shows the last good version.<br /><small>{invalid}</small></div>}
         <div className="hint">
           {mode.mode === "walk"

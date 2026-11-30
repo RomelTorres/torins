@@ -83,12 +83,52 @@ export interface RpcMethods {
   "settings.get": [Record<string, never>, AgentSettings];
   "settings.set": [{ changes: Partial<AgentSettings> }, AgentSettings];
   "agents.prepare": [{ agent: string; resume?: boolean }, { command: string; args: string[]; cwd: string; env: Record<string, string> }];
+  "sources.list": [Record<string, never>, SourcesInfo];
+  "sources.add": [{ paths: string[] }, { text: string }];
+  "photo.project": [{ photo: string; opacity?: number }, { image: string }];
+}
+
+export interface PageInfo {
+  id: string;
+  image: string;
+  level: string | null;
+  note: string;
+  px_per_m_x: number | null;
+  px_per_m_y: number | null;
+  origin_px: [number, number] | null;
+  normalized: boolean;
+}
+
+export interface PhotoCamera {
+  f: number;
+  width: number;
+  height: number;
+  position: [number, number, number];
+  forward: [number, number, number];
+  up: [number, number, number];
+  vfov_deg: number;
+  hfov_deg: number;
+  rms_px: number;
+}
+
+export interface PhotoInfo {
+  id: string;
+  image: string;
+  size: [number, number];
+  note: string;
+  camera: PhotoCamera | null;
+  points: { px: [number, number]; xyz: [number, number, number]; label: string; error_px: number }[];
+}
+
+export interface SourcesInfo {
+  pages: PageInfo[];
+  photos: PhotoInfo[];
 }
 
 export type RpcMethod = keyof RpcMethods;
 
 export interface SidecarNote {
-  method: "model.changed" | "model.invalid" | "build.failed" | "sidecar.exited" | "app.show" | "app.say";
+  method: "model.changed" | "model.invalid" | "build.failed" | "sidecar.exited" | "app.show" | "app.say" | "sources.changed";
   params: Record<string, unknown>;
 }
 
@@ -99,6 +139,7 @@ export interface TorinsApi {
   openProjectDialog(): Promise<string | null>;
   newProjectDialog(): Promise<string | null>;
   importModelDialog(): Promise<{ model: string; project: string } | null>;
+  addSourcesDialog(): Promise<string[] | null>;
   onNote(cb: (note: SidecarNote) => void): () => void;
   initialProject(): Promise<string | null>;
   startAgent(agent: string, cols: number, rows: number, resume: boolean): Promise<number>;

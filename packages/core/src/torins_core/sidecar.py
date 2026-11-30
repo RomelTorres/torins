@@ -31,13 +31,13 @@ import traceback
 from pathlib import Path
 
 from torins_core import __version__ as core_version
-from torins_core import agents, bridge, geometry, glb, stairs
+from torins_core import agents, bridge, extract, geometry, glb, stairs
 from torins_core.diff import changed_ids
 from torins_core.edit import EDIT_TOOLS, _find, run_edit_tool
 from torins_core.project import Project, ProjectError
 from torins_core.schema import validate
 from torins_core.select import enrich
-from torins_core.tools import ToolError
+from torins_core.tools import ToolError, run_tool
 
 
 class RpcError(Exception):
@@ -56,6 +56,7 @@ class Sidecar:
         self.glb_path: Path | None = None
         self.last_build: dict = {}
         self.model: dict | None = None  # last good model: selection keeps working while the file is broken
+        self.sources_mtime: int | None = None
         self.stop = threading.Event()
         threading.Thread(target=self._watch, daemon=True).start()
 
@@ -134,6 +135,10 @@ class Sidecar:
                     pj = self.pj
                     if pj is None or not pj.path.exists():
                         continue
+                    st = self._sources_stamp()
+                    if st != self.sources_mtime:  # an agent's extraction tool changed pages or photos
+                        self.sources_mtime = st
+                        self.notify("sources.changed", {})
                     for req in bridge.take_requests(pj.root):
                         if req.get("kind") == "show":
                             self.notify("app.show", {"id": req.get("id")})
@@ -160,8 +165,13 @@ class Sidecar:
                 traceback.print_exc(file=sys.stderr)
                 self.notify("build.failed", {"message": f"{type(e).__name__}: {e}"})
 
+    def _sources_stamp(self) -> int:
+        src = self._project().root / "extraction" / "sources.json"
+        return src.stat().st_mtime_ns if src.exists() else 0
+
     def _info(self) -> dict:
         pj = self._project()
+        self.sources_mtime = self._sources_stamp()
         return {"root": str(pj.root), "name": pj.name, "model": pj.house().model_dump(mode="json"), **self._build()}
 
     # ------------------------------------------------------------------ methods
@@ -206,9 +216,12 @@ class Sidecar:
         return {"glb": str(out), "model": model, "ms": round((time.perf_counter() - t0) * 1000, 1)}
 
     def rpc_edit_run(self, tool: str, args: dict | None = None) -> dict:
-        if tool not in EDIT_TOOLS:
+        if tool == "move_wall_point":
+            r = run_tool(extract.EXTRACT_TOOLS, self._project(), tool, args or {})
+        elif tool not in EDIT_TOOLS:
             raise RpcError(f"unknown tool {tool!r}", -32602)
-        r = run_edit_tool(self._project(), tool, args or {})
+        else:
+            r = run_edit_tool(self._project(), tool, args or {})
         out = {"text": r.text, "is_error": r.is_error}
         if not r.is_error and tool not in ("summary", "describe"):
             out["build"] = self._changed(r.text)
@@ -274,6 +287,36 @@ class Sidecar:
         if coll != "stairs":
             raise RpcError(f"{stair_id} is not a stair", -32602)
         return stairs.checks(st, lv, m)
+
+    # ------------------------------------------------------------------ sources (extraction)
+    def rpc_sources_list(self) -> dict:
+        """Plan pages and photos with what the views need: image paths, page transforms, cameras."""
+        ws = extract.Sources(self._project())
+        root = self._project().root
+        pages = []
+        for pid, p in ws.state["pages"].items():
+            pages.append({"id": pid, "image": str(root / (p.get("norm") or p["raw"])), "level": p.get("level"), "note": p.get("note", ""),
+                          "px_per_m_x": p.get("px_per_m_x"), "px_per_m_y": p.get("px_per_m_y"), "origin_px": p.get("origin_px"),
+                          "normalized": bool(p.get("norm"))})  # fmt: skip
+        photos = []
+        for pid, p in ws.state["photos"].items():
+            photos.append({"id": pid, "image": str(root / p["file"]), "size": p["size"], "note": p.get("note", ""),
+                           "camera": p.get("camera"), "points": p.get("points", [])})  # fmt: skip
+        return {"pages": pages, "photos": photos}
+
+    def rpc_sources_add(self, paths: list[str]) -> dict:
+        r = extract.add_sources(self._project(), paths)
+        if r.is_error:
+            raise RpcError(r.text)
+        return {"text": r.text}
+
+    def rpc_photo_project(self, photo: str, opacity: float = 0.0) -> dict:
+        """The model drawn on a calibrated photo (an image file in .torins/views)."""
+        try:
+            r = extract.project_model(self._project(), photo, opacity=opacity, max_size=1800, labels=True, grid=False)
+        except ToolError as e:
+            raise RpcError(str(e), -32602) from e
+        return {"image": str(r.images[0])}
 
     def rpc_settings_get(self) -> dict:
         return agents.load_settings(self._project().root)

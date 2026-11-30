@@ -99,6 +99,12 @@ prebuilt binaries.
       2R+G / winder / headroom checks; stair wells fitted from the treads) and parametric roofs
       (gable incl. asymmetric, hip, shed, flat; ridge tiles). Reference house migrated.
       Later: a "surfaces" model (separate wall/floor finishes per area).
+- [~] M5: extraction studio. Plan tools (normalise, scale, origin, detect walls, profile,
+      overlay), `write_model`, `move_wall_point`; photo calibration (solvePnP, focal search or
+      `focal_35mm`, unknown heights solved as `free_z`), the model drawn on a photo with hidden
+      lines removed, `locate_on_photo`, `triangulate`; the Sources view (plan overlay with
+      draggable corners, photo overlay, "view from here in 3D"). Open: a full re-extraction by an
+      agent in the app, and a second house.
 
 ## License
 

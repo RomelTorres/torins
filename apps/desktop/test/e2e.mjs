@@ -131,6 +131,20 @@ try {
     await markup();
     if (!mk().elements.some((e) => e.id === wallId)) fail(`mark-up missed ${wallId}: ${JSON.stringify(mk().elements)}`);
     if (!(await page.locator(".dock-error").innerText()).includes("No agent")) fail("expected 'no agent installed'");
+
+    // Sources: add a picture as a plan page; it is listed and shown (no overlay without a scale)
+    await page.locator(".bar button", { hasText: "Sources" }).click();
+    await page.waitForSelector(".sources-list", { timeout: 10000 });
+    const scan = join(resolve(outDir), "scan.png");
+    await page.screenshot({ path: scan });
+    await page.evaluate((p) => window.torins.rpc("sources.add", { paths: [p] }), scan);
+    await page.waitForSelector(".source-item:has-text('d0p1')", { timeout: 10000 });
+    await page.locator(".source-item", { hasText: "d0p1" }).click();
+    await page.waitForSelector(".zoom-box svg image", { timeout: 10000 });
+    if (!(await page.locator(".source-hint").innerText()).includes("needs a scale")) fail("expected the 'needs a scale' hint");
+    await shot(page, "4d-sources");
+    await page.locator(".bar button", { hasText: "3D" }).click();
+    await page.waitForSelector(".sources", { state: "detached", timeout: 5000 });
   }
 
   // A real agent: Send to agent (selection), a mark-up, then the request typed in its terminal.

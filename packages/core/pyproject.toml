@@ -10,7 +10,9 @@ dependencies = [
     "manifold3d>=3.5.5",
     "mcp>=2.3",
     "numpy>=2.5.5",
+    "opencv-python-headless>=4.10",
     "pydantic>=2.8",
+    "pymupdf>=1.24",
 ]
 
 [project.scripts]

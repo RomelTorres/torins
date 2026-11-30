@@ -88,6 +88,15 @@ ipcMain.handle("torins:importModelDialog", async () => {
   return p.canceled || !p.filePath ? null : { model, project: p.filePath };
 });
 
+ipcMain.handle("torins:addSourcesDialog", async () => {
+  const r = await dialog.showOpenDialog(win!, {
+    title: "Add plans and photos of the house",
+    properties: ["openFile", "multiSelections"],
+    filters: [{ name: "Plans and photos", extensions: ["pdf", "png", "jpg", "jpeg", "tif", "tiff", "webp"] }],
+  });
+  return r.canceled ? null : r.filePaths;
+});
+
 ipcMain.handle("torins:initialProject", () => argProject());
 
 ipcMain.handle("torins:startAgent", async (_e, agent: string, cols: number, rows: number, resume: boolean) => {
