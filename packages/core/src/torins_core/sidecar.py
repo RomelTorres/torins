@@ -5,8 +5,10 @@
 Requests -> responses ({"id", "result"} or {"id", "error": {"code", "message"}}). The sidecar
 also sends notifications (no id):
 
-    model.changed  {version, glb, ms, message}   after any change is committed and built
+    model.changed  {version, glb, ms, message, changed}   after a change is committed and built;
+                                                  ``changed``: ids of added/changed elements
     app.show       {id}                           an agent asked to show an element (tool `show`)
+    app.say        {text}                         an agent's one-line summary for the user (tool `say`)
     model.invalid  {message}                      house.json was edited outside and is invalid
     build.failed   {message}
 
@@ -29,6 +31,7 @@ from pathlib import Path
 
 from torins_core import __version__ as core_version
 from torins_core import agents, bridge, geometry, glb
+from torins_core.diff import changed_ids
 from torins_core.edit import EDIT_TOOLS, _find, run_edit_tool
 from torins_core.project import Project, ProjectError
 from torins_core.schema import validate
@@ -107,11 +110,13 @@ class Sidecar:
             return self.last_build
         t0 = time.perf_counter()
         model = pj.house().model_dump(mode="json")
+        changed = changed_ids(self.model, model)
         self.model = model
         parts = geometry.build(model)
         out = glb.write(parts, model["materials"], pj.cache / "house.glb", model.get("name") or pj.name)
         self.built_hash, self.glb_path = h, out
         self.last_build = {"version": pj.version, "glb": str(out), "ms": round((time.perf_counter() - t0) * 1000, 1), "message": message}
+        self.last_build["changed"] = changed
         return self.last_build
 
     def _changed(self, message: str) -> dict:
@@ -131,6 +136,8 @@ class Sidecar:
                     for req in bridge.take_requests(pj.root):
                         if req.get("kind") == "show":
                             self.notify("app.show", {"id": req.get("id")})
+                        elif req.get("kind") == "say":
+                            self.notify("app.say", {"text": str(req.get("text", ""))})
                     if pj.dirty():
                         # An agent's tool writes then commits; only commit edits that stay put for a poll.
                         h = hashlib.sha1(pj.path.read_bytes()).hexdigest()
@@ -161,18 +168,18 @@ class Sidecar:
         return {"core": core_version, "python": sys.version.split()[0]}
 
     def rpc_project_open(self, path: str) -> dict:
-        self.pj, self.built_hash = Project(path), None
+        self.pj, self.built_hash, self.model = Project(path), None, None
         bridge.write_state(self.pj.root, None)
         if self.pj.dirty():
             self.pj.commit_external()
         return self._info()
 
     def rpc_project_create(self, path: str, name: str | None = None, model: dict | None = None) -> dict:
-        self.pj, self.built_hash = Project.create(path, model, name), None
+        self.pj, self.built_hash, self.model = Project.create(path, model, name), None, None
         return self._info()
 
     def rpc_project_import(self, model_path: str, path: str) -> dict:
-        self.pj, self.built_hash = Project.import_model(model_path, path), None
+        self.pj, self.built_hash, self.model = Project.import_model(model_path, path), None, None
         return self._info()
 
     def rpc_project_close(self) -> None:
@@ -229,10 +236,16 @@ class Sidecar:
         bridge.write_state(self._project().root, None)
 
     def rpc_agents_list(self) -> list[dict]:
-        return [a.__dict__ for a in agents.detect()]
+        return [a.__dict__ for a in agents.detect(self.pj.root if self.pj else None)]
 
-    def rpc_agents_prepare(self, agent: str) -> dict:
-        return agents.launch_dict(agents.prepare(agent, self._project().root))
+    def rpc_agents_prepare(self, agent: str, resume: bool = False) -> dict:
+        return agents.launch_dict(agents.prepare(agent, self._project().root, resume))
+
+    def rpc_settings_get(self) -> dict:
+        return agents.load_settings(self._project().root)
+
+    def rpc_settings_set(self, changes: dict) -> dict:
+        return agents.save_settings(self._project().root, changes)
 
 
 def main() -> int:

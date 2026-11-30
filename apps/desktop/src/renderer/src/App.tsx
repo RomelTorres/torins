@@ -9,6 +9,13 @@ const api = window.torins;
 
 type Status = { text: string; tone: "ok" | "busy" | "err" };
 
+/** "wall w3, face in Living room": the selection as sent with an Ask-box request. */
+export function selectionLabel(sel: Selection | null): string | null {
+  if (!sel) return null;
+  const where = sel.face_room ? `, face in ${sel.room_name || sel.face_room}` : sel.room ? `, in ${sel.room_name || sel.room}` : "";
+  return `${sel.kind.replace("_", " ")} ${sel.id}${where}`;
+}
+
 export function App() {
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer | null>(null);
@@ -22,6 +29,8 @@ export function App() {
   const [cut, setCut] = useState("");
   const [roof, setRoof] = useState(true);
   const version = useRef(0);
+  const [said, setSaid] = useState<string | null>(null);
+  const saidTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // ---------------------------------------------------------------- viewer lifecycle
   useEffect(() => {
@@ -75,18 +84,23 @@ export function App() {
     () =>
       api.onNote(async (note) => {
         if (note.method === "model.changed") {
-          const p = note.params as { version: number; glb: string; ms: number; message: string };
+          const p = note.params as { version: number; glb: string; ms: number; message: string; changed?: string[] };
           if (p.version < version.current) return;
           version.current = p.version;
           const model = await api.rpc("model.get", {});
           setHouse(model);
           setInvalid(null);
           await show(p.glb, model);
+          if (p.changed?.length) viewer.current?.flash(p.changed);
           setStatus({ text: `${p.message ? p.message + " · " : ""}built in ${p.ms} ms`, tone: "ok" });
           void refreshLog();
         } else if (note.method === "app.show") {
           const id = String(note.params.id);
           if (!viewer.current?.focus(id)) setStatus({ text: `An agent wanted to show ${id}, but it isn't in the view`, tone: "err" });
+        } else if (note.method === "app.say") {
+          setSaid(String(note.params.text));
+          clearTimeout(saidTimer.current);
+          saidTimer.current = setTimeout(() => setSaid(null), 12000);
         } else if (note.method === "model.invalid") {
           setInvalid(String(note.params.message));
         } else if (note.method === "build.failed" || note.method === "sidecar.exited") {
@@ -183,7 +197,8 @@ export function App() {
     guard("Saving…", async () => {
       queued.current = null;
       const r = await api.rpc("edit.run", { tool: "update_element", args: { element_id: id, fields } });
-      if (r.is_error) throw new Error(r.text);
+      if (r.is_error && !r.text.startsWith("nothing changed")) throw new Error(r.text);
+      if (r.is_error) setStatus({ text: "No change", tone: "ok" });
     });
 
   // ---------------------------------------------------------------- render
@@ -229,6 +244,7 @@ export function App() {
         <div className="viewport" ref={host} />
         {mode.mode === "walk" && <div className="crosshair" />}
         <div className={`chip ${status.tone}`}>{status.text}</div>
+        {said && <div className="said" onClick={() => setSaid(null)} title="From your agent. Click to dismiss.">{said}</div>}
         {invalid && <div className="banner err">house.json was changed outside Torins and is invalid, so the view shows the last good version.<br /><small>{invalid}</small></div>}
         <div className="hint">
           {mode.mode === "walk"
@@ -236,7 +252,7 @@ export function App() {
             : "Click anything to select it. Double-click a floor to walk there."}
         </div>
         </div>
-        <AgentDock project={project.root} />
+        <AgentDock project={project.root} selection={selectionLabel(sel)} />
       </main>
       <aside className="side">
         <section>
@@ -287,7 +303,7 @@ function Inspector(props: {
           onInput={(v) => props.onPreview(sel.id, { [f.key]: v })}
           onCommit={(v) => props.onCommit(sel.id, { [f.key]: v })} />
       ))}
-      {!fields.length && el && <p className="muted">Edit this with an agent (from M2), or in house.json.</p>}
+      {!fields.length && el && <p className="muted">Ask an agent below to change this.</p>}
     </div>
   );
 }

@@ -6,6 +6,8 @@ export interface BuildInfo {
   glb: string;
   ms: number;
   message: string;
+  /** ids of elements added or changed by this change */
+  changed?: string[];
 }
 
 export interface ProjectInfo extends BuildInfo {
@@ -43,6 +45,12 @@ export interface AgentInfo {
   command: string | null;
   ready: boolean;
   note: string;
+  can_resume: boolean;
+}
+
+export interface AgentSettings {
+  default_agent: string;
+  preapprove_tools: boolean;
 }
 
 export interface TermEvent {
@@ -67,13 +75,15 @@ export interface RpcMethods {
   "select.enrich": [{ selection: Selection }, Selection];
   "select.clear": [Record<string, never>, null];
   "agents.list": [Record<string, never>, AgentInfo[]];
-  "agents.prepare": [{ agent: string }, { command: string; args: string[]; cwd: string; env: Record<string, string> }];
+  "settings.get": [Record<string, never>, AgentSettings];
+  "settings.set": [{ changes: Partial<AgentSettings> }, AgentSettings];
+  "agents.prepare": [{ agent: string; resume?: boolean }, { command: string; args: string[]; cwd: string; env: Record<string, string> }];
 }
 
 export type RpcMethod = keyof RpcMethods;
 
 export interface SidecarNote {
-  method: "model.changed" | "model.invalid" | "build.failed" | "sidecar.exited" | "app.show";
+  method: "model.changed" | "model.invalid" | "build.failed" | "sidecar.exited" | "app.show" | "app.say";
   params: Record<string, unknown>;
 }
 
@@ -86,7 +96,7 @@ export interface TorinsApi {
   importModelDialog(): Promise<{ model: string; project: string } | null>;
   onNote(cb: (note: SidecarNote) => void): () => void;
   initialProject(): Promise<string | null>;
-  startAgent(agent: string, cols: number, rows: number): Promise<number>;
+  startAgent(agent: string, cols: number, rows: number, resume: boolean): Promise<number>;
   termWrite(id: number, data: string): void;
   termResize(id: number, cols: number, rows: number): void;
   termKill(id: number): void;

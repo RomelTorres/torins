@@ -70,3 +70,15 @@ h2 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing
 .terms { position: relative; flex: 1; min-height: 0; background: #16181b; }
 .dock:not(.open) .terms { display: none; }
 .term { position: absolute; inset: 6px 4px 4px 8px; }
+
+.agent-start { display: inline-flex; gap: 2px; }
+.gear { padding: 2px 8px; }
+.gear.on { border-color: var(--accent); color: var(--accent); }
+.dock-settings { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.dock-settings label { display: flex; align-items: center; gap: 6px; }
+.ask { display: flex; align-items: center; gap: 8px; padding: 8px; border-top: 1px solid var(--line); }
+.ask input { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg, #fff); color: inherit; font: inherit; }
+.ask input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.ask-sel { font-size: 12px; padding: 3px 8px; border-radius: 999px; background: #ffb02022; border: 1px solid #ffb020aa; white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.said { position: absolute; left: 50%; bottom: 56px; transform: translateX(-50%); max-width: min(640px, 80%); padding: 10px 16px; border-radius: 12px;
+  background: #16181bee; color: #f1efe9; border-left: 4px solid #37c8b4; box-shadow: 0 6px 20px #0004; cursor: pointer; }

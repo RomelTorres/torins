@@ -71,9 +71,63 @@ def test_prepare_opencode(pj):
     assert {"AGENTS.md", "opencode.json", ".torins/"} <= set((pj.root / ".gitignore").read_text().splitlines())
     assert launch.args == [str(pj.root)]
     with pytest.raises(ValueError):
-        agents.prepare("codex", pj.root)
+        agents.prepare("aider", pj.root)
 
 
 def test_detect_lists_known_agents():
     ids = {a.id for a in agents.detect()}
     assert {"claude", "opencode", "codex"} <= ids
+
+
+def test_say_tool_and_settings(tmp_path):
+
+    from torins_core.context import say
+
+    pj = Project.create(tmp_path / "S.house", json.loads(EXAMPLE.read_text(encoding="utf-8")))
+    assert say(pj, "  The wall is   green. ").text == "shown to the user"
+    assert bridge.take_requests(pj.root) == [{"kind": "say", "text": "The wall is green."}]
+
+    assert agents.load_settings(pj.root) == {"default_agent": "claude", "preapprove_tools": True}
+    agents.save_settings(pj.root, {"preapprove_tools": False, "default_agent": "opencode"})
+    launch = agents.prepare("claude", pj.root)
+    assert "--allowedTools" not in launch.args and "--continue" not in launch.args
+    agents.prepare("opencode", pj.root)
+    oc = json.loads((pj.root / "opencode.json").read_text())
+    assert "permissions" not in oc
+    try:
+        agents.save_settings(pj.root, {"colour": "red"})
+        raise AssertionError("unknown setting accepted")
+    except ValueError:
+        pass
+
+
+def test_resume_only_after_a_first_start(tmp_path):
+
+    pj = Project.create(tmp_path / "R.house", json.loads(EXAMPLE.read_text(encoding="utf-8")))
+    assert "--continue" not in agents.prepare("claude", pj.root, resume=True).args  # nothing to resume yet
+    assert "--continue" in agents.prepare("claude", pj.root, resume=True).args
+    info = {a.id: a for a in agents.detect(pj.root)}
+    assert info["claude"].can_resume and not info["opencode"].can_resume
+    oc = agents.prepare("opencode", pj.root, resume=True)
+    assert "--continue" not in oc.args
+    codex = agents.prepare("codex", pj.root)
+    assert any(a.startswith("mcp_servers.torins.command=") for a in codex.args)
+    agents.prepare("gemini", pj.root)
+    g = json.loads((pj.root / ".gemini" / "settings.json").read_text())
+    assert g["mcpServers"]["torins"]["args"][-1] == str(pj.root)
+    assert ".gemini/" in (pj.root / ".gitignore").read_text()
+
+
+def test_changed_ids():
+    from torins_core.diff import changed_ids
+
+    old = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    new = json.loads(json.dumps(old))
+    w = new["levels"][0]["walls"][0]
+    w["height"] = 3.1
+    assert changed_ids(old, new) == [w["id"]]
+    assert changed_ids(None, new) == []
+    mat = w.get("material") or next(iter(old["materials"]))
+    new2 = json.loads(json.dumps(old))
+    new2["materials"][mat] = {**new2["materials"][mat], "base_color": "#00ff00"}
+    assert len(changed_ids(old, new2)) >= 1

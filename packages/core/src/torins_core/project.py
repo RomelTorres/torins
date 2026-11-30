@@ -42,6 +42,10 @@ class ProjectError(Exception):
     pass
 
 
+class NoChange(ProjectError):
+    """The save would not change the model (e.g. the wall already has that finish)."""
+
+
 @dataclass
 class Change:
     sha: str
@@ -113,8 +117,11 @@ class Project:
         return validate(self.load())
 
     def save(self, model: dict, what: str, author: str | None = None) -> House:
-        """Validate and write the model, then commit. Raises ProjectError if it is invalid."""
+        """Validate and write the model, then commit. Raises ProjectError if it is invalid and
+        NoChange if it equals the committed model (nothing is written or committed)."""
         house = _check(model)
+        if _dumps(_canonical(model, house)) == self._blob(self.repo.head()) and not self.dirty():
+            raise NoChange("nothing changed: the house already looks like that")
         _write_json(self.path, _canonical(model, house))
         self._commit(what if not author else f"{what}\n\nTorins-Author: {author}", [MODEL])
         return house
@@ -216,7 +223,11 @@ def _canonical(model: dict, house: House) -> dict:
     return out
 
 
+def _dumps(data: dict) -> bytes:
+    return (json.dumps(data, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
+
+
 def _write_json(path: Path, data: dict) -> None:
     tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    tmp.write_bytes(_dumps(data))
     tmp.replace(path)

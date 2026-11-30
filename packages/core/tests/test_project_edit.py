@@ -143,3 +143,23 @@ def test_edit_tool_specs():
     assert set(specs) == set(EDIT_TOOLS)
     assert specs["update_element"]["input_schema"]["properties"]["fields"]["type"] == "object"
     assert specs["add_furniture"]["input_schema"]["properties"]["size"]["type"] == "array"
+
+
+def test_no_op_edit_is_not_committed(tmp_path):
+    import json as _json
+
+    from torins_core.edit import run_edit_tool
+    from torins_core.project import NoChange, Project
+
+    ex = Path(__file__).resolve().parents[3] / "examples" / "simple_house.json"
+    pj = Project.create(tmp_path / "N.house", _json.loads(ex.read_text(encoding="utf-8")))
+    v = pj.version
+    w4 = next(w for w in pj.load()["levels"][0]["walls"] if w["id"] == "w4")
+    r = run_edit_tool(pj, "set_wall_finish", {"wall_id": "w4", "side": "left", "material_id": w4["finish"]["left"]})
+    assert r.is_error and "nothing changed" in r.text
+    assert pj.version == v
+    try:
+        pj.save(pj.load(), "same")
+        raise AssertionError("no-op save committed")
+    except NoChange:
+        pass

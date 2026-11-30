@@ -95,28 +95,29 @@ only see what the tools return.
 
 ### 3.4 Agents
 
-Three ways in, all using the same MCP server:
+Decision (M3): **the terminal is the main path, not ACP.** In a terminal the user gets the whole
+agent (slash commands, modes, plan mode, resume, its own permission prompts, every new feature
+on release day), and a new agent costs a launch command plus an MCP config. ACP would show only
+what the protocol carries, and Claude Code needs a separate adapter for it.
 
-1. **ACP chat (main path).** The app is an ACP client. The protocol is newline-delimited
-   JSON-RPC over stdio, and the client passes MCP servers when it creates a session. This
-   gives structured streaming (messages, tool calls, plans, permission requests), so the chat
-   UI can show "→ paint_room kind1" nicely for any agent.
-   - Claude Code (through the ACP adapter)
-   - Codex
-   - Gemini CLI
-   - OpenCode (`opencode acp`)
-
-   The app detects which agents are installed and lists them in a picker.
-2. **Terminal (fallback, as in SOMA).** xterm.js + node-pty runs any CLI agent in the project
-   folder, with the housegen MCP server registered. It works with agents that don't speak ACP.
-3. **Built-in agent.** The Claude Messages API with our tool loop (the `ApiChat` we have now),
-   or the Claude Agent SDK with an in-process MCP server. For users with an API key and no
-   CLI agent.
+1. **Agent terminals (main path, as in SOMA).** xterm.js + node-pty run the user's own CLI agent
+   in the house folder, with the `torins` MCP server registered and the shared instructions.
+   - Verified: Claude Code, OpenCode. Configured but untested: Codex, Gemini CLI.
+   - **Ask box** under the 3D view: types the request into the active agent with the selection
+     attached (`[Selected: wall w3, face in Living room] ...`); starts the default agent if none
+     is open. Voice (M7) feeds the same box.
+   - **`say` tool**: the agent's one-sentence summary, shown in the window (read aloud in M7).
+     This replaces scraping replies out of a terminal UI.
+   - **Resume**: "↻ Agent" continues the last conversation in this house.
+   - Changed elements are outlined briefly; `show` glides the camera to an element.
+   - Per-house settings: default agent, pre-approve the torins tools (on by default).
+2. **Built-in agent (later).** The Claude API with our tool loop, for users without a CLI agent,
+   with a simple chat panel.
+3. **ACP (only if needed).** Can be added on top later; the MCP server and the bridge don't change.
 
 Permissions:
-- housegen tools are validated and undoable, so they are auto-allowed.
-- Agents' own shell, file and web tools are off by default, or limited to the project folder.
-- ACP permission requests show as prompts in the UI.
+- torins tools are validated and undoable, so they are pre-approved (setting per house).
+- Everything else follows the agent's own permission rules, answered in its terminal.
 
 ### 3.5 MCP server (`housegen`)
 
@@ -197,7 +198,7 @@ Each milestone ends with something usable and a test that proves it.
 | M0 | Repo bootstrap: monorepo (`apps/desktop`, `packages/core`), schema v2 ported, JSON Schema to TS types, CI (lint, tests). | Example and the reference house (private, real) validate in both Python and TS. |
 | M1 | Project and viewer: open or create `.house`, core builds GLB (manifold3d), viewer with orbit/walk/select, git history, undo. | The reference house opens; dragging a wall height slider rebuilds in < 300 ms. |
 | M2 | MCP server + app bridge + terminal agents: `get_selection`/`show`/edit tools; xterm + pty panel running Claude Code or OpenCode in the project. | In the terminal, "paint this wall green" with a wall selected works in Claude Code *and* OpenCode. |
-| M3 | ACP chat: agent picker (detect claude/codex/gemini/opencode), streaming chat UI with tool calls, permission prompts, sessions per project. | The same scripted conversation passes in ≥ 3 agents (contract test). |
+| M3 | Terminal workflow: Ask box with the selection attached, `say` tool, resume, change highlights and camera glide, Codex/Gemini configs (untested), per-house agent settings. | "paint this wall terracotta" through the Ask box works in Claude Code and OpenCode, with the `say` summary shown (e2e with `TORINS_E2E_AGENT`). |
 | M4 | Parametric roofs and stairs + surfaces model; migrate the reference house. | Its roof and stairs defined by parameters; stairs pass rise/run/headroom checks; walking upstairs feels right. |
 | M5 | Extraction studio: import plans/photos, agent-driven extraction with live overlays, manual correction on the overlay, photo calibration (solvePnP) and projection. | The reference house re-extracted from scratch in the app, roof heights within ±0.15 m of the photo fit; a second, different house extracted. |
 | M6 | Realism (a core goal; see 3.8): PBR library, real assets, viewer IBL + SSAO + baked lightmaps, path-traced "photo mode" in the viewer, Blender Cycles stills. | "Add a beautiful oak desk" places a real model; walking views look close to the Cycles renders; photo mode next to a real photo is convincing. |
@@ -242,5 +243,5 @@ to look real.
    three from M0: no Linux-only paths or shell scripts, and Python and Blender are found per OS.
    iPhone/iPad isn't possible with Electron. If wanted, a later read-only or walk-through
    viewer could be a web app (the viewer is three.js already) or a small native app.
-6. **Agents:** Claude Code and OpenCode first (M2, M3), Codex next, then Gemini CLI and others
-   through ACP.
+6. **Agents:** Claude Code and OpenCode first (M2, M3), then Codex and Gemini CLI (configured,
+   untested). Terminal first; ACP only if a need appears.

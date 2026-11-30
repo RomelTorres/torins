@@ -90,9 +90,9 @@ ipcMain.handle("torins:importModelDialog", async () => {
 
 ipcMain.handle("torins:initialProject", () => argProject());
 
-ipcMain.handle("torins:startAgent", async (_e, agent: string, cols: number, rows: number) => {
+ipcMain.handle("torins:startAgent", async (_e, agent: string, cols: number, rows: number, resume: boolean) => {
   if (!projectRoot) throw new Error("open a house first");
-  const spec = await sidecar!.call("agents.prepare", { agent }); // writes the agent's config for this project
+  const spec = await sidecar!.call("agents.prepare", { agent, resume: !!resume }); // writes the agent's config for this project
   return terminals.start(spec, cols, rows);
 });
 ipcMain.on("torins:termWrite", (_e, id: number, data: string) => terminals.write(id, data));

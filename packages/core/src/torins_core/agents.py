@@ -14,7 +14,7 @@ import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from torins_core.mcp_server import SERVER_NAME
+SERVER_NAME = "torins"
 
 AGENT_PROMPT = """\
 You are working on a 3D model of a real house in Torins. The owner sees the house in the Torins
@@ -35,11 +35,17 @@ How to work:
   is one; otherwise leave position out so it goes against the nearest wall.
 - Coordinates are metres: x east, y north, z up. rotation_deg 0 = the front faces south.
 - Use show to point the user at an element. Undo reverts the last change.
+- A message may start with "[Selected: wall w3, face in Living room]": that is what the user has
+  selected in the window, i.e. what "this" and "here" mean (get_selection has the details).
+- After you change the house, call say once with a one-sentence summary for the user (it is shown
+  in the window and, with voice on, read aloud), e.g. "The north wall of the living room is now
+  sage green."
 - Simple edits need no confirmation. Ask one short question only if a request is ambiguous in a
   way that matters. Reply in one or two short sentences, in the user's language.
 """
 
-PROJECT_IGNORES = ["AGENTS.md", "opencode.json"]
+PROJECT_IGNORES = ["AGENTS.md", "opencode.json", "GEMINI.md", ".gemini/"]
+SETTINGS = "settings.json"  # in .torins/: per house, per machine
 
 
 @dataclass
@@ -47,8 +53,9 @@ class AgentInfo:
     id: str
     name: str
     command: str | None  # resolved executable, None if not installed
-    ready: bool  # Torins can start it (installed and supported)
-    note: str = ""
+    ready: bool  # installed and Torins knows how to start it
+    note: str = ""  # "not installed", "untested" ...
+    can_resume: bool = False  # a previous session in this house can be continued
 
 
 @dataclass
@@ -59,16 +66,71 @@ class Launch:
     env: dict[str, str] = field(default_factory=dict)
 
 
-KNOWN = [("claude", "Claude Code", "claude"), ("opencode", "OpenCode", "opencode"), ("codex", "Codex", "codex")]
-SUPPORTED = {"claude", "opencode"}
+# id, name, executable, verified with Torins
+KNOWN = [
+    ("claude", "Claude Code", "claude", True),
+    ("opencode", "OpenCode", "opencode", True),
+    ("codex", "Codex", "codex", False),
+    ("gemini", "Gemini CLI", "gemini", False),
+]
+RESUMABLE = {"claude", "opencode", "codex"}
 
 
-def detect() -> list[AgentInfo]:
+# ------------------------------------------------------------------ per-house settings
+
+
+def default_settings() -> dict:
+    return {"default_agent": "claude", "preapprove_tools": True}
+
+
+def load_settings(root: str | Path) -> dict:
+    p = Path(root) / ".torins" / SETTINGS
+    try:
+        return {**default_settings(), **json.loads(p.read_text(encoding="utf-8"))}
+    except (OSError, json.JSONDecodeError):
+        return default_settings()
+
+
+def save_settings(root: str | Path, changes: dict) -> dict:
+    unknown = set(changes) - set(default_settings())
+    if unknown:
+        raise ValueError(f"unknown settings: {sorted(unknown)}")
+    s = {**load_settings(root), **changes}
+    if s["default_agent"] not in {k[0] for k in KNOWN}:
+        raise ValueError(f"unknown agent {s['default_agent']!r}")
+    d = Path(root) / ".torins"
+    d.mkdir(exist_ok=True)
+    (d / SETTINGS).write_text(json.dumps(s, indent=1), encoding="utf-8")
+    return s
+
+
+def _state_path(root: Path) -> Path:
+    return root / ".torins" / "agents" / "state.json"
+
+
+def _started(root: Path) -> set[str]:
+    try:
+        return set(json.loads(_state_path(root).read_text(encoding="utf-8")).get("started", []))
+    except (OSError, json.JSONDecodeError):
+        return set()
+
+
+def _mark_started(root: Path, agent: str) -> None:
+    p = _state_path(root)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"started": sorted(_started(root) | {agent})}), encoding="utf-8")
+
+
+# ------------------------------------------------------------------ detection and launch
+
+
+def detect(root: str | Path | None = None) -> list[AgentInfo]:
+    started = _started(Path(root).resolve()) if root else set()
     out = []
-    for aid, name, exe in KNOWN:
+    for aid, name, exe, verified in KNOWN:
         path = shutil.which(exe)
-        note = "" if aid in SUPPORTED else "coming next"
-        out.append(AgentInfo(aid, name, path, bool(path) and aid in SUPPORTED, note if path else "not installed"))
+        note = "not installed" if not path else ("" if verified else "untested")
+        out.append(AgentInfo(aid, name, path, bool(path), note, aid in started and aid in RESUMABLE))
     return out
 
 
@@ -85,31 +147,59 @@ def _ignore(root: Path) -> None:
         gi.write_text("\n".join(have + missing) + "\n", encoding="utf-8")
 
 
-def prepare(agent: str, root: str | Path) -> Launch:
-    """Write the agent's config for this project and return how to start it (in a terminal)."""
+def _instructions(root: Path, name: str) -> None:
+    (root / name).write_text("# Torins house project\n\n" + AGENT_PROMPT, encoding="utf-8")
+
+
+def prepare(agent: str, root: str | Path, resume: bool = False) -> Launch:
+    """Write the agent's config for this house and return how to start it (in a terminal).
+
+    ``resume`` continues the agent's last conversation in this house."""
     root = Path(root).resolve()
     cmd = mcp_command(root)
+    settings = load_settings(root)
+    pre = bool(settings["preapprove_tools"])
+    exe = shutil.which(dict((k[0], k[2]) for k in KNOWN).get(agent, agent)) or agent
+    resume = resume and agent in RESUMABLE and agent in _started(root)
+    _ignore(root)
     if agent == "claude":
         d = root / ".torins" / "agents"
         d.mkdir(parents=True, exist_ok=True)
         cfg = d / "claude-mcp.json"
         cfg.write_text(json.dumps({"mcpServers": {SERVER_NAME: {"command": cmd[0], "args": cmd[1:]}}}, indent=1), encoding="utf-8")
-        exe = shutil.which("claude") or "claude"
-        return Launch(
-            exe, ["--mcp-config", str(cfg), "--append-system-prompt", AGENT_PROMPT, "--allowedTools", f"mcp__{SERVER_NAME}"], str(root)
-        )
-    if agent == "opencode":
-        _ignore(root)
-        cfg = {
-            "$schema": "https://opencode.ai/config.json",
-            "mcp": {"servers": {SERVER_NAME: {"type": "local", "command": cmd}}},
-            "permissions": [{"action": f"{SERVER_NAME}_*", "resource": "*", "effect": "allow"}],
-        }
+        args = ["--mcp-config", str(cfg), "--append-system-prompt", AGENT_PROMPT]
+        args += ["--allowedTools", f"mcp__{SERVER_NAME}"] if pre else []
+        args += ["--continue"] if resume else []
+        launch = Launch(exe, args, str(root))
+    elif agent == "opencode":
+        cfg: dict = {"$schema": "https://opencode.ai/config.json", "mcp": {"servers": {SERVER_NAME: {"type": "local", "command": cmd}}}}
+        if pre:
+            cfg["permissions"] = [{"action": f"{SERVER_NAME}_*", "resource": "*", "effect": "allow"}]
         (root / "opencode.json").write_text(json.dumps(cfg, indent=1), encoding="utf-8")
-        (root / "AGENTS.md").write_text("# Torins house project\n\n" + AGENT_PROMPT, encoding="utf-8")
-        exe = shutil.which("opencode") or "opencode"
-        return Launch(exe, [str(root)], str(root))
-    raise ValueError(f"Torins can't start {agent!r} yet (supported: {', '.join(sorted(SUPPORTED))})")
+        _instructions(root, "AGENTS.md")
+        launch = Launch(exe, (["--continue"] if resume else []) + [str(root)], str(root))
+    elif agent == "codex":  # untested: config overrides on the command line (TOML values), AGENTS.md
+        _instructions(root, "AGENTS.md")
+        args = ["resume", "--last"] if resume else []
+        args += [
+            "-c",
+            f"mcp_servers.{SERVER_NAME}.command={json.dumps(cmd[0])}",
+            "-c",
+            f"mcp_servers.{SERVER_NAME}.args={json.dumps(cmd[1:])}",
+        ]
+        launch = Launch(exe, args, str(root))
+    elif agent == "gemini":  # untested: project .gemini/settings.json, GEMINI.md
+        d = root / ".gemini"
+        d.mkdir(exist_ok=True)
+        (d / "settings.json").write_text(
+            json.dumps({"mcpServers": {SERVER_NAME: {"command": cmd[0], "args": cmd[1:], "trust": pre}}}, indent=1), encoding="utf-8"
+        )
+        _instructions(root, "GEMINI.md")
+        launch = Launch(exe, [], str(root))
+    else:
+        raise ValueError(f"Torins doesn't know how to start {agent!r} (known: {', '.join(k[0] for k in KNOWN)})")
+    _mark_started(root, agent)
+    return launch
 
 
 def launch_dict(launch: Launch) -> dict:

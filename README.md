@@ -10,19 +10,23 @@ plan is in [docs/plan.md](docs/plan.md).
 
 ## Agents
 
-Press **+ Claude Code** or **+ OpenCode** under the 3D view. Torins starts *your* installed agent
+Select something and type in the **Ask** box under the 3D view (e.g. "paint this wall
+terracotta"): Torins sends it to the open agent with the selection attached, or starts your
+default agent first. Or press **+ Claude Code** / **+ OpenCode** (**↻** continues the last
+conversation in this house); ⚙ holds the per-house settings. Torins starts *your* installed agent
 (your login, model and settings) in a terminal in the house's folder, connected to the
 `torins` MCP server:
 
 - edit tools: paint a room or one wall face, materials, furniture, update/remove any element,
   undo/redo. Every change is validated and committed, and the window rebuilds by itself.
 - context tools: `get_selection` (what you clicked, incl. which room a wall face looks into),
-  so "paint **this** wall" works, and `show` (the agent points at something in the window).
+  so "paint **this** wall" works, `show` (the agent points at something in the window) and `say`
+  (a one-line summary shown in the window). What changed is outlined for a moment.
 
-Only the torins tools are pre-approved; everything else follows the agent's own permissions.
+Only the torins tools are pre-approved (switch off in ⚙); everything else follows the agent's own permissions.
 Claude Code gets `--mcp-config` + instructions on its command line; OpenCode gets an
 `opencode.json` and `AGENTS.md` in the house folder (git-ignored there). Any other MCP-capable
-agent can use the server too: `python -m torins_core.mcp_server path/to/My.house`.
+agent can use the server too (Codex and Gemini CLI are configured but untested): `python -m torins_core.mcp_server path/to/My.house`.
 
 ## Layout
 
@@ -83,7 +87,8 @@ prebuilt binaries.
       inspector sliders (live preview, one commit per adjustment), history; e2e on 3 OSes
 - [x] M2: `torins` MCP server (edit + context tools), file-based app bridge, agent terminals
       (xterm.js + node-pty); "paint this wall sage green" verified in Claude Code and OpenCode
-- [ ] M3: chat for ACP agents (then Codex)
+- [x] M3: Ask box (selection attached), `say` summaries, resume, change highlights, agent
+      settings; Codex and Gemini CLI configured (untested). Terminal stays the main path (no ACP).
 
 ## License
 

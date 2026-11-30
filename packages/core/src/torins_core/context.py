@@ -7,7 +7,7 @@ import json
 from torins_core import bridge
 from torins_core.edit import _find
 from torins_core.project import Project
-from torins_core.tools import ToolResult
+from torins_core.tools import ToolError, ToolResult
 
 
 def get_selection(pj: Project) -> ToolResult:
@@ -27,4 +27,14 @@ def show(pj: Project, element_id: str) -> ToolResult:
     return ToolResult(f"showing {element_id} in the window")
 
 
-CONTEXT_TOOLS = {f.__name__: f for f in (get_selection, show)}
+def say(pj: Project, message: str) -> ToolResult:
+    """Tell the user, in one short sentence, what you just changed. It is shown in the Torins window
+    (and read aloud when voice is on). Call it once after a change, not for every step."""
+    message = " ".join(message.split())[:300]
+    if not message:
+        raise ToolError("message is empty")
+    bridge.request(pj.root, "say", text=message)
+    return ToolResult("shown to the user")
+
+
+CONTEXT_TOOLS = {f.__name__: f for f in (get_selection, show, say)}

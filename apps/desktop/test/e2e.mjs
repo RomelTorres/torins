@@ -3,7 +3,7 @@
 // Without a project, one is created from examples/simple_house.json (so CI needs no private data).
 import { _electron as electron } from "playwright";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -74,38 +74,58 @@ try {
   await page.waitForFunction(() => document.querySelector(".history li")?.textContent?.startsWith("Undo:"), null, { timeout: 15000 });
 
   // The agent dock lists the known agents.
-  const dockButtons = await page.locator(".dock-bar button").allInnerTexts();
-  if (!dockButtons.some((b) => b.includes("Claude Code")) || !dockButtons.some((b) => b.includes("OpenCode"))) fail(`agent buttons missing: ${dockButtons}`);
+  await page.locator(".gear").click();
+  const known = (await page.locator(".dock-bar").innerText()) + (await page.locator(".dock-settings").innerText());
+  if (!["Claude Code", "OpenCode", "Codex", "Gemini CLI"].every((n) => known.includes(n))) fail(`agents missing: ${known}`);
+  await page.locator(".gear").click();
 
-  // Optional: a real agent in the terminal (needs it installed and logged in), e.g. TORINS_E2E_AGENT=claude
+  // Agent context without an agent: what the MCP tools `show` / `say` write to .torins/requests.
+  const wallId = (await page.locator(".inspector b").innerText()).trim();
+  let requests = 0;
+  const request = (obj) => {
+    const dir = join(resolve(project), ".torins", "requests");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${Date.now()}-${++requests}-e2e.json`), JSON.stringify(obj));
+  };
+  await page.locator(".bar .title").click();
+  await page.keyboard.press("Escape"); // clear the selection; show must bring it back
+  request({ kind: "show", id: wallId });
+  request({ kind: "say", text: "The test wall is now sage green." });
+  await page.waitForSelector(".said", { timeout: 5000 });
+  if (!(await page.locator(".said").innerText()).includes("sage green")) fail("say text not shown");
+  await page.locator(".said").click(); // dismiss
+  await page.waitForFunction((id) => document.querySelector(".inspector b")?.textContent === id, wallId, { timeout: 5000 });
+  if (!(await page.locator(".ask-sel").innerText()).startsWith(`wall ${wallId}`)) fail("the Ask box doesn't carry the selection");
+  await shot(page, "4b-show-say");
+  // a change outlines what changed
+  const r = await page.evaluate(() => window.torins.rpc("history.redo", {})); // re-applies the slider change undone above
+  if (!r.build?.changed?.includes(wallId)) fail(`redo didn't report ${wallId} as changed: ${JSON.stringify(r.build?.changed)}`);
+  await page.waitForFunction(() => window.__viewer.flashes?.length > 0, null, { timeout: 5000 });
+  await page.evaluate(() => window.torins.rpc("history.undo", {}));
+
+  // Optional: a real agent (installed and logged in), driven through the Ask box, e.g. TORINS_E2E_AGENT=claude
   const agent = process.env.TORINS_E2E_AGENT;
   if (agent) {
-    const label = { claude: "Claude Code", opencode: "OpenCode" }[agent];
     const termText = () => page.locator(".term:visible .xterm-rows").innerText().catch(() => "");
+    await page.locator(".gear").click();
+    await page.locator(".dock-settings select").selectOption(agent);
+    await page.locator(".gear").click();
     const n0 = await page.locator(".history li").count();
-    if (!/^wall/i.test(await page.locator(".inspector").innerText().catch(() => ""))) fail("the wall is no longer selected");
-    await page.locator(".dock-bar button", { hasText: label }).click();
+    await page.locator(".ask input").fill("paint this wall terracotta"); // a colour the example house doesn't have yet
+    await page.locator(".ask button[type=submit]").click(); // starts the agent, waits for its prompt, then types
     await page.waitForSelector(".term .xterm-rows", { timeout: 30000 });
-    // wait until the agent is ready for input; accept a first-run "trust this folder" question
-    for (let i = 0; i < 60; i++) {
+    // first run in a new folder: Claude Code asks whether to trust it (a test project we made: yes)
+    for (let i = 0; i < 40 && (await page.locator(".ask input").isDisabled()); i++) {
       await page.waitForTimeout(1000);
-      const t = await termText();
-      if (/trust this folder/i.test(t)) { // first run in a new folder: answer "Yes, I trust this folder" (a test project we made)
+      if (/trust this folder/i.test(await termText())) {
         await page.locator(".term:visible .xterm-helper-textarea").focus();
         await page.keyboard.press("ArrowDown");
         await page.keyboard.press("Enter");
-        await page.waitForTimeout(3000);
-        continue;
+        await page.waitForTimeout(2000);
       }
-      if (i > 6 && t.trim().length > 40) break;
     }
-    await shot(page, `5-${agent}-ready`);
-    await page.locator(".term:visible .xterm-helper-textarea").focus();
-    await page.keyboard.type("paint this wall sage green");
-    await page.waitForTimeout(300);
-    await page.keyboard.press("Enter");
     await page.waitForTimeout(1500);
-    await shot(page, `5b-${agent}-typed`);
+    await shot(page, `5-${agent}-asked`);
     try {
       // done when a wall finish change lands (the agent may or may not create a new material first)
       await page.waitForFunction((n) => [...document.querySelectorAll(".history li")].slice(0, document.querySelectorAll(".history li").length - n).some((li) => li.textContent?.startsWith("wall ")), n0, { timeout: 300000 });
@@ -114,10 +134,10 @@ try {
       console.error("terminal:\n" + (await termText()));
       throw e;
     }
-    await page.waitForTimeout(4000);
+    await page.waitForTimeout(6000); // let it finish (say)
     const hist = await page.locator(".history li").allInnerTexts();
     console.log(`${agent} edits:`, JSON.stringify(hist.slice(0, 3)));
-    if (!hist.slice(0, 3).some((h) => /^wall /.test(h))) fail(`${agent} did not paint the wall: ${hist.slice(0, 3)}`);
+    console.log(`${agent} said:`, await page.locator(".said").innerText().catch(() => "(nothing)"));
     await shot(page, `6-${agent}-done`);
   }
 

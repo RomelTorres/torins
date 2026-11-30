@@ -64,6 +64,8 @@ export class Viewer {
   private downAt: [number, number] | null = null;
   private ro: ResizeObserver;
   private disposed = false;
+  private fly: { p0: THREE.Vector3; p1: THREE.Vector3; t0: THREE.Vector3; t1: THREE.Vector3; t: number } | null = null;
+  private flashes: { box: THREE.BoxHelper; node: THREE.Object3D; until: number }[] = [];
   showRoof = true;
   cutLevel = "";
   walking = false;
@@ -138,6 +140,8 @@ export class Viewer {
       this.scene.remove(this.root);
       this.root.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     }
+    for (const f of this.flashes) this.scene.remove(f.box);
+    this.flashes = [];
     this.house = house;
     this.root = gltf.scene;
     const seen = new Set<THREE.Material>();
@@ -164,6 +168,7 @@ export class Viewer {
 
   frameAll(): void {
     if (!this.root) return;
+    this.fly = null;
     const box = new THREE.Box3();
     this.root.traverse((o) => {
       if ((o as THREE.Mesh).isMesh && hgOf(o)?.userData.hg_kind !== "ground") box.expandByObject(o);
@@ -250,27 +255,45 @@ export class Viewer {
     } else this.clearSelection();
   }
 
-  /** Select an element by id and turn the view to it (an agent's `show`). Returns false if not found. */
-  focus(id: string): boolean {
+  private nodeOf(id: string): THREE.Object3D | null {
     let node: THREE.Object3D | null = null;
     this.root?.traverse((o) => {
       if (!node && o.userData?.hg_id === id && o.userData.hg_kind !== "door_leaf") node = o;
     });
-    if (!node) return false;
-    const n = node as THREE.Object3D;
+    return node;
+  }
+
+  /** Select an element by id and glide the view to it (an agent's `show`). Returns false if not found. */
+  focus(id: string): boolean {
+    const n = this.nodeOf(id);
+    if (!n) return false;
     const box = new THREE.Box3().setFromObject(n);
     const c = box.getCenter(new THREE.Vector3());
     if (!this.walking) {
       const r = Math.max(4, box.getSize(new THREE.Vector3()).length() * 1.6);
       const dir = this.camera.position.clone().sub(this.orbit.target).normalize();
-      this.orbit.target.copy(c);
-      this.camera.position.copy(c).add(dir.multiplyScalar(r));
+      this.fly = { p0: this.camera.position.clone(), p1: c.clone().add(dir.multiplyScalar(r)), t0: this.orbit.target.clone(), t1: c, t: 0 };
     }
     this.selected = n;
     this.highlight.setFromObject(n);
     this.highlight.visible = true;
     this.events.select({ kind: n.userData.hg_kind, id, level: n.userData.hg_level || null, point: toModel(c), normal: [0, 0, 0] });
     return true;
+  }
+
+  /** Briefly outline elements that just changed (e.g. what an agent did). */
+  flash(ids: string[], ms = 2600): void {
+    for (const f of this.flashes) this.scene.remove(f.box);
+    this.flashes = [];
+    const until = performance.now() + ms;
+    for (const id of ids.slice(0, 40)) {
+      const node = this.nodeOf(id);
+      if (!node) continue;
+      const box = new THREE.BoxHelper(node, 0x37c8b4);
+      (box.material as THREE.LineBasicMaterial).transparent = true;
+      this.scene.add(box);
+      this.flashes.push({ box, node, until });
+    }
   }
 
   clearSelection(): void {
@@ -286,6 +309,7 @@ export class Viewer {
 
   private onDown = (e: PointerEvent) => {
     this.downAt = [e.clientX, e.clientY];
+    this.fly = null; // the user takes over the camera
   };
 
   private onUp = (e: PointerEvent) => {
@@ -412,7 +436,28 @@ export class Viewer {
   private frame(): void {
     const dt = Math.min(this.clock.getDelta(), 0.05);
     if (this.walking && this.walk.isLocked) this.walkStep(dt);
-    else if (this.orbit.enabled) this.orbit.update();
+    else if (this.orbit.enabled) {
+      if (this.fly) {
+        const f = this.fly;
+        f.t = Math.min(1, f.t + dt / 0.7);
+        const k = f.t * f.t * (3 - 2 * f.t); // smoothstep
+        this.camera.position.lerpVectors(f.p0, f.p1, k);
+        this.orbit.target.lerpVectors(f.t0, f.t1, k);
+        if (f.t >= 1) this.fly = null;
+      }
+      this.orbit.update();
+    }
+    if (this.flashes.length) {
+      const now = performance.now();
+      for (const f of this.flashes) {
+        const left = (f.until - now) / 2600;
+        (f.box.material as THREE.LineBasicMaterial).opacity = Math.max(0, left) * (0.6 + 0.4 * Math.sin(now / 120));
+      }
+      if (now > this.flashes[0]!.until) {
+        for (const f of this.flashes) this.scene.remove(f.box);
+        this.flashes = [];
+      }
+    }
     if (this.selected && this.highlight.visible) this.highlight.setFromObject(this.selected);
     this.renderer.render(this.scene, this.camera);
   }
