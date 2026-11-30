@@ -13,14 +13,15 @@ import math
 import numpy as np
 
 from torins_core import roofs, stairs
-from torins_core.project import Project, ProjectError
+from torins_core.project import DETAIL, Project, ProjectError
 from torins_core.schema import DEFAULT_MATERIALS
 from torins_core.tools import ToolError, ToolResult, run_tool
 
 
-def _save(pj: Project, model: dict, what: str) -> None:
+def _save(pj: Project, model: dict, what: str, detail: str | None = None) -> None:
+    """``what``: a sentence for the user (the history entry); ``detail``: the exact change."""
     try:
-        pj.save(model, what)
+        pj.save(model, f"{what}\n\n{DETAIL}: {detail}" if detail else what)
     except ProjectError as e:
         raise ToolError(str(e)) from e
 
@@ -125,6 +126,103 @@ def _find(model: dict, element_id: str):
     raise ToolError(f"no element with id {element_id!r} (use summary to list ids)")
 
 
+# --------------------------------------------------------------------------- words for people
+
+_KIND = {"walls": "wall", "openings": "opening", "rooms": "room", "furniture": "furniture", "stairs": "stair", "roofs": "roof"}
+_FIELD = {"sill_height": "sill", "open_angle_deg": "opening", "rotation_deg": "rotation", "pitch_deg": "pitch", "pitch2_deg": "back pitch",
+          "ridge_z": "ridge", "eave_z": "eaves", "eave_z2": "back eaves", "tread_thickness": "tread", "steps": "risers",
+          "wall_height": "wall height", "base_color": "colour"}  # fmt: skip
+
+
+_METRES = {"height", "thickness", "width", "base", "rise", "elevation"}
+
+
+def pretty(ident: str) -> str:
+    """paint_sage_green -> 'sage green paint' is too clever; 'paint sage green' reads fine."""
+    return str(ident).replace("_", " ").strip()
+
+
+def _compass(dx: float, dy: float) -> str:
+    if abs(dx) > abs(dy):
+        return "East" if dx > 0 else "West"
+    return "North" if dy > 0 else "South"
+
+
+def _room_name(lv: dict | None, room_id: str | None) -> str | None:
+    r = next((r for r in (lv or {}).get("rooms", []) if r["id"] == room_id), None)
+    return (r.get("name") or pretty(r["id"])) if r else None
+
+
+def _wall_label(lv: dict, w: dict, face_room: str | None = None) -> str:
+    sides = wall_sides(lv, w)
+    rooms = [r for r in ([face_room] if face_room else [sides.get("left"), sides.get("right")]) if r]
+    mid = ((w["start"][0] + w["end"][0]) / 2, (w["start"][1] + w["end"][1]) / 2)
+    if len(rooms) == 2 and rooms[0] != rooms[1]:
+        return f"Wall between {_room_name(lv, rooms[0])} and {_room_name(lv, rooms[1])}"
+    if rooms:
+        r = next(r for r in lv["rooms"] if r["id"] == rooms[0])
+        _, c = _area_centroid(r["polygon"])
+        return f"{_compass(mid[0] - c[0], mid[1] - c[1])} wall of {_room_name(lv, rooms[0])}"
+    return f"Wall on {lv.get('name') or lv['id']}"
+
+
+def label(model: dict, element_id: str, face_room: str | None = None) -> str:
+    """What a person would call an element: "North wall of Living room", "Window in Kitchen"."""
+    try:
+        coll, e, lv = _find(model, element_id)
+    except ToolError:
+        return pretty(element_id)
+    if coll == "level":
+        return e.get("name") or pretty(e["id"])
+    if coll == "rooms":
+        return e.get("name") or pretty(e["id"])
+    if coll == "walls":
+        return _wall_label(lv, e, face_room)
+    if coll == "openings":
+        w = next((w for w in lv.get("walls", []) if w["id"] == e["wall_id"]), None)
+        rooms = [r for r in dict.fromkeys(wall_sides(lv, w).values()) if r] if w else []
+        what = {"door": "Door", "window": "Window"}.get(e.get("type"), "Opening")
+        if len(rooms) == 2:
+            return f"{what} between {_room_name(lv, rooms[0])} and {_room_name(lv, rooms[1])}"
+        return f"{what} in {_room_name(lv, rooms[0])}" if rooms else f"{what} on {lv.get('name') or lv['id']}"
+    if coll == "furniture":
+        what = (e.get("description") or e.get("kind") or "furniture").capitalize()
+        room = _room_name(lv, e.get("room_id"))
+        return f"{what} in {room}" if room else what
+    if coll == "stairs":
+        return f"Stair on {lv.get('name') or lv['id']}"
+    if coll == "roofs":
+        return f"{e.get('kind', 'face').capitalize()} roof" if e.get("kind", "face") != "face" else "Roof face"
+    if coll == "materials":
+        return e.get("name") or pretty(element_id)
+    return f"{_KIND.get(coll, coll[:-1]).capitalize()} {pretty(element_id)}"
+
+
+def _value(v) -> str:
+    if isinstance(v, bool) or v is None:
+        return {True: "yes", False: "no", None: "default"}[v]
+    if isinstance(v, int | float):
+        return f"{v:.2f}".rstrip("0").rstrip(".") if isinstance(v, float) else str(v)
+    return pretty(v) if isinstance(v, str) else "…"
+
+
+def _unit(key: str, v) -> str:
+    if isinstance(v, bool) or not isinstance(v, int | float):
+        return ""
+    if key.endswith("_deg"):
+        return "°"
+    return " m" if key in _METRES or key.endswith(("_z", "_z2", "_height", "_thickness", "_m")) else ""
+
+
+def _change_sentence(model: dict, element_id: str, before: dict, fields: dict) -> str:
+    who = label(model, element_id)
+    simple = [k for k, v in fields.items() if isinstance(v, str | int | float | bool) or v is None]
+    if 1 <= len(fields) <= 2 and len(simple) == len(fields):
+        bits = (f"{_FIELD.get(k, pretty(k))} {_value(before.get(k))} → {_value(fields[k])}{_unit(k, fields[k])}" for k in fields)
+        return f"{who}: " + ", ".join(bits)
+    return f"{who}: changed {', '.join(_FIELD.get(k, pretty(k)) for k in fields)}"
+
+
 def _room(model, room_id):
     coll, r, lv = _find(model, room_id)
     if coll != "rooms":
@@ -225,7 +323,12 @@ def upsert_material(
             spec[k] = v
     existed = material_id in m.setdefault("materials", {})
     m["materials"][material_id] = spec
-    _save(pj, m, f"{'update' if existed else 'add'} material {material_id}")
+    _save(
+        pj,
+        m,
+        f"{'Changed' if existed else 'New'} material: {name or pretty(material_id)}",
+        f"{'update' if existed else 'add'} material {material_id}",
+    )
     return ToolResult(f"{'updated' if existed else 'added'} material {material_id}: {spec}")
 
 
@@ -263,7 +366,7 @@ def paint_room(pj: Project, room_id: str, material_id: str, surface: str = "wall
         raise ToolError("surface must be walls, floor or ceiling")
     if n == 0:
         raise ToolError(f"no wall faces found facing room {room_id}")
-    _save(pj, m, f"{room_id} {surface} -> {material_id}")
+    _save(pj, m, f"{r.get('name') or pretty(room_id)}: {surface} now {pretty(material_id)}", f"{room_id} {surface} -> {material_id}")
     return ToolResult(f"{room_id}: {surface} set to {material_id} ({n} face{'s' if n != 1 else ''})")
 
 
@@ -287,7 +390,8 @@ def set_wall_finish(pj: Project, wall_id: str, side: str, material_id: str) -> T
     fin = w.setdefault("finish", {"left": "paint_white", "right": "paint_white"})
     for s in chosen:
         fin[s] = material_id
-    _save(pj, m, f"wall {wall_id} {'+'.join(chosen)} -> {material_id}")
+    face = sides[chosen[0]] if len(chosen) == 1 else None
+    _save(pj, m, f"{_wall_label(lv, w, face)}: now {pretty(material_id)}", f"wall {wall_id} {'+'.join(chosen)} -> {material_id}")
     return ToolResult(f"wall {wall_id}: {', '.join(f'{s} (faces {sides[s]})' for s in chosen)} -> {material_id}")
 
 
@@ -359,7 +463,7 @@ def add_furniture(
     if secondary_material_id:
         item["secondary_material"] = secondary_material_id
     lv.setdefault("furniture", []).append(item)
-    _save(pj, m, f"add {kind} {fid} to {room_id}")
+    _save(pj, m, f"Added {label(m, fid)[0].lower()}{label(m, fid)[1:]}", f"add {kind} {fid} to {room_id}")
     return ToolResult(f"added {fid}: {json.dumps(item)}")
 
 
@@ -372,8 +476,11 @@ def update_element(pj: Project, element_id: str, fields: dict) -> ToolResult:
     if "id" in fields and fields["id"] != element_id:
         raise ToolError("ids cannot be changed")
     before = {k: e.get(k) for k in fields}
+    shown = dict(before)
+    if coll == "walls" and "height" in shown and shown["height"] is None:
+        shown["height"] = lv.get("wall_height", 2.7)  # the level's default
     e.update(fields)
-    _save(pj, m, f"update {element_id}: {before} -> {fields}")
+    _save(pj, m, _change_sentence(m, element_id, shown, fields), f"update {element_id}: {before} -> {fields}")
     return ToolResult(f"updated {coll[:-1] if coll.endswith('s') else coll} {element_id}: {json.dumps(before)} -> {json.dumps(fields)}")
 
 
@@ -384,10 +491,11 @@ def remove_element(pj: Project, element_id: str) -> ToolResult:
     if coll in ("level", "materials", "cameras"):
         raise ToolError(f"removing a {coll} is not supported here")
     owner = lv if lv is not None else m
+    who = label(m, element_id)
     owner[coll] = [x for x in owner[coll] if x["id"] != element_id]
     if coll == "walls":
         owner["openings"] = [o for o in owner.get("openings", []) if o["wall_id"] != element_id]
-    _save(pj, m, f"remove {coll[:-1]} {element_id}")
+    _save(pj, m, f"Removed {who[0].lower()}{who[1:]}", f"remove {coll[:-1]} {element_id}")
     return ToolResult(f"removed {coll[:-1]} {element_id}")
 
 
@@ -447,7 +555,7 @@ def add_roof(
     except roofs.RoofError as e:
         raise ToolError(str(e)) from e
     m.setdefault("roofs", []).append(rf)
-    _save(pj, m, f"add {kind} roof {rf['id']}")
+    _save(pj, m, f"Added a {kind} roof", f"add {kind} roof {rf['id']}")
     return ToolResult(f"added {kind} roof {rf['id']}: ridge/top {info['top_z']} m, pitch {info['pitch_deg']} deg")
 
 
@@ -487,7 +595,7 @@ def add_stair(
         "tread_material": tread_material_id,
     }
     lv.setdefault("stairs", []).append(st)
-    _save(pj, m, f"add stair {st['id']} on {level_id}")
+    _save(pj, m, f"Added a stair on {label(m, level_id)}", f"add stair {st['id']} on {level_id}")
     return ToolResult(f"added stair {st['id']}\n" + stairs.checks_text(st, lv, m))
 
 
@@ -528,7 +636,7 @@ def fit_stair_well(pj: Project, stair_id: str, headroom: float = 2.0) -> ToolRes
     probe = [tuple(np.mean(t.polygon, axis=0)) for t in lay.treads]
     keep = [o for o in up.get("floor_openings", []) if not any(_inside(p, o) for p in probe)]
     up["floor_openings"] = keep + [w]
-    _save(pj, m, f"stair well for {stair_id} in {up['id']}")
+    _save(pj, m, f"Fitted the stair opening in {label(m, up['id'])}", f"stair well for {stair_id} in {up['id']}")
     return ToolResult(f"opening in {up['id']} over {stair_id} fitted ({len(w)} corners); " + stairs.checks_text(st, lv, m).splitlines()[-1])
 
 

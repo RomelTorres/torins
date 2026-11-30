@@ -1,15 +1,21 @@
-// Electron main process: window, the core sidecar, dialogs, and the IPC the renderer may use.
-import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+// Electron main process: window, the core sidecar, the library of houses, dialogs, the menu,
+// and the IPC the renderer may use.
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from "electron";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { basename, dirname, join, relative, resolve, isAbsolute } from "node:path";
+import { dirname, join, relative, resolve, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { RpcMethod } from "../shared/ipc.js";
+import type { AppState, MenuCommand, ProjectInfo, RpcMethod } from "../shared/ipc.js";
+import { AppStore } from "./appState.js";
 import { Sidecar, sidecarCommand } from "./sidecar.js";
 import { Terminals } from "./terminals.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
+if (process.env.TORINS_USER_DATA) app.setPath("userData", resolve(process.env.TORINS_USER_DATA));
+
 let sidecar: Sidecar | null = null;
 let win: BrowserWindow | null = null;
+let store: AppStore;
 let projectRoot: string | null = null;
 const terminals = new Terminals(() => win?.webContents);
 
@@ -26,14 +32,24 @@ function startSidecar(): Sidecar {
   return sc;
 }
 
+function inside(child: string, parent: string): boolean {
+  const r = relative(parent, child);
+  return !!r && !r.startsWith("..") && !isAbsolute(r);
+}
+
 function createWindow(): void {
+  const w = store.state.window;
+  const icon = join(app.getAppPath(), "resources", "icon.png");
   win = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    width: w?.width ?? 1440,
+    height: w?.height ?? 900,
+    x: w?.x,
+    y: w?.y,
     minWidth: 900,
     minHeight: 600,
     title: "Torins",
     backgroundColor: "#16181b",
+    icon: existsSync(icon) ? icon : undefined,
     webPreferences: {
       preload: join(here, "../preload/index.cjs"),
       contextIsolation: true,
@@ -41,75 +57,176 @@ function createWindow(): void {
       sandbox: true,
     },
   });
+  if (w?.maximized) win.maximize();
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) void shell.openExternal(url);
     return { action: "deny" };
+  });
+  // The window only ever shows the app: a dropped file or a stray link must not replace it.
+  win.webContents.on("will-navigate", (e, url) => {
+    if (url !== win?.webContents.getURL()) e.preventDefault(); // a reload is fine
+  });
+  win.on("close", () => {
+    if (!win) return;
+    const maximized = win.isMaximized();
+    store.set({ window: { ...(maximized ? (store.state.window ?? win.getBounds()) : win.getBounds()), maximized } });
   });
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL);
   else void win.loadFile(join(here, "../renderer/index.html"));
 }
 
-function inside(child: string, parent: string): boolean {
-  const r = relative(parent, child);
-  return !!r && !r.startsWith("..") && !isAbsolute(r);
+// ---------------------------------------------------------------------------- houses
+
+function opened(info: ProjectInfo): ProjectInfo {
+  projectRoot = info.root;
+  store.opened(info.root);
+  win?.setTitle(`${info.name} · Torins`);
+  return info;
 }
+
+/** Houses the app knows that are not in the library folder (those are found by scanning it). */
+function outside(): string[] {
+  return store.state.houses.map((h) => h.path).filter((p) => !inside(p, store.state.library_dir));
+}
+
+const library = {
+  list: () => sidecar!.call("library.list", { folder: store.state.library_dir, paths: outside() }),
+  create: async (name: string, from?: { sample?: boolean; model?: string }) =>
+    opened(await sidecar!.call("library.create", { folder: store.state.library_dir, name, model_path: from?.model ?? null, sample: !!from?.sample })),
+  open: async (path: string) => opened(await sidecar!.call("project.open", { path })),
+  addExisting: async () => {
+    const r = await dialog.showOpenDialog(win!, { title: "Add a house that is somewhere else", properties: ["openDirectory"] });
+    return r.canceled || !r.filePaths[0] ? null : library.open(r.filePaths[0]);
+  },
+  importModel: async () => {
+    const r = await dialog.showOpenDialog(win!, { title: "Make a house from a model file", properties: ["openFile"], filters: [{ name: "House model", extensions: ["json"] }] });
+    return r.canceled || !r.filePaths[0] ? null : library.create("", { model: r.filePaths[0] });
+  },
+  close: async () => {
+    terminals.killAll();
+    await sidecar!.call("project.close", {});
+    projectRoot = null;
+    store.set({ last_house: null });
+    win?.setTitle("Torins");
+  },
+  rename: async (path: string, name: string) => void (await sidecar!.call("library.rename", { path, name })),
+  duplicate: async (path: string) => void (await sidecar!.call("library.duplicate", { path })),
+  forget: async (path: string) => store.forget(path),
+  trash: async (path: string) => {
+    if (path === projectRoot) throw new Error("close the house first");
+    await shell.trashItem(path);
+    store.forget(path);
+  },
+  reveal: async (path: string) => shell.showItemInFolder(path),
+  chooseFolder: async (): Promise<AppState | null> => {
+    const r = await dialog.showOpenDialog(win!, { title: "Where your houses are kept", defaultPath: store.state.library_dir, properties: ["openDirectory", "createDirectory"] });
+    return r.canceled || !r.filePaths[0] ? null : store.set({ library_dir: r.filePaths[0] });
+  },
+};
+
+ipcMain.handle("torins:library", (_e, action: keyof typeof library, ...args: unknown[]) => {
+  const fn = library[action] as ((...a: unknown[]) => unknown) | undefined;
+  if (!fn) throw new Error(`unknown library action ${String(action)}`);
+  return fn(...args);
+});
+
+ipcMain.handle("torins:app.get", () => store.state);
+ipcMain.handle("torins:app.set", (_e, changes: Partial<AppState>) => {
+  const allowed = ["default_agent", "theme", "details", "panels"] as const;
+  return store.set(Object.fromEntries(Object.entries(changes).filter(([k]) => (allowed as readonly string[]).includes(k))));
+});
+
+// ---------------------------------------------------------------------------- core and files
 
 ipcMain.handle("torins:rpc", async (_e, method: RpcMethod, params: unknown) => {
   const result = await sidecar!.call(method, params as never);
-  if (method.startsWith("project.") && result && typeof result === "object" && "root" in result) {
-    projectRoot = (result as { root: string }).root;
-    win?.setTitle(`${(result as { name: string }).name} · Torins`);
-  }
+  if (method.startsWith("project.") && result && typeof result === "object" && "root" in result) opened(result as ProjectInfo);
   return result;
 });
 
 ipcMain.handle("torins:readFile", async (_e, path: string) => {
-  if (!projectRoot || !inside(resolve(path), projectRoot)) throw new Error("only files of the open project can be read");
+  if (!projectRoot || !inside(resolve(path), projectRoot)) throw new Error("only files of the open house can be read");
   const buf = await readFile(path);
   return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-});
-
-ipcMain.handle("torins:openProjectDialog", async () => {
-  const r = await dialog.showOpenDialog(win!, { title: "Open house", properties: ["openDirectory"] });
-  return r.canceled ? null : (r.filePaths[0] ?? null);
-});
-
-ipcMain.handle("torins:newProjectDialog", async () => {
-  const r = await dialog.showSaveDialog(win!, { title: "New house", defaultPath: "My House.house", buttonLabel: "Create" });
-  return r.canceled || !r.filePath ? null : r.filePath;
-});
-
-ipcMain.handle("torins:importModelDialog", async () => {
-  const m = await dialog.showOpenDialog(win!, { title: "Import house.json", properties: ["openFile"], filters: [{ name: "House model", extensions: ["json"] }] });
-  if (m.canceled || !m.filePaths[0]) return null;
-  const model = m.filePaths[0];
-  const name = basename(dirname(model)) || "House";
-  const p = await dialog.showSaveDialog(win!, { title: "Save the new house as", defaultPath: `${name}.house`, buttonLabel: "Create" });
-  return p.canceled || !p.filePath ? null : { model, project: p.filePath };
 });
 
 ipcMain.handle("torins:addSourcesDialog", async () => {
   const r = await dialog.showOpenDialog(win!, {
     title: "Add plans and photos of the house",
     properties: ["openFile", "multiSelections"],
-    filters: [{ name: "Plans and photos", extensions: ["pdf", "png", "jpg", "jpeg", "tif", "tiff", "webp"] }],
+    filters: [{ name: "Plans and photos", extensions: ["pdf", "png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp", "heic", "heif"] }],
   });
   return r.canceled ? null : r.filePaths;
 });
 
-ipcMain.handle("torins:initialProject", () => argProject());
+/** The house to show at start: the one asked for, else the one that was open last time. */
+ipcMain.handle("torins:initialProject", () => argProject() ?? store.lastHouse());
 
 ipcMain.handle("torins:startAgent", async (_e, agent: string, cols: number, rows: number, resume: boolean) => {
   if (!projectRoot) throw new Error("open a house first");
-  const spec = await sidecar!.call("agents.prepare", { agent, resume: !!resume }); // writes the agent's config for this project
+  const spec = await sidecar!.call("agents.prepare", { agent, resume: !!resume }); // writes the agent's config for this house
   return terminals.start(spec, cols, rows);
 });
 ipcMain.on("torins:termWrite", (_e, id: number, data: string) => terminals.write(id, data));
 ipcMain.on("torins:termResize", (_e, id: number, cols: number, rows: number) => terminals.resize(id, cols, rows));
 ipcMain.on("torins:termKill", (_e, id: number) => terminals.kill(id));
 
+// ---------------------------------------------------------------------------- menu
+
+function buildMenu(): void {
+  const send = (cmd: MenuCommand) => () => win?.webContents.send("torins:menu", cmd);
+  const mac = process.platform === "darwin";
+  // Undo / Redo show their shortcut but leave the keys to the page, so text fields and the
+  // terminal keep their own undo.
+  const template: MenuItemConstructorOptions[] = [
+    ...(mac ? [{ role: "appMenu" } as MenuItemConstructorOptions] : []),
+    {
+      label: "File",
+      submenu: [
+        { label: "New House…", accelerator: "CmdOrCtrl+N", click: send("new") },
+        { label: "Add an Existing House…", accelerator: "CmdOrCtrl+O", click: send("open") },
+        { type: "separator" },
+        { label: "All Houses", accelerator: "CmdOrCtrl+Shift+H", click: send("home") },
+        { label: "Share…", click: send("share") },
+        { type: "separator" },
+        mac ? { role: "close" } : { role: "quit" },
+      ],
+    },
+    {
+      label: "Edit",
+      submenu: [
+        { label: "Undo", accelerator: "CmdOrCtrl+Z", registerAccelerator: false, click: send("undo") },
+        { label: "Redo", accelerator: "CmdOrCtrl+Shift+Z", registerAccelerator: false, click: send("redo") },
+        { type: "separator" },
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { role: "selectAll" },
+      ],
+    },
+    {
+      label: "View",
+      submenu: [
+        { label: "3D", accelerator: "CmdOrCtrl+1", click: send("view:3d") },
+        { label: "Drawings", accelerator: "CmdOrCtrl+2", click: send("view:drawings") },
+        { label: "Sources", accelerator: "CmdOrCtrl+3", click: send("view:sources") },
+        { type: "separator" },
+        { label: "Side Panel", accelerator: "CmdOrCtrl+\\", click: send("panel") },
+        { label: "Details (ids, exact changes, timings)", click: send("details") },
+        { type: "separator" },
+        { role: "togglefullscreen" },
+        { role: "toggleDevTools" },
+      ],
+    },
+    { label: "Help", submenu: [{ label: "Keyboard Shortcuts", accelerator: "F1", click: send("help") }] },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
 app.whenReady().then(() => {
+  store = new AppStore(app.getPath("userData"), app.getPath("documents"));
   sidecar = startSidecar();
+  buildMenu();
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

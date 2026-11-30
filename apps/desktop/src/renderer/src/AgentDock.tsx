@@ -5,7 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import { Bot, ChevronDown, Plus, RotateCcw, Settings, X } from "lucide-react";
 import type { AgentInfo, AgentSettings } from "../../shared/ipc";
+import { useApp } from "./App";
+import { t } from "./strings";
+import { Button, IconButton, Splitter } from "./ui";
+import { clean } from "./util";
 
 const api = window.torins;
 
@@ -20,7 +25,6 @@ interface Session {
 }
 
 const THEME = { background: "#16181b", foreground: "#e8e6e3", cursor: "#d0704e", selectionBackground: "#3a2b24" };
-const clean = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // eslint-disable-next-line no-control-regex
 const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)|\x1b[@-Z\\-_]/g, "");
@@ -46,7 +50,16 @@ async function settled(s: Session, maxMs = 25000) {
   return true;
 }
 
-export function AgentDock(props: { project: string; control: { current: DockControl | null } }) {
+export function AgentDock(props: {
+  project: string;
+  control: { current: DockControl | null };
+  /** height of the open dock in px, and how to change it (the divider above the dock) */
+  height: number;
+  onHeight: (px: number) => void;
+  onHeightDone: (px: number) => void;
+}) {
+  const { app, setApp } = useApp();
+  const [collapsed, setCollapsed] = useState(false);
   const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [settings, setSettings] = useState<AgentSettings | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -76,7 +89,7 @@ export function AgentDock(props: { project: string; control: { current: DockCont
         }
         if (ev.exit !== undefined) {
           s.exited = ev.exit;
-          s.term.write(`\r\n\x1b[2m[${s.agent.name} exited (${ev.exit}). Close the tab or start it again.]\x1b[0m\r\n`);
+          s.term.write(`\r\n\x1b[2m[${t("dock.exited", { name: s.agent.name, code: ev.exit })}]\x1b[0m\r\n`);
           setSessions((x) => [...x]);
         }
       }),
@@ -105,7 +118,7 @@ export function AgentDock(props: { project: string; control: { current: DockCont
     const ro = new ResizeObserver(refit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [active, sessions]);
+  }, [active, sessions, collapsed, props.height]);
 
   // kill everything when the project closes
   useEffect(
@@ -121,6 +134,7 @@ export function AgentDock(props: { project: string; control: { current: DockCont
 
   async function start(agent: AgentInfo, resume: boolean): Promise<Session | null> {
     setError(null);
+    setCollapsed(false);
     const host = document.createElement("div");
     host.className = "term";
     holder.current!.appendChild(host);
@@ -170,12 +184,14 @@ export function AgentDock(props: { project: string; control: { current: DockCont
     try {
       let s = sessions.find((x) => x.id === active && x.exited === undefined) ?? sessions.findLast((x) => x.exited === undefined);
       if (!s) {
-        const want = agents.find((a) => a.id === settings?.default_agent && a.ready) ?? agents.find((a) => a.ready);
-        if (!want) throw new Error("No agent is installed. Install Claude Code or OpenCode, then restart Torins.");
+        // this house's own choice, else the app-wide default, else the first one installed
+        const want = [settings?.default_agent, app.default_agent].map((id) => agents.find((a) => a.id === id && a.ready)).find(Boolean) ?? agents.find((a) => a.ready);
+        if (!want) throw new Error(t("dock.none"));
         s = (await start(want, want.can_resume)) ?? undefined;
         if (!s || !(await settled(s))) return null;
       }
       setActive(s.id);
+      setCollapsed(false);
       api.termWrite(s.id, text.replace(/\s*\n\s*/g, " ") + " ");
       s.term.scrollToBottom();
       s.term.focus();
@@ -197,61 +213,56 @@ export function AgentDock(props: { project: string; control: { current: DockCont
     }
   }
 
+  const ready = agents.filter((a) => a.ready);
+  const open = sessions.length > 0 && !collapsed;
   return (
-    <div className={`dock ${sessions.length ? "open" : ""}`}>
-      <div className="dock-bar">
-        {sessions.map((s) => (
-          <span key={s.id} className={`tab ${s.id === active ? "on" : ""} ${s.exited !== undefined ? "exited" : ""}`} onClick={() => setActive(s.id)}>
-            {s.agent.name}
-            <button className="x" title="Close" onClick={(e) => { e.stopPropagation(); close(s); }}>×</button>
-          </span>
-        ))}
-        <span className="spacer" />
-        {agents.filter((a) => a.ready).map((a) =>
-          a.ready ? (
+    <>
+      {open && <Splitter axis="h" value={props.height} min={160} max={640} onChange={props.onHeight} onDone={props.onHeightDone} />}
+      <div className={`dock ${open ? "open" : ""}`} style={open ? { height: props.height } : undefined} data-testid="dock">
+        <div className="dock-bar">
+          <span className="dock-title"><Bot aria-hidden />{t("dock.title")}</span>
+          {sessions.map((s) => (
+            <span key={s.id} className={`tab ${s.id === active ? "on" : ""} ${s.exited !== undefined ? "exited" : ""}`} onClick={() => { setActive(s.id); setCollapsed(false); }} data-testid="agent-tab">
+              {s.agent.name}
+              <button className="x" aria-label={t("dock.close")} title={t("dock.close")} onClick={(e) => { e.stopPropagation(); close(s); }}><X aria-hidden /></button>
+            </span>
+          ))}
+          {!sessions.length && !error && !busy && <span className="dock-hint muted">{ready.length ? t("dock.empty") : t("dock.none")}</span>}
+          <span className="spacer" />
+          {ready.map((a) => (
             <span key={a.id} className="agent-start">
               {a.can_resume && (
-                <button onClick={() => void start(a, true)} title={`Continue your last ${a.name} conversation in this house`}>↻ {a.name}</button>
+                <Button size="small" icon={RotateCcw} tip={t("dock.resume.tip", { name: a.name })} onClick={() => void start(a, true)} testid={`resume-${a.id}`}>{a.name}</Button>
               )}
-              <button onClick={() => void start(a, false)} title={`Start a new ${a.name} conversation in this house's folder${a.note ? ` (${a.note})` : ""}`}>
-                + {a.can_resume ? "new" : a.name}
-                {a.note && <small> ({a.note})</small>}
-              </button>
+              <Button size="small" icon={Plus} tip={t("dock.start.tip", { name: a.name }) + (a.note ? ` (${t("dock.untested")})` : "")} onClick={() => void start(a, false)} testid={`start-${a.id}`}>
+                {a.can_resume ? t("dock.new") : a.name}
+              </Button>
             </span>
-          ) : (
-            <button key={a.id} disabled title={`${a.name}: ${a.note}`}>+ {a.name} <small>({a.note})</small></button>
-          ),
-        )}
-        <button className={`gear ${showSettings ? "on" : ""}`} title="Agent settings for this house" onClick={() => setShowSettings(!showSettings)}>⚙</button>
-      </div>
-      {showSettings && settings && (
-        <div className="dock-settings">
-          <label>
-            "Send to agent" starts{" "}
-            <select value={settings.default_agent} onChange={(e) => void change({ default_agent: e.target.value })}>
-              {agents.map((a) => <option key={a.id} value={a.id} disabled={!a.ready}>{a.name}{a.ready ? "" : ` (${a.note})`}</option>)}
-            </select>{" "}
-            when no agent is open
-          </label>
-          {agents.some((a) => !a.ready) && (
-            <p className="muted">Also supported once installed: {agents.filter((a) => !a.ready).map((a) => a.name).join(", ")} (untested).</p>
+          ))}
+          {sessions.length > 0 && (
+            <IconButton size="small" icon={ChevronDown} label={collapsed ? t("dock.expand") : t("dock.collapse")} className={collapsed ? "flip" : ""} onClick={() => setCollapsed(!collapsed)} />
           )}
-          <label>
-            <input type="checkbox" checked={settings.preapprove_tools} onChange={(e) => void change({ preapprove_tools: e.target.checked })} />
-            Let agents use the Torins tools without asking (every change is undoable). Applies to agents started from now on.
-          </label>
+          <IconButton size="small" icon={Settings} label={t("dock.settings")} selected={showSettings} onClick={() => setShowSettings(!showSettings)} testid="agent-settings" />
         </div>
-      )}
-      {error && <div className="dock-error">{error}</div>}
-      {busy && <div className="dock-busy">Starting the agent…</div>}
-      {!sessions.length && (
-        <p className="dock-empty">
-          Start an agent, or select something (or mark it up) and press <b>Send to agent</b>: it goes into the agent's input and you
-          finish the request there, e.g. <i>“… paint this terracotta”</i>. Torins starts your own agent (your login, model and
-          settings) in this house's folder{settings?.preapprove_tools === false ? "" : "; only the Torins tools are pre-approved"}.
-        </p>
-      )}
-      <div className="terms" ref={holder} />
-    </div>
+        {showSettings && settings && (
+          <div className="dock-settings" data-testid="agent-settings-panel">
+            <label>
+              {t("dock.default")}
+              <select className="select" value={app.default_agent} data-testid="default-agent" onChange={(e) => setApp({ default_agent: e.target.value })}>
+                <option value="">{t("dock.default.first")}</option>
+                {agents.map((a) => <option key={a.id} value={a.id} disabled={!a.ready}>{a.name}{a.ready ? (a.note ? ` (${t("dock.untested")})` : "") : ` (${t("dock.notInstalled")})`}</option>)}
+              </select>
+            </label>
+            <label>
+              <input type="checkbox" checked={settings.preapprove_tools} onChange={(e) => void change({ preapprove_tools: e.target.checked })} />
+              {t("dock.preapprove")}
+            </label>
+          </div>
+        )}
+        {error && <div className="dock-error" data-testid="dock-error">{error}</div>}
+        {busy && <div className="dock-busy">{t("dock.starting")}</div>}
+        <div className="terms" ref={holder} />
+      </div>
+    </>
   );
 }

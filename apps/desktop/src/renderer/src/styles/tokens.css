@@ -1,0 +1,50 @@
+/* Design tokens: every colour, size and shadow the app uses. Light is the base; dark applies when
+   the system asks for it (unless the user chose light) or when the user chose dark. */
+:root {
+  --bg: #f5f3ef; --surface: #ffffff; --surface-2: #efece6; --surface-3: #e7e3db;
+  --ink: #1d2024; --ink-2: #5a6068; --ink-3: #8b9097; --line: #e2ded6; --line-strong: #cfcac0;
+  --accent: #b5502f; --accent-hover: #a34526; --accent-ink: #ffffff;
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --accent-line: color-mix(in srgb, var(--accent) 45%, var(--surface));
+  --ok: #1a7f37; --warn: #9a6700; --err: #b42318; --info: #1f6feb;
+  --err-soft: color-mix(in srgb, var(--err) 10%, var(--surface));
+  --overlay: rgb(20 22 25 / .45);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .06), 0 1px 1px rgb(0 0 0 / .04);
+  --shadow-2: 0 6px 20px rgb(0 0 0 / .12), 0 2px 6px rgb(0 0 0 / .06);
+  --shadow-3: 0 18px 50px rgb(0 0 0 / .22);
+  --r-1: 6px; --r-2: 9px; --r-3: 14px; --r-full: 999px;
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px;
+  --font: "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --t-xs: 11px; --t-sm: 12px; --t-md: 13px; --t-lg: 15px; --t-xl: 20px; --t-2xl: 28px;
+  --h-control: 30px; --h-bar: 46px;
+  --term-bg: #16181b;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #121416; --surface: #1b1e22; --surface-2: #23272c; --surface-3: #2c3137;
+  --ink: #ece9e4; --ink-2: #a2a8b0; --ink-3: #747a82; --line: #2c3036; --line-strong: #3c4149;
+  --accent: #dd7b58; --accent-hover: #e78a68; --accent-ink: #1b0f0a;
+  --ok: #4ac26b; --warn: #d4a72c; --err: #f97066; --info: #6ea8fe;
+  --overlay: rgb(0 0 0 / .6);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .4);
+  --shadow-2: 0 6px 20px rgb(0 0 0 / .45);
+  --shadow-3: 0 18px 50px rgb(0 0 0 / .6);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121416; --surface: #1b1e22; --surface-2: #23272c; --surface-3: #2c3137;
+    --ink: #ece9e4; --ink-2: #a2a8b0; --ink-3: #747a82; --line: #2c3036; --line-strong: #3c4149;
+    --accent: #dd7b58; --accent-hover: #e78a68; --accent-ink: #1b0f0a;
+    --ok: #4ac26b; --warn: #d4a72c; --err: #f97066; --info: #6ea8fe;
+    --overlay: rgb(0 0 0 / .6);
+    --shadow-1: 0 1px 2px rgb(0 0 0 / .4);
+    --shadow-2: 0 6px 20px rgb(0 0 0 / .45);
+    --shadow-3: 0 18px 50px rgb(0 0 0 / .6);
+    color-scheme: dark;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

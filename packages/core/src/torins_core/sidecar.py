@@ -31,7 +31,7 @@ import traceback
 from pathlib import Path
 
 from torins_core import __version__ as core_version
-from torins_core import agents, bridge, extract, geometry, glb, stairs
+from torins_core import agents, bridge, extract, geometry, glb, library, stairs
 from torins_core.diff import changed_ids
 from torins_core.edit import EDIT_TOOLS, _find, run_edit_tool
 from torins_core.project import Project, ProjectError
@@ -178,20 +178,38 @@ class Sidecar:
     def rpc_ping(self) -> dict:
         return {"core": core_version, "python": sys.version.split()[0]}
 
-    def rpc_project_open(self, path: str) -> dict:
-        self.pj, self.built_hash, self.model = Project(path), None, None
-        bridge.write_state(self.pj.root, None)
-        if self.pj.dirty():
-            self.pj.commit_external()
+    def _open(self, pj: Project) -> dict:
+        self.pj, self.built_hash, self.model = pj, None, None
+        bridge.write_state(pj.root, None)
+        if pj.dirty():
+            pj.commit_external()
+        pj.adopt()
         return self._info()
+
+    def rpc_project_open(self, path: str) -> dict:
+        return self._open(Project(path))
 
     def rpc_project_create(self, path: str, name: str | None = None, model: dict | None = None) -> dict:
-        self.pj, self.built_hash, self.model = Project.create(path, model, name), None, None
-        return self._info()
+        return self._open(Project.create(path, model, name))
 
     def rpc_project_import(self, model_path: str, path: str) -> dict:
-        self.pj, self.built_hash, self.model = Project.import_model(model_path, path), None, None
-        return self._info()
+        return self._open(Project.import_model(model_path, path))
+
+    def rpc_project_thumbnail(self, jpeg_base64: str) -> None:
+        library.save_thumbnail(self._project().root, base64.b64decode(jpeg_base64))
+
+    # ------------------------------------------------------------------ library (no house needs to be open)
+    def rpc_library_list(self, folder: str | None = None, paths: list[str] | None = None) -> list[dict]:
+        return library.list_houses(folder, paths)
+
+    def rpc_library_create(self, folder: str, name: str, model_path: str | None = None, sample: bool = False) -> dict:
+        return self._open(library.create(folder, name, library.SAMPLE if sample else model_path))
+
+    def rpc_library_rename(self, path: str, name: str) -> dict:
+        return {"name": library.rename(path, name)}
+
+    def rpc_library_duplicate(self, path: str) -> dict:
+        return {"path": str(library.duplicate(path))}
 
     def rpc_project_close(self) -> None:
         self.pj, self.built_hash, self.glb_path, self.model = None, None, None, None
@@ -304,8 +322,8 @@ class Sidecar:
                            "camera": p.get("camera"), "points": p.get("points", [])})  # fmt: skip
         return {"pages": pages, "photos": photos}
 
-    def rpc_sources_add(self, paths: list[str]) -> dict:
-        r = extract.add_sources(self._project(), paths)
+    def rpc_sources_add(self, paths: list[str], kind: str = "auto") -> dict:
+        r = extract.add_sources(self._project(), paths, kind)
         if r.is_error:
             raise RpcError(r.text)
         return {"text": r.text}

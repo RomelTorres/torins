@@ -91,7 +91,8 @@ RESUMABLE = {"claude", "opencode", "codex"}
 
 
 def default_settings() -> dict:
-    return {"default_agent": "claude", "preapprove_tools": True}
+    """default_agent "" = follow the app-wide choice (the app keeps that; a house may override it)."""
+    return {"default_agent": "", "preapprove_tools": True}
 
 
 def load_settings(root: str | Path) -> dict:
@@ -107,7 +108,7 @@ def save_settings(root: str | Path, changes: dict) -> dict:
     if unknown:
         raise ValueError(f"unknown settings: {sorted(unknown)}")
     s = {**load_settings(root), **changes}
-    if s["default_agent"] not in {k[0] for k in KNOWN}:
+    if s["default_agent"] and s["default_agent"] not in {k[0] for k in KNOWN}:
         raise ValueError(f"unknown agent {s['default_agent']!r}")
     d = Path(root) / ".torins"
     d.mkdir(exist_ok=True)
@@ -191,7 +192,9 @@ def prepare(agent: str, root: str | Path, resume: bool = False) -> Launch:
             cfg["permissions"] = [{"action": f"{SERVER_NAME}_*", "resource": "*", "effect": "allow"}]
         (root / "opencode.json").write_text(json.dumps(cfg, indent=1), encoding="utf-8")
         _instructions(root, "AGENTS.md")
-        launch = Launch(exe, (["--continue"] if resume else []) + [str(root)], str(root))
+        # --standalone: a private server that ends with the terminal. With OpenCode's shared background
+        # service the torins MCP server would outlive the app (one stray process per session).
+        launch = Launch(exe, ["--standalone"] + (["--continue"] if resume else []) + [str(root)], str(root))
     elif agent == "codex":  # untested: config overrides on the command line (TOML values), AGENTS.md
         _instructions(root, "AGENTS.md")
         args = ["resume", "--last"] if resume else []

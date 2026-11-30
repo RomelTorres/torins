@@ -8,7 +8,7 @@ const app = await electron.launch({ args: [resolve("out/main/index.js"), "--proj
 try {
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1100, height: 800 });
-  await page.waitForSelector(".chip.ok", { timeout: 90000 });
+  await page.waitForSelector('[data-testid="status"][data-tone="ok"]', { timeout: 90000 });
   await page.waitForFunction(() => { let n = 0; window.__viewer?.scene.traverse((o) => { if (o.isMesh) n++; }); return n > 10; }, null, { timeout: 30000 });
   const res = await page.evaluate(async (stairId) => {
     const v = window.__viewer, THREE = v.camera.position.constructor;

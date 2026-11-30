@@ -23,7 +23,8 @@ export interface EditResult {
 }
 
 export interface HistoryLog {
-  entries: { sha: string; message: string; time: number }[];
+  /** message: a sentence for the user; detail: the exact change (shown under "Details") */
+  entries: { sha: string; message: string; detail: string; time: number }[];
   can_undo: boolean;
   can_redo: boolean;
 }
@@ -31,6 +32,8 @@ export interface HistoryLog {
 export interface Selection {
   kind: string;
   id: string;
+  /** what a person would call it: "North wall of Living room" */
+  label?: string;
   level?: string | null;
   point?: [number, number, number];
   normal?: [number, number, number];
@@ -48,7 +51,37 @@ export interface AgentInfo {
   can_resume: boolean;
 }
 
+/** What the app remembers between runs (main process, userData/app.json). */
+export interface AppState {
+  library_dir: string;
+  /** houses the app knows, most recently opened first (also those outside the library folder) */
+  houses: { path: string; opened: number }[];
+  last_house: string | null;
+  /** agent id that "Send to agent" starts; "" = the first installed one */
+  default_agent: string;
+  theme: "system" | "light" | "dark";
+  /** show ids, exact changes and timings */
+  details: boolean;
+  panels: { side: number; dock: number; sideOpen: boolean };
+  window: { x: number; y: number; width: number; height: number; maximized: boolean } | null;
+}
+
+/** A house on the home screen. */
+export interface HouseCard {
+  path: string;
+  name: string;
+  problem: string | null;
+  modified?: number;
+  levels?: number;
+  rooms?: number;
+  area_m2?: number;
+  pages?: number;
+  photos?: number;
+  thumb?: string;
+}
+
 export interface AgentSettings {
+  /** "" = follow the app-wide default */
   default_agent: string;
   preapprove_tools: boolean;
 }
@@ -65,6 +98,11 @@ export interface RpcMethods {
   "project.create": [{ path: string; name?: string }, ProjectInfo];
   "project.import": [{ model_path: string; path: string }, ProjectInfo];
   "project.close": [Record<string, never>, null];
+  "project.thumbnail": [{ jpeg_base64: string }, null];
+  "library.list": [{ folder: string | null; paths: string[] }, HouseCard[]];
+  "library.create": [{ folder: string; name: string; model_path?: string | null; sample?: boolean }, ProjectInfo];
+  "library.rename": [{ path: string; name: string }, { name: string }];
+  "library.duplicate": [{ path: string }, { path: string }];
   "model.get": [Record<string, never>, import("@torins/schema").House];
   "model.build": [Record<string, never>, BuildInfo];
   "model.preview": [{ element_id: string; fields: Record<string, unknown> }, { glb: string; model: import("@torins/schema").House; ms: number }];
@@ -84,7 +122,7 @@ export interface RpcMethods {
   "settings.set": [{ changes: Partial<AgentSettings> }, AgentSettings];
   "agents.prepare": [{ agent: string; resume?: boolean }, { command: string; args: string[]; cwd: string; env: Record<string, string> }];
   "sources.list": [Record<string, never>, SourcesInfo];
-  "sources.add": [{ paths: string[] }, { text: string }];
+  "sources.add": [{ paths: string[]; kind?: "auto" | "plan" | "photo" }, { text: string }];
   "photo.project": [{ photo: string; opacity?: number }, { image: string }];
 }
 
@@ -132,13 +170,39 @@ export interface SidecarNote {
   params: Record<string, unknown>;
 }
 
+/** Commands from the native menu to the window. */
+export type MenuCommand = "new" | "open" | "home" | "share" | "undo" | "redo" | "view:3d" | "view:drawings" | "view:sources" | "panel" | "details" | "help";
+
+/** Houses: the main process keeps the list and tells the core. */
+export interface LibraryApi {
+  list(): Promise<HouseCard[]>;
+  /** A new house in the library folder: empty, the sample, or from a house.json. */
+  create(name: string, from?: { sample?: boolean; model?: string }): Promise<ProjectInfo>;
+  open(path: string): Promise<ProjectInfo>;
+  /** Pick a house folder that lives somewhere else. */
+  addExisting(): Promise<ProjectInfo | null>;
+  /** Pick a house.json and make a house from it. */
+  importModel(): Promise<ProjectInfo | null>;
+  close(): Promise<void>;
+  rename(path: string, name: string): Promise<void>;
+  duplicate(path: string): Promise<void>;
+  /** Take it off the list; the folder stays. */
+  forget(path: string): Promise<void>;
+  /** Move the folder to the system bin. */
+  trash(path: string): Promise<void>;
+  reveal(path: string): Promise<void>;
+  chooseFolder(): Promise<AppState | null>;
+}
+
 /** What the preload script exposes as window.torins. */
 export interface TorinsApi {
   rpc<M extends RpcMethod>(method: M, params: RpcMethods[M][0]): Promise<RpcMethods[M][1]>;
   readFile(path: string): Promise<ArrayBuffer>;
-  openProjectDialog(): Promise<string | null>;
-  newProjectDialog(): Promise<string | null>;
-  importModelDialog(): Promise<{ model: string; project: string } | null>;
+  app: { get(): Promise<AppState>; set(changes: Partial<AppState>): Promise<AppState> };
+  library: LibraryApi;
+  /** File-system paths of dropped files (the sandboxed page cannot read File.path). */
+  pathsOf(files: File[]): string[];
+  onMenu(cb: (cmd: MenuCommand) => void): () => void;
   addSourcesDialog(): Promise<string[] | null>;
   onNote(cb: (note: SidecarNote) => void): () => void;
   initialProject(): Promise<string | null>;

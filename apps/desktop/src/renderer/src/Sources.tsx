@@ -4,13 +4,15 @@
 // sees and corrects it.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { House } from "@torins/schema";
+import { Eye, ImagePlus, Images, Maximize, Send } from "lucide-react";
 import type { PageInfo, PhotoInfo, SourcesInfo } from "../../shared/ipc";
+import { t } from "./strings";
+import { Badge, Button, EmptyState } from "./ui";
+import { clean } from "./util";
 
 const api = window.torins;
 type P2 = [number, number];
 type Current = { kind: "page" | "photo"; id: string };
-
-const clean = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
 /** A blob URL for a project file; revoked when it changes. */
 function useFileUrl(path: string | null, bump = 0): string | null {
@@ -92,7 +94,7 @@ export function Sources(props: {
   async function add() {
     const paths = await api.addSourcesDialog();
     if (!paths?.length) return;
-    props.onStatus("Adding sources…", "busy");
+    props.onStatus(t("sources.adding"), "busy");
     try {
       const r = await api.rpc("sources.add", { paths });
       props.onStatus(r.text.split("\n")[0] ?? "Added", "ok");
@@ -108,27 +110,28 @@ export function Sources(props: {
   const otherPages = info?.pages.filter((p) => !p.level) ?? [];
 
   return (
-    <div className="sources">
+    <div className="sources" data-testid="sources">
       <nav className="sources-list">
-        <button className="primary" onClick={() => void add()}>+ Add plans / photos…</button>
+        <Button variant="primary" icon={ImagePlus} onClick={() => void add()} testid="add-sources">{t("sources.add")}</Button>
         {error && <p className="err">{error}</p>}
-        {info && !info.pages.length && !info.photos.length && (
-          <p className="muted">No plans or photos yet. Add the plan PDFs and photos of the house, then ask your agent to extract it (it calls <code>extraction_guide</code>).</p>
-        )}
-        {!!floorPlans.length && <h3>Floor plans</h3>}
+        {!!floorPlans.length && <h3>{t("sources.floorPlans")}</h3>}
         {floorPlans.map((p) => <Item key={p.id} on={cur?.id === p.id} onClick={() => setCur({ kind: "page", id: p.id })} title={p.id} badge={p.level ?? ""} note={p.note} />)}
-        {!!info?.photos.length && <h3>Photos</h3>}
+        {!!info?.photos.length && <h3>{t("sources.photos")}</h3>}
         {info?.photos.map((p) => (
           <Item key={p.id} on={cur?.id === p.id} onClick={() => setCur({ kind: "photo", id: p.id })} title={p.id}
             badge={p.camera ? `±${p.camera.rms_px.toFixed(0)} px` : ""} note={p.note} />
         ))}
-        {!!otherPages.length && <h3>Other pages</h3>}
+        {!!otherPages.length && <h3>{t("sources.otherPages")}</h3>}
         {otherPages.map((p) => <Item key={p.id} on={cur?.id === p.id} onClick={() => setCur({ kind: "page", id: p.id })} title={p.id} badge="" note={p.note} />)}
       </nav>
       <div className="sources-main">
         {page && <PageView key={page.id} page={page} house={props.house} onSend={props.onSend} onStatus={props.onStatus} />}
         {photo && <PhotoView key={photo.id} photo={photo} bump={props.bump} onSend={props.onSend} onViewFrom={props.onViewFrom} />}
-        {!page && !photo && <p className="muted center">Pick a plan page or a photo.</p>}
+        {!page && !photo && (info && !info.pages.length && !info.photos.length
+          ? <EmptyState icon={Images} title={t("sources.empty.title")} text={t("sources.empty.text")} testid="sources-empty">
+              <Button variant="primary" icon={ImagePlus} onClick={() => void add()}>{t("sources.add")}</Button>
+            </EmptyState>
+          : <p className="muted center">{t("sources.pick")}</p>)}
       </div>
     </div>
   );
@@ -136,9 +139,9 @@ export function Sources(props: {
 
 function Item(p: { on: boolean; onClick: () => void; title: string; badge: string; note: string }) {
   return (
-    <button className={`source-item ${p.on ? "on" : ""}`} onClick={p.onClick} title={p.note || p.title}>
+    <button className={`source-item ${p.on ? "on" : ""}`} onClick={p.onClick} title={p.note || p.title} data-testid="source-item" data-id={p.title}>
       <span>{p.title}</span>
-      {p.badge && <small className="badge">{p.badge}</small>}
+      {p.badge && <Badge tone="accent">{p.badge}</Badge>}
       {p.note && <small className="note">{p.note}</small>}
     </button>
   );
@@ -179,10 +182,10 @@ function PageView(props: { page: PageInfo; house: House | null; onSend: (t: stri
   async function drop(from: P2, to: P2) {
     setDragging(null);
     if (Math.hypot(to[0] - from[0], to[1] - from[1]) < 0.005 || !level) return;
-    props.onStatus("Moving the corner…", "busy");
+    props.onStatus(t("sources.moving"), "busy");
     try {
       const r = await api.rpc("edit.run", { tool: "move_wall_point", args: { level_id: level.id, from_xy: from, to_xy: [Number(to[0].toFixed(3)), Number(to[1].toFixed(3))] } });
-      props.onStatus(r.is_error ? r.text : `Moved ${r.text.replace(/^moved /, "")}`, r.is_error ? "err" : "ok");
+      props.onStatus(r.is_error ? r.text : t("sources.moved", { what: r.text.replace(/^moved /, "") }), r.is_error ? "err" : "ok");
     } catch (e) {
       props.onStatus(clean(e), "err");
     }
@@ -193,21 +196,16 @@ function PageView(props: { page: PageInfo; house: House | null; onSend: (t: stri
     <div className="page-view">
       <div className="source-bar">
         <strong>{page.id}</strong>
-        {page.level ? <span className="badge">{level?.name || page.level}</span> : null}
-        {page.note && <span className="muted">{page.note}</span>}
+        {page.level ? <Badge tone="accent">{level?.name || page.level}</Badge> : null}
+        {page.note && <span className="muted note">{page.note}</span>}
         <span className="spacer" />
-        {tf && level && <label><input type="checkbox" checked={overlay} onChange={(e) => setOverlay(e.target.checked)} /> Model</label>}
-        <button onClick={zp.fit}>Fit</button>
-        <button onClick={() => props.onSend(`[Plan page ${page.id}${page.level ? ` (level ${page.level})` : ""}; overlay_plan / view_page show it]`)}>Send to agent</button>
+        {tf && level && <Button size="small" icon={Eye} selected={overlay} onClick={() => setOverlay(!overlay)}>{t("sources.model")}</Button>}
+        <Button size="small" icon={Maximize} onClick={zp.fit}>{t("sources.fit")}</Button>
+        <Button size="small" icon={Send} onClick={() => props.onSend(`[Plan page ${page.id}${page.level ? ` (level ${page.level})` : ""}; overlay_plan / view_page show it]`)}>{t("sources.send")}</Button>
       </div>
-      {!tf || !level ? (
-        <p className="source-hint">
-          {page.level ? "" : "This page is not tied to a level yet. "}
-          No model overlay: the page needs a scale and an origin. Ask your agent, e.g. <i>“calibrate page {page.id} as the {props.house?.levels[1]?.id ?? "EG"} floor plan and check the walls”</i>.
-        </p>
-      ) : (
-        <p className="source-hint">Drag a red corner to move it (joined walls and rooms follow). Wheel to zoom, drag to pan.</p>
-      )}
+      <p className="source-hint" data-testid="source-hint" data-state={!tf || !level ? "needs-scale" : "ready"}>
+        {!tf || !level ? `${page.level ? "" : t("sources.needsLevel") + " "}${t("sources.needsScale")}` : t("sources.dragHint")}
+      </p>
       <div className="zoom-box" ref={box} {...zp.handlers}>
         {url && size[0] > 0 && (
           <svg width="100%" height="100%">
@@ -294,20 +292,19 @@ function PhotoView(props: { photo: PhotoInfo; bump: number; onSend: (t: string) 
     <div className="page-view">
       <div className="source-bar">
         <strong>{photo.id}</strong>
-        {photo.note && <span className="muted">{photo.note}</span>}
+        {photo.note && <span className="muted note">{photo.note}</span>}
         <span className="spacer" />
-        {cam && <label><input type="checkbox" checked={lines} onChange={(e) => setLines(e.target.checked)} /> Model</label>}
-        {cam && lines && <label><input type="checkbox" checked={fill} onChange={(e) => setFill(e.target.checked)} /> Fill</label>}
-        {cam && <button onClick={() => props.onViewFrom(photo)} title="Look at the 3D model from where this photo was taken">View from here in 3D</button>}
-        <button onClick={zp.fit}>Fit</button>
-        <button onClick={() => props.onSend(`[Photo ${photo.id}${cam ? "; project_model shows the model on it" : "; not calibrated yet"}]`)}>Send to agent</button>
+        {cam && <Button size="small" icon={Eye} selected={lines} onClick={() => setLines(!lines)}>{t("sources.model")}</Button>}
+        {cam && lines && <Button size="small" selected={fill} onClick={() => setFill(!fill)}>{t("sources.fill")}</Button>}
+        {cam && <Button size="small" tip={t("sources.viewFrom.tip")} onClick={() => props.onViewFrom(photo)}>{t("sources.viewFrom")}</Button>}
+        <Button size="small" icon={Maximize} onClick={zp.fit}>{t("sources.fit")}</Button>
+        <Button size="small" icon={Send} onClick={() => props.onSend(`[Photo ${photo.id}${cam ? "; project_model shows the model on it" : "; not calibrated yet"}]`)}>{t("sources.send")}</Button>
       </div>
       <p className="source-hint">
         {cam
-          ? <>Camera {cam.position.map((v) => v.toFixed(1)).join(", ")} m, {cam.hfov_deg.toFixed(0)}° wide, fit error {cam.rms_px.toFixed(1)} px from {photo.points.length} points.
-            {" "}Orange = roofs, cyan = walls, green = openings; green circles are the points it was calibrated on. Where lines miss the photo's edges, the model is off.</>
-          : <>Not calibrated. Ask your agent, e.g. <i>“calibrate photo {photo.id} and check the roof against it”</i>.</>}
-        {busy && " Drawing…"}
+          ? t("sources.camera", { pos: cam.position.map((v) => v.toFixed(1)).join(", "), fov: cam.hfov_deg.toFixed(0), err: cam.rms_px.toFixed(1), n: photo.points.length })
+          : t("sources.notCalibrated")}
+        {busy && ` ${t("sources.drawing")}`}
         {error && <span className="err"> {error}</span>}
       </p>
       <div className="zoom-box" ref={box} {...zp.handlers}>

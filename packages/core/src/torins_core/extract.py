@@ -1,36 +1,60 @@
 """Extraction: read plans and photos into the house model. The agent drives these tools.
 
 Plans (PDF or scans) become pages; each page is normalised (rotated upright, deskewed),
-calibrated (px per metre from dimension lines) and given an origin and a level. Photos get a
-camera from points whose 3D position is known (solvePnP with the focal length searched), and then
-the model can be drawn on them, and pixels can be turned back into 3D points (on a plane, on the
-model, or from two photos). The tools measure and check; the agent reads and decides.
+calibrated (px per metre from dimension lines) and given an origin and a level. From then on it
+also exists as a standard sheet: the drawing in the house's own frame at 100 px per metre.
+Photos get a camera from points whose 3D position is known (solvePnP with the focal length
+searched), and then the model can be drawn on them, and pixels can be turned back into 3D points
+(on a plane, on the model, or from two photos). The tools measure and check; the agent reads and
+decides.
 
-State lives in the house folder, outside the model history:
+State lives in the house folder and in its history (one undo stack with the model):
 
-    sources/plans/, sources/photos/   the originals (copied in by add_sources)
-    extraction/sources.json           pages, photos, calibrations, cameras
-    extraction/pages/, norm/          rasterised and normalised plan pages
-    .torins/views/                    images made for the agent (a cache)
+    sources/plans/, sources/photos/   the originals (copied in by add_sources; committed)
+    extraction/sources.json           documents, pages, photos, facts, calibrations, cameras (committed)
+    extraction/pages/, norm/, std/    rasterised, normalised and standard plan pages
+    extraction/photos/                JPEGs of photos a browser cannot show (HEIC, TIFF)
+    .torins/views/                    images made for the agent (a cache: the newest 50)
+
+The four extraction image folders are derived: git ignores them and refresh_derived makes them
+again from the originals and the state. Each image has a ``.key`` file beside it that names the
+inputs it was made from, so an image that no longer fits the state (after an undo) is noticed.
 
 Page -> model coordinates: x_m = (px - origin_x) / px_per_m_x, y_m = -(py - origin_y) / px_per_m_y.
+Standard sheet -> model:   x_m = (px - origin_x) / 100,        y_m = -(py - origin_y) / 100.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import os
+import re
 import shutil
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from torins_core.project import Project
+from torins_core.project import SOURCES, Project
 from torins_core.tools import ToolError, ToolResult
 
-PLAN_EXT = {".pdf", ".png", ".tif", ".tiff", ".bmp"}
-PHOTO_EXT = {".jpg", ".jpeg", ".heic", ".webp"}
+HEIF_EXT = {".heic", ".heif"}
+RASTER_EXT = {".png", ".tif", ".tiff", ".bmp", ".jpg", ".jpeg", ".webp"} | HEIF_EXT
+SOURCE_EXT = RASTER_EXT | {".pdf"}
+SOURCE_KINDS = "PDF, PNG, JPEG, TIFF, BMP, WebP, HEIC"
+NOT_IN_BROWSER = HEIF_EXT | {".tif", ".tiff"}  # Chromium cannot show these: such a photo gets a JPEG to display
+DERIVED = ("pages", "norm", "std", "photos")
+VIEWS_KEPT = 50
+STD_PX_PER_M = 100
+STD_MAX_PX = 64_000_000
+PAGE_TYPES = ("floor_plan", "section", "elevation", "site_plan", "detail", "text", "other")
+PHOTO_TYPES = ("facade", "aerial", "interior", "other")
+FACINGS = ("N", "E", "S", "W")
+CALIBRATION = ("px_per_m", "px_per_m_x", "px_per_m_y", "calibrations")
 
 
 # --------------------------------------------------------------------------- workspace
@@ -41,15 +65,35 @@ class Sources:
         self.pj = pj
         self.dir = pj.root / "extraction"
         self.views = pj.root / ".torins" / "views"
-        for d in (self.dir / "pages", self.dir / "norm", self.views, pj.root / "sources" / "plans", pj.root / "sources" / "photos"):
+        for d in (*(self.dir / n for n in DERIVED), self.views, pj.root / "sources" / "plans", pj.root / "sources" / "photos"):
             d.mkdir(parents=True, exist_ok=True)
         self.path = self.dir / "sources.json"
         self.state = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {}
         for k in ("documents", "pages", "photos"):
             self.state.setdefault(k, [] if k == "documents" else {})
+        # older state: documents were known by their place in the list, ids came from len()
+        for i, d in enumerate(self.state["documents"]):
+            d.setdefault("id", f"d{i}")
+        used = {"doc": [int(d["id"][1:]) for d in self.state["documents"]] + [p["doc"] for p in self.state["pages"].values()]}
+        used["photo"] = [int(k[2:]) for k in self.state["photos"] if k[2:].isdigit()]
+        nxt = self.state.setdefault("next", {})
+        for k, ids in used.items():
+            nxt[k] = max(nxt.get(k, 0), 1 + max(ids, default=-1))
 
-    def save(self) -> None:
+    def save(self, message: str | None = None, files: list[str] | None = None, baseline: bool = False) -> None:
+        """Write the state. With a message it is also committed (one undo step; ``baseline``: recorded,
+        but not a step), together with the originals in ``files`` that were added or deleted."""
+        if message:  # a state that was never committed (an older project) must not become part of this step
+            self.pj.commit_files("Record sources", [SOURCES], baseline=True)
         self.path.write_text(json.dumps(self.state, indent=1), encoding="utf-8")
+        if message:
+            self.pj.commit_files(message, [SOURCES, *(files or [])], baseline=baseline)
+
+    def take(self, kind: str) -> int:
+        """The next free document or photo number; numbers are never given out twice."""
+        n = self.state["next"][kind]
+        self.state["next"][kind] = n + 1
+        return n
 
     def page(self, pid: str) -> dict:
         p = self.state["pages"].get(pid)
@@ -63,24 +107,50 @@ class Sources:
             raise ToolError(f"unknown photo {pid!r}; photos: {', '.join(sorted(self.state['photos'])) or 'none (add_sources first)'}")
         return p
 
+    def document(self, n: int) -> dict:
+        d = next((d for d in self.state["documents"] if d["id"] == f"d{n}"), None)
+        if d is None:
+            raise ToolError(f"unknown document d{n}")
+        return d
+
+    def source(self, sid: str) -> dict:
+        d = self.state["pages"].get(sid) or self.state["photos"].get(sid)
+        if d is None:
+            ids = [*self.state["pages"], *self.state["photos"]]
+            raise ToolError(f"unknown source {sid!r}; sources: {', '.join(ids) or 'none (add_sources first)'}")
+        return d
+
     def norm_image(self, pid: str) -> np.ndarray:
         p = self.page(pid)
+        _ensure_page(self, pid, std=False)
         img = cv2.imread(str(self.pj.root / (p.get("norm") or p["raw"])), cv2.IMREAD_GRAYSCALE)
         if img is None:
             raise ToolError(f"cannot read page {pid}")
         return img
 
     def photo_image(self, pid: str) -> np.ndarray:
-        img = cv2.imread(str(self.pj.root / self.photo(pid)["file"]))
+        ph = self.photo(pid)
+        _ensure_photo(self, pid)
+        img = _read_image(self.pj.root / ph["file"])
         if img is None:
             raise ToolError(f"cannot read photo {pid}")
         return img
 
     def view(self, name: str, img: np.ndarray, jpeg: bool = False) -> Path:
-        n = 1 + max((int(p.name[:4]) for p in self.views.glob("*") if p.name[:4].isdigit()), default=0)
+        old = sorted((p for p in self.views.iterdir() if p.is_file()), key=lambda p: (_mtime(p), p.name))
+        n = 1 + max((int(h) for h in (p.name.split("_")[0] for p in old) if h.isdigit()), default=0)
         path = self.views / f"{n:04d}_{name}.{'jpg' if jpeg else 'png'}"
         cv2.imwrite(str(path), img, [cv2.IMWRITE_JPEG_QUALITY, 88] if jpeg else [])
+        for p in old[: max(0, len(old) + 1 - VIEWS_KEPT)]:
+            p.unlink(missing_ok=True)
         return path
+
+
+def _mtime(p: Path) -> int:
+    try:
+        return p.stat().st_mtime_ns
+    except OSError:  # removed meanwhile by another process
+        return 0
 
 
 def _fit(img: np.ndarray, max_size: int, zoom: bool = False) -> tuple[np.ndarray, float]:
@@ -133,6 +203,24 @@ def _draw_grid(vis: np.ndarray, x0: int, y0: int, scale: float, step: int | None
     return vis
 
 
+def _draw_grid_m(vis: np.ndarray, left_m: float, top_m: float, px_per_m: float, step: float | None = None) -> np.ndarray:
+    """Grid lines with labels in model metres (x east, y north) on a standard sheet; the axes are thicker."""
+    h, w = vis.shape[:2]
+    step = step or next((s for s in (0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50) if s * px_per_m >= 60), 100)
+    color = (255, 140, 0)
+    k = math.ceil(left_m / step - 1e-9)
+    while (X := int(round((k * step - left_m) * px_per_m))) < w:
+        cv2.line(vis, (X, 0), (X, h), color, 1 if k else 2)
+        cv2.putText(vis, f"{k * step:g}", (X + 2, 12), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (200, 60, 0), 1, cv2.LINE_AA)
+        k += 1
+    k = math.floor(top_m / step + 1e-9)
+    while (Y := int(round((top_m - k * step) * px_per_m))) < h:
+        cv2.line(vis, (0, Y), (w, Y), color, 1 if k else 2)
+        cv2.putText(vis, f"{k * step:g}", (2, Y - 2), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (200, 60, 0), 1, cv2.LINE_AA)
+        k -= 1
+    return vis
+
+
 def _binarize(gray: np.ndarray) -> np.ndarray:
     g = cv2.GaussianBlur(gray, (3, 3), 0)
     _, bw = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
@@ -153,68 +241,568 @@ def _estimate_skew(gray: np.ndarray) -> float:
     return float(np.median(devs)) if devs else 0.0
 
 
+# --------------------------------------------------------------------------- files
+
+
+def _sha1(path: Path) -> str:
+    h = hashlib.sha1()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _pil_open(path: Path):
+    from PIL import Image
+
+    if path.suffix.lower() in HEIF_EXT:
+        import pillow_heif
+
+        pillow_heif.register_heif_opener()
+    return Image.open(path)
+
+
+def _read_image(path: Path) -> np.ndarray | None:
+    """An image file as upright BGR pixels (None: unreadable). cv2.imread turns JPEG, PNG and WebP
+    by their EXIF orientation itself; HEIC/HEIF and what cv2 cannot read go through Pillow."""
+    if path.suffix.lower() not in HEIF_EXT:
+        img = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        if img is not None:
+            return img
+    try:
+        from PIL import ImageOps
+
+        with _pil_open(path) as im:
+            return cv2.cvtColor(np.asarray(ImageOps.exif_transpose(im).convert("RGB")), cv2.COLOR_RGB2BGR)
+    except (ImportError, OSError, ValueError, SyntaxError):
+        return None
+
+
+def _focal_35mm(path: Path) -> float | None:
+    """The 35 mm-equivalent focal length a camera wrote into the file (EXIF FocalLengthIn35mmFilm)."""
+    try:
+        with _pil_open(path) as im:
+            v = im.getexif().get_ifd(0x8769).get(0xA405)
+        return float(v) if v and float(v) > 0 else None
+    except (ImportError, OSError, ValueError, SyntaxError, TypeError):
+        return None
+
+
+def looks_like_plan(img: np.ndarray) -> bool:
+    """A drawing rather than a photo of the house: mostly bright paper, some dark ink, hardly any
+    colour (measured against the paper, so yellowed sheets and warm light still count as paper)."""
+    if img.ndim == 2:
+        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+    img, _ = _fit(img, 800)
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.int16)
+    paper = float(np.median(gray))
+    if paper < 140:
+        return False
+    on_paper = np.abs(gray - paper) <= 40
+    ink = float((gray < paper - 70).mean())
+    if on_paper.mean() < 0.6 or not 0.002 <= ink <= 0.35:
+        return False
+    balanced = img.astype(np.float32) * (paper / np.maximum(np.median(img[on_paper], axis=0), 1.0))
+    return float((np.ptp(balanced, axis=2) > 50).mean()) < 0.15
+
+
+def guess_kind(path: Path) -> str | None:
+    """plan | photo for a file by what it holds, None when it cannot be read: a PDF is a plan, an
+    image is judged by looks_like_plan (on a half-size read, which is all the rule needs)."""
+    ext = path.suffix.lower()
+    if ext == ".pdf":
+        return "plan"
+    if ext not in RASTER_EXT:
+        return None
+    img = cv2.imread(str(path), cv2.IMREAD_REDUCED_COLOR_2) if ext not in HEIF_EXT else None
+    if img is None:
+        img = _read_image(path)
+    if img is None:
+        return None
+    return "plan" if looks_like_plan(img) else "photo"
+
+
+def source_files(folder: Path, limit: int = 500) -> tuple[list[Path], bool]:
+    """The plans and photos inside a folder: recursive, sorted, without hidden files and without
+    other houses' folders. Returns (files, whether there were more than ``limit``)."""
+    out: list[Path] = []
+    for here, dirs, names in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not Path(here, d, "house.json").exists())
+        for n in sorted(names):
+            if not n.startswith(".") and Path(n).suffix.lower() in SOURCE_EXT:
+                if len(out) >= limit:
+                    return out, True
+                out.append(Path(here, n))
+    return out, False
+
+
+def _store(pj: Project, src: Path, sha: str, folder: str) -> str:
+    """Copy an original into the house folder. Another file of the same name is kept as "name (2).pdf"."""
+    d = pj.root / "sources" / folder
+    dest, n = d / src.name, 1
+    while dest.exists() and _sha1(dest) != sha:
+        n += 1
+        dest = d / f"{src.stem} ({n}){src.suffix}"
+    if not dest.exists():
+        shutil.copy2(src, dest)
+    return dest.relative_to(pj.root).as_posix()
+
+
+def _original(ph: dict) -> str:
+    return ph.get("original") or ph["file"]
+
+
+def _known(ws: Sources) -> dict[str, str]:
+    """sha1 of every original -> what it was added as. Fills in hashes that an older state lacks."""
+    out = {}
+    for d in ws.state["documents"]:
+        f = ws.pj.root / d["file"]
+        if "sha1" not in d and f.is_file():
+            d["sha1"] = _sha1(f)
+        if d.get("sha1"):
+            out[d["sha1"]] = f"{d['id']}{'p1' if d.get('pages') == 1 else ''} ({f.name})"
+    for pid, ph in ws.state["photos"].items():
+        f = ws.pj.root / _original(ph)
+        if "sha1" not in ph and f.is_file():
+            ph["sha1"] = _sha1(f)
+        if ph.get("sha1"):
+            out[ph["sha1"]] = f"{pid} ({f.name})"
+    return out
+
+
+def _restore_original(pj: Project, rel: str) -> bool:
+    """Bring back an original that was deleted (remove_source with delete_file, then undo) from the history."""
+    for entry in pj.repo.get_walker(include=[pj.repo.head()]):
+        blob = pj._blob(entry.commit.id, rel)
+        if blob is not None:
+            f = pj.root / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(blob)
+            pj.commit_files(f"Restore {Path(rel).name}", [rel], baseline=True)
+            return True
+    return False
+
+
+# --------------------------------------------------------------------------- derived images
+
+
+def _key(*parts) -> str:
+    return hashlib.sha1(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def _key_file(path: Path) -> Path:
+    return path.with_name(path.name + ".key")
+
+
+def _stamp(path: Path, key: str) -> None:
+    _key_file(path).write_text(key, encoding="utf-8")
+
+
+def _fresh(path: Path, key: str) -> bool:
+    """The derived image is there and was made from the inputs ``key`` stands for. One without a
+    stamp (from before there were stamps) is taken as it is."""
+    if not path.exists():
+        return False
+    k = _key_file(path)
+    if not k.exists():
+        _stamp(path, key)
+        return True
+    return k.read_text(encoding="utf-8") == key
+
+
+def _unlink(root: Path, *rels: str | None) -> None:
+    for rel in rels:
+        if rel:
+            (root / rel).unlink(missing_ok=True)
+            _key_file(root / rel).unlink(missing_ok=True)
+
+
+def _raw_key(ws: Sources, p: dict) -> str:
+    return _key(ws.document(p["doc"])["file"], p["index"], p.get("dpi"), p.get("rectify"))
+
+
+def _norm_key(ws: Sources, p: dict) -> str:
+    return _key(_raw_key(ws, p), p.get("rotate", 0), p.get("skew_deg", 0.0)) if p.get("norm") else _raw_key(ws, p)
+
+
+def _std_key(ws: Sources, p: dict) -> str:
+    return _key(_norm_key(ws, p), p["px_per_m_x"], p["px_per_m_y"], p["origin_px"], STD_PX_PER_M)
+
+
+def _pdf_page(pg, dpi: int) -> np.ndarray:
+    pix = pg.get_pixmap(dpi=dpi)
+    return cv2.cvtColor(np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n), cv2.COLOR_RGB2BGR)
+
+
+def _original_page(ws: Sources, pid: str, pdfs: dict | None = None) -> np.ndarray:
+    """A page as its original gives it: the PDF page rasterised at the page's dpi, or the scan."""
+    p = ws.page(pid)
+    d = ws.document(p["doc"])
+    src = ws.pj.root / d["file"]
+    if not src.is_file():
+        raise ToolError(f"the original {d['file']} of {pid} is missing")
+    if src.suffix.lower() == ".pdf":
+        import pymupdf
+
+        pdfs = {} if pdfs is None else pdfs
+        if d["file"] not in pdfs:
+            pdfs[d["file"]] = pymupdf.open(src)
+        return _pdf_page(pdfs[d["file"]][p["index"] - 1], p.get("dpi") or 200)
+    img = _read_image(src)
+    if img is None:
+        raise ToolError(f"cannot read {d['file']}")
+    return img
+
+
+def _order_quad(pts: np.ndarray) -> np.ndarray:
+    """Four corners as top-left, top-right, bottom-right, bottom-left."""
+    c = pts.mean(axis=0)
+    pts = pts[np.argsort(np.arctan2(pts[:, 1] - c[1], pts[:, 0] - c[0]))]  # clockwise on screen
+    return np.roll(pts, -int(np.argmin(pts.sum(axis=1))), axis=0)
+
+
+def _quad_h(corners, size) -> np.ndarray:
+    """Homography that takes the quad's corners to the corners of a size[0] x size[1] image."""
+    w, h = size
+    return cv2.getPerspectiveTransform(
+        np.array(corners, np.float32), np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], np.float32)
+    )
+
+
+def _write_raw(ws: Sources, pid: str, img: np.ndarray) -> np.ndarray:
+    """Store a page's raster (rectified if the page asks for it; the unrectified one beside it)."""
+    p, root = ws.page(pid), ws.pj.root
+    rc = p.get("rectify")
+    if rc:
+        cv2.imwrite(str(root / rc["from"]), img)
+        img = cv2.warpPerspective(
+            img, _quad_h(rc["corners"], rc["size"]), tuple(rc["size"]), flags=cv2.INTER_LINEAR, borderValue=(255,) * 3
+        )
+    cv2.imwrite(str(root / p["raw"]), img)
+    _stamp(root / p["raw"], _raw_key(ws, p))
+    return img
+
+
+ROTATIONS = {0: None, 90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
+
+
+def _skew_matrix(size: tuple[int, int], angle: float) -> np.ndarray:
+    return cv2.getRotationMatrix2D((size[0] / 2, size[1] / 2), angle, 1.0)
+
+
+def _upright(raw: np.ndarray, rotate: int, skew_deg: float) -> np.ndarray:
+    img = raw if ROTATIONS[rotate] is None else cv2.rotate(raw, ROTATIONS[rotate])
+    if abs(skew_deg) > 0.02:
+        h, w = img.shape[:2]
+        img = cv2.warpAffine(img, _skew_matrix((w, h), skew_deg), (w, h), flags=cv2.INTER_LINEAR, borderValue=255)
+    return img
+
+
+def _write_norm(ws: Sources, pid: str, raw: np.ndarray | None = None) -> None:
+    p, root = ws.page(pid), ws.pj.root
+    if raw is None:
+        raw = cv2.imread(str(root / p["raw"]), cv2.IMREAD_GRAYSCALE)
+    cv2.imwrite(str(root / p["norm"]), _upright(raw, p.get("rotate", 0), p.get("skew_deg", 0.0)))
+    _stamp(root / p["norm"], _norm_key(ws, p))
+
+
+def _flatten(gray: np.ndarray) -> np.ndarray:
+    """Paper to white: divide by the local paper brightness (a max filter on a small copy takes the
+    ink out), then lift what is nearly white to white."""
+    h, w = gray.shape
+    k = max(1, round(max(h, w) / 400))
+    small = cv2.resize(gray, (max(1, w // k), max(1, h // k)), interpolation=cv2.INTER_AREA)
+    bg = cv2.GaussianBlur(cv2.dilate(small, np.ones((15, 15), np.uint8)), (0, 0), 6)
+    bg = np.maximum(bg, 0.6 * float(np.median(bg))).astype(np.uint8)  # a large black area is ink, not dark paper
+    flat = cv2.divide(gray, cv2.resize(bg, (w, h), interpolation=cv2.INTER_LINEAR), scale=255)
+    return cv2.LUT(flat, np.clip(np.arange(256) * (255 / 230), 0, 255).astype(np.uint8))
+
+
+def _write_std(ws: Sources, pid: str) -> dict:
+    """Resample the normalised page into the house frame (see standardize_page) and record it."""
+    p, root = ws.page(pid), ws.pj.root
+    flat = _flatten(ws.norm_image(pid))
+    sx, sy = p["px_per_m_x"] / STD_PX_PER_M, p["px_per_m_y"] / STD_PX_PER_M  # page px per sheet px
+    if min(sx, sy) <= 0:
+        raise ToolError("the scale is not positive")
+    ox, oy = p["origin_px"]
+    ink = flat < 170
+    cols, rows = np.nonzero(ink.sum(axis=0) >= 3)[0], np.nonzero(ink.sum(axis=1) >= 3)[0]  # lines count, specks do not
+    h, w = flat.shape
+    x0, x1, y0, y1 = (int(v) for v in ((cols[0], cols[-1], rows[0], rows[-1]) if len(cols) and len(rows) else (0, w - 1, 0, h - 1)))
+    # the sheet in whole pixels of the house frame (100 px per metre from the origin), so that levels stack exactly
+    X0, X1 = math.floor((x0 - ox) / sx) - STD_PX_PER_M, math.ceil((x1 - ox) / sx) + STD_PX_PER_M
+    Y0, Y1 = math.floor((y0 - oy) / sy) - STD_PX_PER_M, math.ceil((y1 - oy) / sy) + STD_PX_PER_M
+    W, H = X1 - X0 + 1, Y1 - Y0 + 1
+    if W * H > STD_MAX_PX:
+        raise ToolError(
+            f"the drawing would cover {W / STD_PX_PER_M:.0f} x {H / STD_PX_PER_M:.0f} m, too much for a sheet at "
+            f"{STD_PX_PER_M} px per metre (a misread scale? site plans stay as they are)"
+        )
+    if max(sx, sy) > 1.6:  # shrinking: soften first so thin lines survive
+        flat = cv2.GaussianBlur(flat, (0, 0), sigmaX=0.35 * sx, sigmaY=0.35 * sy)
+    to_page = np.array([[sx, 0, ox + X0 * sx], [0, sy, oy + Y0 * sy]], dtype=np.float64)
+    out = cv2.warpAffine(flat, to_page, (W, H), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderValue=255)
+    rel = f"extraction/std/{pid}.png"
+    key = _std_key(ws, p)
+    cv2.imwrite(str(root / rel), out)
+    _stamp(root / rel, key)
+    p["std"] = {"file": rel, "px_per_m": STD_PX_PER_M, "origin_px": [-X0, -Y0], "size": [W, H], "key": key}
+    return p["std"]
+
+
+def _drop_std(ws: Sources, p: dict) -> None:
+    std = p.pop("std", None)
+    if std:
+        _unlink(ws.pj.root, std["file"])
+
+
+def _auto_std(ws: Sources, pid: str) -> str:
+    """Keep the standard sheet in step with its page: made again when the page has a scale and an
+    origin, removed when not. Returns a line for the tool's answer."""
+    p = ws.page(pid)
+    if "px_per_m" not in p or "origin_px" not in p:
+        _drop_std(ws, p)
+        return ""
+    try:
+        std = _write_std(ws, pid)
+    except ToolError as e:
+        _drop_std(ws, p)
+        return f"\n  no standard sheet: {e}"
+    return f"\n  standard sheet made: {std['size'][0]}x{std['size'][1]} px at {STD_PX_PER_M} px per metre (view_page with standard=true)"
+
+
+def _ensure_page(ws: Sources, pid: str, pdfs: dict | None = None, std: bool = True) -> list[str]:
+    """Bring a page's derived images in line with the state. Returns the ones that were made again."""
+    p, root = ws.page(pid), ws.pj.root
+    made = []
+    rc = p.get("rectify")
+    if not _fresh(root / p["raw"], _raw_key(ws, p)) or (rc and not (root / rc["from"]).exists()):
+        _write_raw(ws, pid, _original_page(ws, pid, pdfs))
+        made.append(p["raw"])
+    if p.get("norm") and not _fresh(root / p["norm"], _norm_key(ws, p)):
+        _write_norm(ws, pid)
+        made.append(p["norm"])
+    if not std:
+        return made
+    if "px_per_m" not in p or "origin_px" not in p:
+        _drop_std(ws, p)
+    elif not (p.get("std") and _fresh(root / p["std"]["file"], _std_key(ws, p))):
+        try:
+            made.append(_write_std(ws, pid)["file"])
+        except ToolError:
+            _drop_std(ws, p)
+    return made
+
+
+def _write_display(ws: Sources, pid: str, img: np.ndarray) -> None:
+    ph = ws.photo(pid)
+    f = ws.pj.root / ph["file"]
+    cv2.imwrite(str(f), img, [cv2.IMWRITE_JPEG_QUALITY, 92])
+    _stamp(f, _key(_original(ph)))
+
+
+def _ensure_photo(ws: Sources, pid: str) -> list[str]:
+    """Make the JPEG of a photo whose original a browser cannot show, if it is missing or stale."""
+    ph = ws.photo(pid)
+    if ph["file"] == _original(ph) or _fresh(ws.pj.root / ph["file"], _key(_original(ph))):
+        return []
+    img = _read_image(ws.pj.root / _original(ph))
+    if img is None:
+        raise ToolError(f"cannot read the original {_original(ph)} of {pid}" + _heif_hint(Path(_original(ph))))
+    _write_display(ws, pid, img)
+    return [ph["file"]]
+
+
+def _heif_hint(path: Path) -> str:
+    if path.suffix.lower() not in HEIF_EXT:
+        return ""
+    try:
+        import pillow_heif  # noqa: F401
+    except ImportError:
+        return " (HEIC needs the pillow-heif package, which is not installed)"
+    return ""
+
+
+def refresh_derived(pj: Project) -> list[str]:
+    """Make every derived image that is missing or no longer fits the state: page rasters from the
+    PDFs and scans, normalised pages, standard sheets, JPEGs of HEIC photos. Images that belong to
+    nothing any more are deleted. Returns the project-relative paths of what was made. Call it when
+    a project opens and after undo / redo."""
+    ws = Sources(pj)
+    before = json.dumps(ws.state, sort_keys=True)
+    for rel in {d["file"] for d in ws.state["documents"]} | {_original(ph) for ph in ws.state["photos"].values()}:
+        if not (pj.root / rel).is_file():
+            _restore_original(pj, rel)
+    made: list[str] = []
+    pdfs: dict = {}
+    for pid in ws.state["pages"]:
+        try:
+            made += _ensure_page(ws, pid, pdfs)
+        except ToolError:
+            pass  # the original is gone: the page stays in the list without its image
+    for pid in ws.state["photos"]:
+        try:
+            made += _ensure_photo(ws, pid)
+        except ToolError:
+            pass
+    keep = set()
+    for p in ws.state["pages"].values():
+        keep |= {p["raw"], p.get("norm"), (p.get("std") or {}).get("file"), (p.get("rectify") or {}).get("from")}
+    keep |= {ph["file"] for ph in ws.state["photos"].values()}
+    keep |= {f"{rel}.key" for rel in keep if rel}
+    recent = time.time_ns() - 60 * 10**9  # another process may be adding sources right now
+    for name in DERIVED:
+        for f in (ws.dir / name).iterdir():
+            if f.is_file() and f.relative_to(pj.root).as_posix() not in keep and _mtime(f) < recent:
+                f.unlink(missing_ok=True)
+    if json.dumps(ws.state, sort_keys=True) != before:
+        ws.save("Standard sheets", baseline=True)
+    return made
+
+
 # --------------------------------------------------------------------------- sources
 
 
-def add_sources(pj: Project, paths: list[str], kind: str = "auto", dpi: int = 200) -> ToolResult:
-    """Add plans and photos of the house: PDFs and scans become plan pages (d0p1, d0p2 ...), photos
-    get ids ph0, ph1 ... kind: auto (PDF/PNG/TIFF = plan, JPEG = photo) | plan | photo. The files
-    are copied into the house folder. Returns contact sheets with the ids."""
-    ws = Sources(pj)
-    lines, sheets = [], []
+def _new_photo(ws: Sources, rel: str, sha: str, img: np.ndarray) -> str:
+    pid = f"ph{ws.take('photo')}"
+    ph = {"file": rel, "original": rel, "sha1": sha, "size": [img.shape[1], img.shape[0]], "points": []}
+    f35 = _focal_35mm(ws.pj.root / rel)
+    if f35:
+        ph["focal_35mm"] = f35
+    ws.state["photos"][pid] = ph
+    if Path(rel).suffix.lower() in NOT_IN_BROWSER:
+        ph["file"] = f"extraction/photos/{pid}.jpg"
+        _write_display(ws, pid, img)
+    return pid
+
+
+def _new_scan(ws: Sources, rel: str, sha: str, img: np.ndarray) -> str:
+    di = ws.take("doc")
+    pid = f"d{di}p1"
+    ws.state["documents"].append({"id": f"d{di}", "file": rel, "sha1": sha, "pages": 1, "text_layer": False})
+    ws.state["pages"][pid] = {"doc": di, "index": 1, "raw": f"extraction/pages/{pid}.png", "dpi": None}
+    _write_raw(ws, pid, img)
+    return pid
+
+
+def _pdf_units(path: Path) -> int:
+    try:
+        import pymupdf
+
+        with pymupdf.open(path) as doc:
+            return max(1, doc.page_count)
+    except Exception:
+        return 1
+
+
+def _count(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def add_sources_progress(
+    pj: Project, paths: list[str], kind: str = "auto", dpi: int = 200, on_progress: Callable[[int, int, str], None] | None = None
+) -> ToolResult:
+    """add_sources that reports how far it is: on_progress(done, total, name) is called after every
+    file and every PDF page (total = files + PDF pages)."""
+    if kind not in ("auto", "plan", "photo"):
+        raise ToolError("kind is auto, plan or photo")
+    files: list[Path] = []
     for raw in paths:
         src = Path(raw).expanduser()
-        if not src.is_file():
-            raise ToolError(f"no file {raw}")
-        ext = src.suffix.lower()
-        k = kind if kind != "auto" else ("photo" if ext in PHOTO_EXT else "plan")
-        if k not in ("plan", "photo"):
-            raise ToolError("kind is auto, plan or photo")
-        dest = pj.root / "sources" / ("plans" if k == "plan" else "photos") / src.name
-        if src.resolve() != dest.resolve():
-            shutil.copy2(src, dest)
-        rel = str(dest.relative_to(pj.root))
-        if k == "photo":
-            img = cv2.imread(str(dest))
-            if img is None:
-                raise ToolError(f"cannot read {src.name} as an image")
-            pid = f"ph{len(ws.state['photos'])}"
-            ws.state["photos"][pid] = {"file": rel, "size": [img.shape[1], img.shape[0]], "points": []}
-            lines.append(f"{pid}: photo {src.name} {img.shape[1]}x{img.shape[0]}")
-            sheets.append((pid, img))
-            continue
-        di = len(ws.state["documents"])
-        thumbs = []
-        if ext == ".pdf":
-            import pymupdf
-
-            doc = pymupdf.open(dest)
-            ws.state["documents"].append({"file": rel, "pages": doc.page_count, "text_layer": any(pg.get_text().strip() for pg in doc)})
-            for i, pg in enumerate(doc):
-                pid = f"d{di}p{i + 1}"
-                out = f"extraction/pages/{pid}.png"
-                pg.get_pixmap(dpi=dpi).save(str(pj.root / out))
-                ws.state["pages"][pid] = {"doc": di, "index": i + 1, "raw": out, "dpi": dpi}
-                thumbs.append((pid, cv2.imread(str(pj.root / out))))
-            lines.append(f"doc{di}: {src.name} - {doc.page_count} pages (d{di}p1 ... d{di}p{doc.page_count})")
+        if src.is_dir():
+            files += source_files(src)[0]
+        elif src.is_file():
+            files.append(src)
         else:
-            img = cv2.imread(str(dest))
-            if img is None:
-                raise ToolError(f"cannot read {src.name}")
-            pid = f"d{di}p1"
-            out = f"extraction/pages/{pid}.png"
-            cv2.imwrite(str(pj.root / out), img)
-            ws.state["documents"].append({"file": rel, "pages": 1, "text_layer": False})
-            ws.state["pages"][pid] = {"doc": di, "index": 1, "raw": out, "dpi": None}
-            thumbs.append((pid, img))
-            lines.append(f"doc{di}: {src.name} - scan ({pid})")
-        sheets += thumbs
-    ws.save()
-    imgs = []
-    for i in range(0, len(sheets), 12):
-        imgs.append(ws.view("sheet", _sheet(sheets[i : i + 12]), jpeg=True))
-    lines.append("Ids are on the contact sheets. Next: view_page / view_photo to look closer.")
-    return ToolResult("\n".join(lines), imgs)
+            raise ToolError(f"no file {raw}")
+    ws = Sources(pj)
+    known = _known(ws)
+    units = [_pdf_units(f) if f.suffix.lower() == ".pdf" else 1 for f in files]
+    total, done = sum(units), 0
+
+    def step(name: str, n: int = 1) -> None:
+        nonlocal done
+        done += n
+        if on_progress and n:
+            on_progress(done, total, name)
+
+    lines, problems, sheets, originals = [], [], [], []
+    plans = photos = 0
+    for src, n_units in zip(files, units, strict=True):
+        name, ext, left = src.name, src.suffix.lower(), n_units
+        try:
+            if ext not in SOURCE_EXT:
+                raise ToolError(f"not a plan or photo ({SOURCE_KINDS})")
+            sha = _sha1(src)
+            if sha in known:
+                lines.append(f"{name}: already added as {known[sha]}")
+                continue
+            k = kind if kind != "auto" else guess_kind(src)
+            if ext == ".pdf":
+                if k == "photo":
+                    raise ToolError("a PDF cannot be a photo")
+                import pymupdf
+
+                try:
+                    doc = pymupdf.open(src)
+                except Exception as e:
+                    raise ToolError(f"cannot open the PDF ({e})") from e
+                if doc.needs_pass or not doc.page_count:
+                    raise ToolError("the PDF is locked with a password" if doc.needs_pass else "the PDF has no pages")
+                rel = _store(pj, src, sha, "plans")
+                di = ws.take("doc")
+                text_layer = any(pg.get_text().strip() for pg in doc)
+                ws.state["documents"].append({"id": f"d{di}", "file": rel, "sha1": sha, "pages": doc.page_count, "text_layer": text_layer})
+                for i, pg in enumerate(doc):
+                    pid = f"d{di}p{i + 1}"
+                    ws.state["pages"][pid] = {"doc": di, "index": i + 1, "raw": f"extraction/pages/{pid}.png", "dpi": dpi}
+                    sheets.append((pid, _fit(_write_raw(ws, pid, _pdf_page(pg, dpi)), 320)[0]))
+                    step(f"{name} page {i + 1}")
+                    left -= 1
+                lines.append(f"d{di}: {src.name} - {_count(doc.page_count, 'page')} (d{di}p1 ... d{di}p{doc.page_count})")
+                known[sha] = f"d{di} ({name})"
+                plans += 1
+            else:
+                img = _read_image(src)
+                if img is None or k is None:
+                    raise ToolError("cannot be read as an image" + _heif_hint(src))
+                rel = _store(pj, src, sha, "plans" if k == "plan" else "photos")
+                if k == "photo":
+                    pid = _new_photo(ws, rel, sha, img)
+                    f35 = ws.photo(pid).get("focal_35mm")
+                    lines.append(
+                        f"{pid}: photo {name} {img.shape[1]}x{img.shape[0]}" + (f", {f35:g} mm lens (35 mm equiv.)" if f35 else "")
+                    )
+                    photos += 1
+                else:
+                    pid = _new_scan(ws, rel, sha, img)
+                    lines.append(f"{pid}: plan {name} - scan {img.shape[1]}x{img.shape[0]}")
+                    plans += 1
+                sheets.append((pid, _fit(img, 320)[0]))
+                known[sha] = f"{pid} ({name})"
+            originals.append(rel)
+        except ToolError as e:
+            problems.append(f"{name}: not added, {e}")
+        finally:
+            step(name, left)
+    if not (plans or photos or lines) and problems:
+        raise ToolError("\n".join(problems))
+    if plans or photos:
+        what = [_count(plans, "plan")] * bool(plans) + [_count(photos, "photo")] * bool(photos)
+        ws.save("Add " + " and ".join(what), files=originals)
+        lines.append("Ids are on the contact sheets. Next: classify_source each one; view_page / view_photo to look closer.")
+    imgs = [ws.view("sheet", _sheet(sheets[i : i + 12]), jpeg=True) for i in range(0, len(sheets), 12)]
+    return ToolResult("\n".join(lines + problems) or "nothing to add", imgs)
+
+
+def add_sources(pj: Project, paths: list[str], kind: str = "auto", dpi: int = 200) -> ToolResult:
+    """Add plans and photos of the house (files, or folders of them): PDFs and scans become plan
+    pages (d0p1, d0p2 ...), photos get ids ph0, ph1 ... kind: auto (a PDF is a plan; an image is a
+    plan when it looks like paper and ink, else a photo) | plan | photo; set_source_kind corrects it
+    later. The files are copied into the house folder. A file that is already there is skipped and
+    named; a different file of the same name is kept as "name (2)". Returns contact sheets with the ids."""
+    return add_sources_progress(pj, paths, kind, dpi)
 
 
 def _sheet(items: list[tuple[str, np.ndarray]]) -> np.ndarray:
@@ -229,52 +817,196 @@ def _sheet(items: list[tuple[str, np.ndarray]]) -> np.ndarray:
     return np.vstack([np.hstack(cells[i : i + 4]) for i in range(0, len(cells), 4)])
 
 
+def _facts(d: dict) -> list[str]:
+    bits = [d["type"].replace("_", " ")] if d.get("type") else []
+    if d.get("facing"):
+        bits.append(f"facing {d['facing']}")
+    if d.get("title"):
+        bits.append(f'"{d["title"]}"')
+    if d.get("scale"):
+        bits.append(d["scale"])
+    return bits
+
+
 def list_sources(pj: Project) -> ToolResult:
-    """The plan pages and photos of this house and how far each one is: page orientation, scale,
-    origin and level; photo camera (focal length, error) and its points."""
+    """The plan pages and photos of this house and how far each one is: what it is (type, facing,
+    title, printed scale), page orientation, scale, origin, level and standard sheet; photo lens,
+    camera (position, error) and its points."""
     ws = Sources(pj)
     out = []
     for pid, p in ws.state["pages"].items():
-        bits = [f"{pid}:"]
+        bits = [f"{pid}:", *_facts(p)]
         bits.append(f"normalised (rot {p['rotate']}, skew {p['skew_deg']:+.2f})" if p.get("norm") else "raw")
+        if p.get("rectify"):
+            bits.append("rectified")
         if p.get("px_per_m"):
             bits.append(f"{p['px_per_m_x']:.2f}/{p['px_per_m_y']:.2f} px/m")
         if p.get("origin_px"):
             bits.append(f"origin {p['origin_px']}")
         if p.get("level"):
             bits.append(f"level {p['level']}")
+        if p.get("std"):
+            bits.append("standard sheet")
         if p.get("note"):
             bits.append(f"- {p['note']}")
         out.append(" ".join(bits))
     for pid, p in ws.state["photos"].items():
         cam = p.get("camera")
-        s = f"{pid}: {Path(p['file']).name} {p['size'][0]}x{p['size'][1]}, {len(p['points'])} points"
+        bits = [f"{pid}: {Path(_original(p)).name} {p['size'][0]}x{p['size'][1]}", *_facts(p)]
+        if p.get("focal_35mm"):
+            bits.append(f"{p['focal_35mm']:g} mm lens")
+        bits.append(f"{len(p['points'])} points")
+        s = ", ".join(bits)
         if cam:
             s += f", camera at {[round(v, 2) for v in cam['position']]} hfov {cam['hfov_deg']:.0f} deg, error {cam['rms_px']:.1f} px"
+        if p.get("note"):
+            s += f" - {p['note']}"
         out.append(s)
     return ToolResult("\n".join(out) or "no sources yet: add_sources with the plan PDFs and photos")
 
 
 def note_source(pj: Project, source_id: str, note: str) -> ToolResult:
-    """Remember what a page or photo shows (e.g. "EG floor plan", "front facade from the street")."""
+    """Remember something about a page or photo in free words (e.g. "dimensions hard to read in the
+    north-east corner"). What it is goes into classify_source."""
     ws = Sources(pj)
-    d = ws.state["pages"].get(source_id) or ws.state["photos"].get(source_id)
-    if d is None:
-        raise ToolError(f"unknown source {source_id!r}")
-    d["note"] = note
-    ws.save()
+    ws.source(source_id)["note"] = note
+    ws.save(f"Note on {source_id}")
     return ToolResult(f"{source_id}: {note}")
+
+
+def classify_source(
+    pj: Project, source_id: str, type: str, level_id: str = "", facing: str = "", title: str = "", scale: str = ""
+) -> ToolResult:
+    """Record what a page or photo is, as facts the app and the other tools use.
+    Pages: type floor_plan | section | elevation | site_plan | detail | text | other; level_id: the
+    level a floor plan draws; facing N | E | S | W: the side of the house an elevation shows;
+    title and scale as printed on the sheet (scale like "1:100").
+    Photos: type facade | aerial | interior | other; facing: the side of the house a facade photo
+    shows; title: a few words. Photos have no level or scale.
+    A field left empty stays as it is; "-" clears it."""
+    ws = Sources(pj)
+    d = ws.source(source_id)
+    is_page = source_id in ws.state["pages"]
+    kinds = PAGE_TYPES if is_page else PHOTO_TYPES
+    t = type.strip().lower().replace(" ", "_").replace("-", "_")
+    if t not in kinds:
+        raise ToolError(f"the type of a {'plan page' if is_page else 'photo'} is one of: {', '.join(kinds)}")
+    face, sc, level = facing.strip().upper(), scale.strip(), level_id.strip()
+    if face not in ("", "-", *FACINGS):
+        raise ToolError("facing is N, E, S or W")
+    if not is_page and (level or sc):
+        raise ToolError("a photo has no level or scale")
+    if sc not in ("", "-"):
+        m = re.fullmatch(r"(?:M\.?\s*)?1\s*[:/]\s*([1-9]\d*)", sc, re.IGNORECASE)
+        if not m:
+            raise ToolError('scale is the printed one, like "1:100"')
+        sc = f"1:{m[1]}"
+    d["type"] = t
+    for key, val in (("level", level), ("facing", face), ("title", title.strip()), ("scale", sc)):
+        if val == "-":
+            d.pop(key, None)
+        elif val:
+            d[key] = val
+    what = " ".join(x for x in (t.replace("_", " "), d.get("level") if is_page else None, d.get("facing")) if x)
+    ws.save(f"Sort {source_id}: {what}")
+    facts = _facts(d) + ([f"level {d['level']}"] if d.get("level") else [])
+    return ToolResult(f"{source_id}: {', '.join(facts)}")
+
+
+def set_source_kind(pj: Project, source_id: str, kind: str) -> ToolResult:
+    """Correct what a file was taken for: kind "plan" turns a photo (ph3) into a plan page, kind
+    "photo" turns a plan page that is a single image (not a PDF page) into a photo. The source gets
+    a new id, which is returned; its calibration is dropped, its note and title are kept."""
+    ws = Sources(pj)
+    if kind not in ("plan", "photo"):
+        raise ToolError("kind is plan or photo")
+    old = ws.source(source_id)
+    root = pj.root
+    if (kind == "plan") == (source_id in ws.state["pages"]):
+        return ToolResult(f"{source_id} is already a {kind}")
+    doc = ws.document(old["doc"]) if kind == "photo" else None
+    rel = doc["file"] if doc else _original(old)
+    if rel.lower().endswith(".pdf"):
+        raise ToolError("a PDF page cannot become a photo")
+    img = _read_image(root / rel)
+    if img is None:
+        raise ToolError(f"cannot read {rel}" + _heif_hint(Path(rel)))
+    sha = (doc or old).get("sha1") or _sha1(root / rel)
+    if kind == "plan":
+        del ws.state["photos"][source_id]
+        if old["file"] != rel:
+            _unlink(root, old["file"])
+        new_id = _new_scan(ws, rel, sha, img)
+    else:
+        del ws.state["pages"][source_id]
+        ws.state["documents"].remove(doc)
+        _unlink(root, old["raw"], old.get("norm"), (old.get("std") or {}).get("file"), (old.get("rectify") or {}).get("from"))
+        new_id = _new_photo(ws, rel, sha, img)
+    ws.source(new_id).update({k: old[k] for k in ("note", "title") if old.get(k)})
+    ws.save(f"Make {source_id} a {kind}: {new_id}")
+    return ToolResult(f"{source_id} is now the {'plan page' if kind == 'plan' else 'photo'} {new_id} ({source_id} no longer exists)")
+
+
+def remove_source(pj: Project, source_id: str, delete_file: bool = False) -> ToolResult:
+    """Take a plan page (d0p3), a photo (ph1) or a whole document with all its pages (d0) out of the
+    house. Its id is not used again. The original file stays in the house folder unless delete_file;
+    a PDF stays as long as other pages of it are in use."""
+    ws = Sources(pj)
+    root = pj.root
+    pages, photos, docs = ws.state["pages"], ws.state["photos"], ws.state["documents"]
+    doc = next((d for d in docs if d["id"] == source_id), None)
+    if source_id in photos:
+        ph = photos.pop(source_id)
+        if ph["file"] != _original(ph):
+            _unlink(root, ph["file"])
+        what, files = f"photo {source_id}", [_original(ph)]
+    elif source_id in pages or doc:
+        gone = [source_id] if source_id in pages else [k for k, p in pages.items() if f"d{p['doc']}" == source_id]
+        doc = doc or ws.document(pages[source_id]["doc"])
+        for k in gone:
+            p = pages.pop(k)
+            _unlink(root, p["raw"], p.get("norm"), (p.get("std") or {}).get("file"), (p.get("rectify") or {}).get("from"))
+        files = []
+        if not any(f"d{p['doc']}" == doc["id"] for p in pages.values()):
+            docs.remove(doc)
+            files = [doc["file"]]
+        what = f"plan {source_id}" if len(gone) == 1 else f"plans {source_id} ({_count(len(gone), 'page')})"
+    else:
+        ids = [*(d["id"] for d in docs), *pages, *photos]
+        raise ToolError(f"unknown source {source_id!r}; sources: {', '.join(ids) or 'none'}")
+    in_use = {d["file"] for d in docs} | {_original(ph) for ph in photos.values()}
+    deleted = [f for f in files if delete_file and f not in in_use]
+    for f in deleted:
+        (root / f).unlink(missing_ok=True)
+    ws.save(f"Remove {what}", files=deleted)
+    if deleted:
+        tail = f"; deleted {deleted[0]}"
+    elif files:
+        tail = f"; the original {files[0]} stays in the house folder"
+    else:
+        tail = f"; {doc['file']} stays, its other pages are in use"
+    return ToolResult(f"removed {what}{tail}")
 
 
 # --------------------------------------------------------------------------- pages
 
 
 def view_page(
-    pj: Project, page: str, crop: list[float] | None = None, max_size: int = 1400, grid: bool = True, grid_step: int | None = None
+    pj: Project,
+    page: str,
+    crop: list[float] | None = None,
+    max_size: int = 1400,
+    grid: bool = True,
+    grid_step: int | None = None,
+    standard: bool = False,
 ) -> ToolResult:
     """Look at a plan page (normalised if done) or a crop [x0, y0, x1, y1] of it, with a grid whose
-    labels are page pixels so you can read positions off it."""
+    labels are page pixels so you can read positions off it. standard: look at the page's standard
+    sheet instead (the drawing in the house frame, 100 px per metre); crop, grid labels and
+    grid_step are then in model METRES (x east, y north), so walls can be read off directly."""
     ws = Sources(pj)
+    if standard:
+        return _view_standard(ws, page, crop, max_size, grid, grid_step)
     img = ws.norm_image(page)
     x0, y0, x1, y1 = _crop_box(img, crop)
     vis, s = _fit(cv2.cvtColor(img[y0:y1, x0:x1], cv2.COLOR_GRAY2BGR), max_size, zoom=bool(crop))
@@ -286,28 +1018,52 @@ def view_page(
     )
 
 
+def _view_standard(ws: Sources, page: str, crop, max_size: int, grid: bool, grid_step: int | None) -> ToolResult:
+    p = ws.page(page)
+    had = p.get("std")
+    _ensure_page(ws, page)
+    std = p.get("std")
+    if std != had:  # an older project: the sheet was made just now
+        ws.save(f"Standard sheet of {page}", baseline=True)
+    img = cv2.imread(str(ws.pj.root / std["file"]), cv2.IMREAD_GRAYSCALE) if std else None
+    if img is None:
+        raise ToolError(f"{page} has no standard sheet: it needs calibrate_scale and set_origin first")
+    s, (ox, oy) = std["px_per_m"], std["origin_px"]
+    if crop and len(crop) != 4:
+        raise ToolError("crop is [x0, y0, x1, y1] in metres")
+    box = [ox + crop[0] * s, oy - crop[1] * s, ox + crop[2] * s, oy - crop[3] * s] if crop else None
+    x0, y0, x1, y1 = _crop_box(img, box)
+    vis, f = _fit(cv2.cvtColor(img[y0:y1, x0:x1], cv2.COLOR_GRAY2BGR), max_size, zoom=bool(crop))
+    if grid:
+        vis = _draw_grid_m(vis, (x0 - ox) / s, (oy - y0) / s, s * f, grid_step)
+    path = ws.view(f"{page}_std", vis)
+    return ToolResult(
+        f"{page} standard sheet: x {(x0 - ox) / s:.2f} .. {(x1 - ox) / s:.2f} m, y {(oy - y1) / s:.2f} .. {(oy - y0) / s:.2f} m, "
+        f"shown at {s * f:.0f} px per metre; grid labels are model metres (x east, y north)",
+        [path],
+    )
+
+
 def normalize_page(pj: Project, page: str, rotate: int = 0, deskew: bool = True, skew_deg: float | None = None) -> ToolResult:
     """Turn a page upright (rotate 0/90/180/270 clockwise) and remove scan skew. Give all levels the
     same orientation. Resets the page's scale and origin."""
     ws = Sources(pj)
     p = ws.page(page)
-    raw = cv2.imread(str(pj.root / p["raw"]), cv2.IMREAD_GRAYSCALE)
-    rot = {0: None, 90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
-    if rotate not in rot:
+    if rotate not in ROTATIONS:
         raise ToolError("rotate must be 0, 90, 180 or 270")
-    img = raw if rot[rotate] is None else cv2.rotate(raw, rot[rotate])
+    _ensure_page(ws, page, std=False)
+    raw = cv2.imread(str(pj.root / p["raw"]), cv2.IMREAD_GRAYSCALE)
+    if raw is None:
+        raise ToolError(f"cannot read page {page}")
     angle = 0.0
     if deskew:
-        angle = _estimate_skew(img) if skew_deg is None else skew_deg
-        if abs(angle) > 0.02:
-            h, w = img.shape
-            img = cv2.warpAffine(img, cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0), (w, h), flags=cv2.INTER_LINEAR, borderValue=255)
-    rel = f"extraction/norm/{page}.png"
-    cv2.imwrite(str(pj.root / rel), img)
-    p.update(norm=rel, rotate=rotate, skew_deg=round(angle, 3))
-    for k in ("px_per_m", "px_per_m_x", "px_per_m_y", "origin_px", "calibrations"):
+        angle = round(float(_estimate_skew(_upright(raw, rotate, 0.0)) if skew_deg is None else skew_deg), 3)
+    p.update(norm=f"extraction/norm/{page}.png", rotate=rotate, skew_deg=angle)
+    _write_norm(ws, page, raw)
+    for k in (*CALIBRATION, "origin_px"):
         p.pop(k, None)
-    ws.save()
+    _drop_std(ws, p)
+    ws.save(f"Turn {page} upright")
     res = view_page(pj, page, max_size=1100)
     res.text = f"{page}: rotated {rotate} deg, deskewed {angle:+.2f} deg.\n" + res.text
     return res
@@ -337,7 +1093,8 @@ def calibrate_scale(pj: Project, page: str, p1: list[float], p2: list[float], me
     scales.setdefault("y", scales.get("x"))
     p["px_per_m_x"], p["px_per_m_y"] = scales["x"], scales["y"]
     p["px_per_m"] = (scales["x"] + scales["y"]) / 2
-    ws.save()
+    sheet = _auto_std(ws, page)
+    ws.save(f"Scale of {page}")
     lines = [f"{page}: px_per_m x={scales['x']:.2f} y={scales['y']:.2f} (stretch {(scales['y'] / scales['x'] - 1) * 100:+.1f}%)"]
     for i, c in enumerate(cal):
         ref = scales["x"] if c["axis"] == "x" else scales["y"] if c["axis"] == "y" else p["px_per_m"]
@@ -350,29 +1107,111 @@ def calibrate_scale(pj: Project, page: str, p1: list[float], p2: list[float], me
         lines.append(f"  drawing scale about 1:{p['dpi'] / 0.0254 / p['px_per_m']:.0f}")
     if len({c["axis"] for c in cal}) < 2:
         lines.append("  tip: add one along the other axis too")
-    return ToolResult("\n".join(lines))
+    return ToolResult("\n".join(lines) + sheet)
 
 
 def clear_calibrations(pj: Project, page: str) -> ToolResult:
     """Forget a page's scale calibrations (to start over after a misread)."""
     ws = Sources(pj)
     p = ws.page(page)
-    for k in ("calibrations", "px_per_m", "px_per_m_x", "px_per_m_y"):
+    for k in CALIBRATION:
         p.pop(k, None)
-    ws.save()
+    _drop_std(ws, p)
+    ws.save(f"Clear the scale of {page}")
     return ToolResult(f"{page}: calibrations cleared")
 
 
 def set_origin(pj: Project, page: str, origin_px: list[float], level_id: str | None = None) -> ToolResult:
     """Which page pixel is model (0, 0), and which level the page draws. Use the same physical point
-    on every level (e.g. an outer corner that exists on all floors) so the levels stack."""
+    on every level (e.g. an outer corner that exists on all floors) so the levels stack. With a
+    scale and an origin the page also gets its standard sheet (see standardize_page)."""
     ws = Sources(pj)
     p = ws.page(page)
+    if len(origin_px) < 2:
+        raise ToolError("origin_px is [x, y] in page px")
     p["origin_px"] = [float(v) for v in origin_px[:2]]
     if level_id:
         p["level"] = level_id
-    ws.save()
-    return ToolResult(f"{page}: origin {p['origin_px']}" + (f", level {level_id}" if level_id else ""))
+    sheet = _auto_std(ws, page)
+    ws.save(f"Origin of {page}")
+    return ToolResult(f"{page}: origin {p['origin_px']}" + (f", level {level_id}" if level_id else "") + sheet)
+
+
+def standardize_page(pj: Project, page: str) -> ToolResult:
+    """Make the standard sheet of a page that has a scale and an origin: the drawing resampled into
+    the house frame, exactly 100 px per metre in both axes (a scan's stretch along one axis is
+    gone), up = model +y, cropped to the ink plus 1 m, the paper flattened to white. All levels then
+    share one pixel grid and positions read in metres: view_page with standard=true. It runs by
+    itself whenever the page's scale, origin or orientation changes; call it only to make the
+    sheet again."""
+    ws = Sources(pj)
+    _to_model(ws.page(page), (0, 0))
+    std = _write_std(ws, page)
+    ws.save(f"Standard sheet of {page}", baseline=True)
+    res = view_page(pj, page, max_size=1100, standard=True)
+    res.text = f"{page}: {std['file']}, {std['size'][0]}x{std['size'][1]} px, model (0, 0) at px {std['origin_px']}.\n" + res.text
+    return res
+
+
+def _page_to_raw(p: dict, pts: np.ndarray, raw_size: tuple[int, int]) -> np.ndarray:
+    """Points on the normalised page back onto the raw page (undo deskew, then the quarter turns)."""
+    if not p.get("norm"):
+        return pts
+    w, h = raw_size
+    rot = p.get("rotate", 0)
+    size = (h, w) if rot in (90, 270) else (w, h)
+    if abs(p.get("skew_deg", 0.0)) > 0.02:
+        pts = cv2.transform(pts.reshape(-1, 1, 2), cv2.invertAffineTransform(_skew_matrix(size, p["skew_deg"]))).reshape(-1, 2)
+    u, v = pts[:, 0], pts[:, 1]
+    x, y = {0: (u, v), 90: (v, h - 1 - u), 180: (w - 1 - u, h - 1 - v), 270: (w - 1 - v, u)}[rot]
+    return np.stack([x, y], axis=1)
+
+
+def rectify_page(pj: Project, page: str, corners_px: list[list[float]]) -> ToolResult:
+    """Remove perspective from a phone photo of a paper plan: give the four corners of the sheet in
+    page px as view_page shows them, in any order. The page is replaced by the straightened sheet
+    (the picture as it was is kept beside it), and its orientation, scale and origin are reset:
+    normalize_page and calibrate_scale along both axes come next. corners_px [] puts the picture
+    back as it was."""
+    ws = Sources(pj)
+    p = ws.page(page)
+    root = pj.root
+    old = p.get("rectify")
+    if corners_px:
+        pts = np.array(corners_px, dtype=np.float64)
+        if pts.shape != (4, 2):
+            raise ToolError("corners_px is four points [[x, y], ...]")
+        _ensure_page(ws, page, std=False)
+        raw = cv2.imread(str(root / p["raw"]), cv2.IMREAD_GRAYSCALE)
+        if raw is None:
+            raise ToolError(f"cannot read page {page}")
+        pts = _page_to_raw(p, pts, (raw.shape[1], raw.shape[0]))
+        if old:  # corners read on an already rectified page: back onto the picture as it was
+            pts = cv2.perspectiveTransform(pts.reshape(-1, 1, 2), np.linalg.inv(_quad_h(old["corners"], old["size"]))).reshape(-1, 2)
+        q = _order_quad(pts)
+        w = int(round(max(math.dist(q[0], q[1]), math.dist(q[3], q[2]))))
+        h = int(round(max(math.dist(q[0], q[3]), math.dist(q[1], q[2]))))
+        if min(w, h) < 50 or not cv2.isContourConvex(q.astype(np.float32).reshape(-1, 1, 2)):
+            raise ToolError("the four corners must form a convex quadrilateral at least 50 px wide and high")
+        p["rectify"] = {
+            "corners": [[round(float(x), 2), round(float(y), 2)] for x, y in q],
+            "size": [w, h],
+            "from": f"extraction/pages/{page}_orig.png",
+        }
+    elif old:
+        del p["rectify"]
+    else:
+        return ToolResult(f"{page} is not rectified")
+    _unlink(root, p.pop("norm", None), old["from"] if old and not corners_px else None)
+    for k in ("rotate", "skew_deg", "origin_px", *CALIBRATION):
+        p.pop(k, None)
+    _drop_std(ws, p)
+    _write_raw(ws, page, _original_page(ws, page))
+    ws.save(f"Straighten {page}" if corners_px else f"Unstraighten {page}")
+    res = view_page(pj, page, max_size=1100)
+    done = f"straightened to {p['rectify']['size'][0]}x{p['rectify']['size'][1]} px" if corners_px else "the picture as it was"
+    res.text = f"{page}: {done}; orientation, scale and origin were reset.\n" + res.text
+    return res
 
 
 def _to_model(p: dict, pt) -> tuple[float, float]:
@@ -920,10 +1759,15 @@ def calibrate_photo(
     their height (a window head, an eave or ridge end): the z you give is a first guess, and the
     solved heights are reported, so a calibration can measure heights too (at least 2 points of known
     height, e.g. door thresholds at the floor, fix the datum). focal_35mm: the lens's 35 mm-equivalent
-    focal length if known (phones ~26, drones ~24); it makes few or flat points far more stable. Replaces the photo's points; prints each point's error so you can fix
-    a misread one, and returns the model drawn on the photo."""
+    focal length if known (phones ~26, drones ~24); it makes few or flat points far more stable. When
+    you give none, the one the camera wrote into the file is used if there is one (list_sources shows
+    it; wrong for a cropped picture); 0 searches for it instead. Replaces the photo's points; prints
+    each point's error so you can fix a misread one, and returns the model drawn on the photo."""
     ws = Sources(pj)
     ph = ws.photo(photo)
+    from_file = focal_35mm is None and bool(ph.get("focal_35mm"))
+    if from_file:
+        focal_35mm = ph["focal_35mm"]
     if len(points) < 4:
         raise ToolError("need at least 4 points (6+ recommended)")
     arr = np.asarray(points, dtype=np.float64)
@@ -951,10 +1795,10 @@ def calibrate_photo(
     ph["points"] = [{"px": [float(a), float(b)], "xyz": [float(c) for c in r[2:]], "label": lab, "error_px": round(float(e), 1)}
                     for (a, b, *_), r, lab, e in zip(arr.tolist(), arr, labels, res, strict=True)]  # fmt: skip
     ph["camera"] = cam
-    ws.save()
+    ws.save(f"Camera of {photo}")
     diag = max(ph["size"])
     lines = [f"{photo}: camera at {[round(v, 2) for v in cam['position']]} (x, y, z m), hfov {cam['hfov_deg']:.1f} deg "
-             f"({f_to_35mm(cam['f'], ph['size']):.0f} mm equiv.{', fixed' if f_fixed else ''}), "
+             f"({f_to_35mm(cam['f'], ph['size']):.0f} mm equiv.{', from the file' if from_file else ', fixed' if f_fixed else ''}), "
              f"error {cam['rms_px']:.1f} px rms ({cam['rms_px'] / diag * 100:.2f}% of the photo)"]  # fmt: skip
     med = float(np.median(res))
     for i, (p, e) in enumerate(zip(ph["points"], res, strict=True)):
@@ -1195,13 +2039,21 @@ def triangulate(pj: Project, photo_a: str, px_a: list[float], photo_b: str, px_b
 GUIDE = """\
 Extracting a house from its plans and photos (all local; the files stay in the house folder).
 
-1. add_sources with the plan PDFs/scans and the photos; look at the contact sheets. note_source
-   what each page/photo shows: which pages are floor plans of which level (KG/Keller = basement,
-   EG = ground, OG/DG = upper/attic), sections (Schnitt) with heights, area lists.
-2. normalize_page each floor plan so all levels share one orientation (same facade the same way).
+1. add_sources with the plan PDFs/scans and the photos (a file that is already there is skipped);
+   look at the contact sheets. classify_source every page and photo: pages as floor_plan (with
+   its level_id: KG/Keller = basement, EG = ground, OG/DG = upper/attic), section (Schnitt, with
+   heights), elevation (Ansicht, with the facing N/E/S/W), site_plan, detail, text (area lists) or
+   other, with the printed title and scale; photos as facade (with the facing), aerial, interior
+   or other. note_source is for free remarks. A file taken for the wrong thing: set_source_kind;
+   one that does not belong here: remove_source.
+2. A phone photo of a paper plan: rectify_page with the sheet's four corners first. Then
+   normalize_page each floor plan so all levels share one orientation (same facade the same way).
 3. calibrate_scale with dimension lines along both axes (the dimensions are the truth; German
    plans write 3,51⁵ = 3.515 m, 36⁵ = 0.365 m). The scale should be a standard one (1:50, 1:100).
-4. set_origin on every level page at the same physical corner, with its level_id.
+4. set_origin on every level page at the same physical corner, with its level_id. The page then
+   has a standard sheet (made by itself, kept in step with scale and origin): the drawing in the
+   house frame at 100 px per metre, the same grid for all levels. view_page with standard=true
+   shows it with a grid in metres, a quick check that the levels sit on each other.
 5. Read walls: view_page crops (grid = page px), profile across walls for faces and thickness,
    detect_walls for candidates, convert px -> m. Exterior 36.5/30/24 cm, interior 17.5/11.5 cm.
 6. write_model with the complete model (walls as centre lines + thickness, openings on walls,
@@ -1210,7 +2062,8 @@ Extracting a house from its plans and photos (all local; the files stay in the h
    and can drag wall corners there too.
 7. Heights from sections; roofs with add_roof; stairs with add_stair + fit_stair_well.
 8. Photos: calibrate_photo with 6+ points of known 3D position (ground corners at z=0, eaves
-   and window corners whose heights you know), not all in one plane. Check project_model: the
+   and window corners whose heights you know), not all in one plane (the lens's focal length is
+   taken from the file when the camera wrote it). Check project_model: the
    outlines should sit on the photo's edges. Then measure what plans don't show with
    locate_on_photo (e.g. the ridge on the gable wall plane) or triangulate between two photos,
    and fit roof parameters (update_element ridge_z / eave_z / pitch_deg). Re-calibrate after
@@ -1230,12 +2083,17 @@ EXTRACT_TOOLS = {
         extraction_guide,
         add_sources,
         list_sources,
+        classify_source,
         note_source,
+        set_source_kind,
+        remove_source,
         view_page,
+        rectify_page,
         normalize_page,
         calibrate_scale,
         clear_calibrations,
         set_origin,
+        standardize_page,
         convert,
         measure,
         profile,

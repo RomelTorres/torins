@@ -6,7 +6,7 @@ const app = await electron.launch({ args: [resolve("out/main/index.js"), "--proj
 try {
   const win = await app.firstWindow();
   await win.setViewportSize({ width: 1400, height: 900 });
-  await win.waitForSelector(".chip.ok", { timeout: 90000 });
+  await win.waitForSelector('[data-testid="status"][data-tone="ok"]', { timeout: 90000 });
   await win.click("button:has-text('Sources')");
   await win.waitForSelector(".sources-list .source-item", { timeout: 20000 });
   await win.click(`.source-item:has-text('${page}')`);
@@ -20,8 +20,8 @@ try {
     await win.mouse.down();
     await win.mouse.move(b.x + 30, b.y + 10, { steps: 5 });
     await win.mouse.up();
-    await win.waitForSelector(".chip.ok:has-text('Moved')", { timeout: 20000 });
-    console.log("drag:", await win.locator(".chip").innerText());
+    await win.waitForSelector('[data-testid="toast-ok"]:has-text("Moved")', { timeout: 20000 });
+    console.log("drag:", await win.locator('[data-testid="toast-ok"]').last().innerText());
     await win.screenshot({ path: join(out, "sources-dragged.png") });
     await win.click("button:has-text('Undo')");
     await win.waitForTimeout(1500);

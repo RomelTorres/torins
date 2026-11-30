@@ -1,6 +1,7 @@
 """Projects (git history, undo/redo) and the edit tools."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -36,6 +37,24 @@ def test_create_layout_and_reopen(tmp_path):
         Project(tmp_path)
 
 
+def test_one_undo_stack_covers_sources_and_the_model(pj):
+    src = pj.root / "extraction" / "sources.json"
+    src.parent.mkdir()
+    src.write_text('{"pages": {}}', encoding="utf-8")
+    pj.adopt()  # an older project: recorded, but not an undo step
+    assert pj.stacks() == ([], [])
+    src.write_text('{"pages": {"d0p1": {}}}', encoding="utf-8")
+    assert pj.commit_files("Add a plan", ["extraction/sources.json"])
+    assert not pj.commit_files("Add a plan", ["extraction/sources.json"])  # nothing differs
+    run_edit_tool(pj, "update_element", {"element_id": "w1a", "fields": {"height": 3.0}})
+    assert pj.undo().endswith("height 2.7 → 3 m") and "d0p1" in src.read_text(encoding="utf-8")  # the model only
+    assert pj.undo() == "Add a plan" and "d0p1" not in src.read_text(encoding="utf-8")
+    assert pj.redo() == "Add a plan" and "d0p1" in src.read_text(encoding="utf-8")
+    src.unlink()
+    assert pj.commit_files("Remove sources", ["extraction/sources.json"])
+    assert pj.undo() == "Remove sources" and src.exists()
+
+
 def test_invalid_model_is_never_written(pj):
     before = pj.path.read_bytes()
     m = model(pj)
@@ -51,7 +70,7 @@ def test_undo_redo_survive_reopening(pj):
     v1 = pj.path.read_bytes()
     run_edit_tool(pj, "upsert_material", {"material_id": "b", "base_color": "#222222"})
     v2 = pj.path.read_bytes()
-    assert "undid: add material b" == run_edit_tool(pj, "undo", {}).text
+    assert "undid: New material: b" == run_edit_tool(pj, "undo", {}).text
     assert pj.path.read_bytes() == v1
     pj = Project(pj.root)  # stacks come from history
     run_edit_tool(pj, "undo", {})
@@ -62,7 +81,7 @@ def test_undo_redo_survive_reopening(pj):
     assert pj.path.read_bytes() == v2
     assert run_edit_tool(pj, "redo", {}).is_error
     assert pj.version == 7  # forward only: 1 create + 2 edits + 2 undos + 2 redos
-    assert [e["message"] for e in pj.log(2)] == ["Redo: add material b", "Redo: add material a"]
+    assert [e["message"] for e in pj.log(2)] == ["Redo: New material: b", "Redo: New material: a"]
 
 
 def test_new_change_clears_redo(pj):
@@ -136,6 +155,19 @@ def test_add_furniture_backs_onto_nearest_wall_facing_the_room(pj):
     item = json.loads(r.text.split(": ", 1)[1])
     assert item["rotation_deg"] == 0.0
     assert abs(item["position"][1] - (max(ys) - 0.35)) < 0.02
+
+
+def test_history_reads_like_sentences(pj):
+    m = model(pj)
+    lv = m["levels"][0]
+    room = lv["rooms"][0]
+    wall = next(w for w in lv["walls"] if room["id"] in __import__("torins_core.edit", fromlist=["x"]).wall_sides(lv, w).values())
+    run_edit_tool(pj, "set_wall_finish", {"wall_id": wall["id"], "side": room["id"], "material_id": "brick_red"})
+    e = pj.log(1)[0]
+    assert e["message"].endswith(f"wall of {room['name']}: now brick red") and e["message"].split()[0] in ("North", "East", "South", "West")
+    assert e["detail"].startswith(f"wall {wall['id']} ")  # the exact change stays available
+    run_edit_tool(pj, "update_element", {"element_id": lv["openings"][0]["id"], "fields": {"width": 1.5, "height": 2.2}})
+    assert re.fullmatch(r"(Window|Door|Opening) (in|between) .+: width [\d.]+ → 1.5 m, height [\d.]+ → 2.2 m", pj.log(1)[0]["message"])
 
 
 def test_edit_tool_specs():

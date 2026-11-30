@@ -43,7 +43,7 @@ def test_mcp_server_edits_with_the_selection(pj):
             assert (await s.call_tool("show", {"element_id": "nope"})).is_error
 
     anyio.run(go)
-    assert pj.log(1)[0]["message"].startswith("wall ")  # committed: undo works
+    assert pj.log(1)[0]["detail"].startswith("wall ")  # committed: undo works
     assert bridge.take_requests(pj.root) == [{"kind": "show", "id": wall["id"]}]
     assert bridge.take_requests(pj.root) == []
 
@@ -69,7 +69,7 @@ def test_prepare_opencode(pj):
     assert cfg["mcp"]["servers"]["torins"]["type"] == "local"
     assert "get_selection" in (pj.root / "AGENTS.md").read_text(encoding="utf-8")
     assert {"AGENTS.md", "opencode.json", ".torins/"} <= set((pj.root / ".gitignore").read_text().splitlines())
-    assert launch.args == [str(pj.root)]
+    assert launch.args == ["--standalone", str(pj.root)]  # a private server: its MCP servers end with the terminal
     with pytest.raises(ValueError):
         agents.prepare("aider", pj.root)
 
@@ -87,7 +87,7 @@ def test_say_tool_and_settings(tmp_path):
     assert say(pj, "  The wall is   green. ").text == "shown to the user"
     assert bridge.take_requests(pj.root) == [{"kind": "say", "text": "The wall is green."}]
 
-    assert agents.load_settings(pj.root) == {"default_agent": "claude", "preapprove_tools": True}
+    assert agents.load_settings(pj.root) == {"default_agent": "", "preapprove_tools": True}
     agents.save_settings(pj.root, {"preapprove_tools": False, "default_agent": "opencode"})
     launch = agents.prepare("claude", pj.root)
     assert "--allowedTools" not in launch.args and "--continue" not in launch.args

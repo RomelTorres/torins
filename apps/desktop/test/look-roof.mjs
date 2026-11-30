@@ -6,7 +6,7 @@ const app = await electron.launch({ args: [resolve("out/main/index.js"), "--proj
 try {
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1300, height: 900 });
-  await page.waitForSelector(".chip.ok", { timeout: 90000 });
+  await page.waitForSelector('[data-testid="status"][data-tone="ok"]', { timeout: 90000 });
   await page.waitForFunction(() => { let n = 0; window.__viewer?.scene.traverse((o) => { if (o.isMesh) n++; }); return n > 10; }, null, { timeout: 30000 });
   const views = { sw: [-9, -11, 9], ne: [16, 22, 11], w: [-14, 6, 5] };
   for (const [k, pos] of Object.entries(views)) {

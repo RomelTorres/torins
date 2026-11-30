@@ -64,7 +64,7 @@ def test_open_edit_undo_and_external_edits(rpc, tmp_path):
 
     prev = rpc.call("model.preview", element_id=wall, fields={"height": 2.4})
     assert Path(prev["glb"]).name == "preview.glb" and prev["ms"] < 1000
-    assert rpc.call("history.log")["entries"][0]["message"].startswith("update")  # preview commits nothing
+    assert rpc.call("history.log")["entries"][0]["detail"].startswith("update")  # preview commits nothing
 
     bad = rpc.call("edit.run", tool="update_element", args={"element_id": wall, "fields": {"thickness": -1}})
     assert bad["is_error"]
@@ -141,3 +141,23 @@ def test_sources_rpcs_and_move_corner(rpc, tmp_path):
         "edit.run", tool="move_wall_point", args={"level_id": lv["id"], "from_xy": w["end"], "to_xy": [w["end"][0] + 0.1, w["end"][1]]}
     )
     assert not r["is_error"] and r["build"]["changed"], r
+
+
+def test_library_cards_new_rename_duplicate(tmp_path):
+    from torins_core import library
+    from torins_core.project import Project
+
+    lib = tmp_path / "Torins"
+    a = library.create(lib, "Mine", library.SAMPLE)
+    b = library.create(lib, "Mine")  # same name: a second folder, nothing overwritten
+    assert a.root.name == "Mine.house" and b.root.name == "Mine (2).house"
+    (lib / "Broken.house").mkdir()
+    cards = {Path(c["path"]).name: c for c in library.list_houses(lib, [str(tmp_path / "gone.house")])}
+    assert cards["Mine.house"]["rooms"] > 0 and cards["Mine.house"]["area_m2"] > 20 and not cards["Mine.house"]["problem"]
+    assert cards["Broken.house"]["problem"] and cards["gone.house"]["problem"] == "This folder is gone."
+    library.rename(a.root, "Lake house")
+    copy = library.duplicate(a.root)
+    assert Project(a.root).name == "Lake house" and Project(a.root).load()["name"] == "Lake house"
+    assert copy.name == "Lake house copy.house" and Project(copy).name == "Lake house copy" and Project(copy).version > 1
+    library.save_thumbnail(a.root, b"\xff\xd8jpeg")
+    assert library.card(a.root)["thumb"].startswith("data:image/jpeg;base64,")

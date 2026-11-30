@@ -6,12 +6,17 @@
       sources/plans/      floor plans (PDF, scans)
       sources/photos/     photos of the real house
       renders/            stills
+      extraction/         sources.json (pages, photos, calibrations) + derived images
+      drawings/           drawings.json (sheet definitions) + kept copies
       .torins/            caches (GLB builds); not in history
       .git/               history: one commit per change
 
 History is git (via dulwich, so no git install is needed), and it only moves forward: every
 validated change is a commit, and undo / redo are commits too ("never silently overwrite"). The
 undo and redo stacks are rebuilt by replaying the commit trailers, so they survive restarts.
+One undo stack covers the model, the sources state and the drawing definitions (``TRACKED``):
+undo reverts whichever of them the last change touched. Originals in ``sources/`` are committed
+when added; derived images are ignored and rebuilt.
 Changes made outside Torins (an editor, an agent writing the file) are committed as
 "external edit" by ``commit_external`` when they are valid.
 """
@@ -34,8 +39,14 @@ MODEL = "house.json"
 META = "project.json"
 FORMAT = 1
 IDENTITY = b"Torins <torins@localhost>"
-UNDO, REDO = "Torins-Undo", "Torins-Redo"
-GITIGNORE = ".torins/\n"
+SOURCES = "extraction/sources.json"
+DRAWINGS = "drawings/drawings.json"
+TRACKED = (MODEL, SOURCES, DRAWINGS)  # what undo / redo restore
+UNDO, REDO, BASELINE, DETAIL = "Torins-Undo", "Torins-Redo", "Torins-Baseline", "Torins-Detail"
+IGNORES = [".torins/", "extraction/pages/", "extraction/norm/", "extraction/std/", "extraction/photos/"]
+GITIGNORE = "\n".join(IGNORES) + "\n"
+
+Blobs = dict[str, bytes | None]
 
 
 class ProjectError(Exception):
@@ -50,8 +61,8 @@ class NoChange(ProjectError):
 class Change:
     sha: str
     message: str
-    before: bytes | None  # house.json blob before / after this change
-    after: bytes | None
+    before: Blobs  # the tracked files before / after this change
+    after: Blobs
 
 
 def _new_name(path: Path) -> str:
@@ -130,6 +141,26 @@ class Project:
         """house.json differs from the last commit (edited outside Torins)."""
         return self.path.read_bytes() != self._blob(self.repo.head())
 
+    def commit_files(self, message: str, paths: list[str], baseline: bool = False) -> bool:
+        """Commit other project files (relative paths: sources.json, originals, drawings ...).
+        Missing paths are removed from the history. Returns False when nothing differs from the
+        last commit. ``baseline`` records a state without making it an undo step."""
+        changed = [p for p in paths if self._differs(p)]
+        if not changed:
+            return False
+        self._commit(f"{message}\n\n{BASELINE}: 1" if baseline else message, changed)
+        return True
+
+    def adopt(self) -> None:
+        """Bring an older project up to date: ignore derived images, and record sources and
+        drawing definitions that were never committed (not an undo step)."""
+        gi = self.root / ".gitignore"
+        have = gi.read_text(encoding="utf-8").splitlines() if gi.exists() else []
+        missing = [p for p in IGNORES if p not in have]
+        if missing:
+            gi.write_text("\n".join(have + missing) + "\n", encoding="utf-8")
+        self.commit_files("Record sources", [".gitignore", SOURCES, DRAWINGS], baseline=True)
+
     def commit_external(self) -> bool:
         """Commit an outside edit if the file is valid. Returns True if committed; raises if invalid."""
         if not self.dirty():
@@ -148,9 +179,9 @@ class Project:
         out = []
         for entry in self.repo.get_walker(include=[self.repo.head()], max_entries=limit):
             c = entry.commit
-            out.append(
-                {"sha": c.id.decode()[:10], "message": c.message.decode("utf-8", "replace").strip().split("\n")[0], "time": c.commit_time}
-            )
+            lines = c.message.decode("utf-8", "replace").strip().split("\n")
+            detail = next((ln[len(DETAIL) + 2 :] for ln in lines if ln.startswith(f"{DETAIL}: ")), "")
+            out.append({"sha": c.id.decode()[:10], "message": lines[0], "detail": detail, "time": c.commit_time})
         return out
 
     def stacks(self) -> tuple[list[Change], list[Change]]:
@@ -162,7 +193,9 @@ class Project:
             if not c.parents:
                 continue  # project creation
             msg = c.message.decode("utf-8", "replace")
-            before, after = self._blob(c.parents[0]), self._blob(c.id)
+            if f"\n{BASELINE}:" in msg:
+                continue
+            before, after = self._blobs(c.parents[0]), self._blobs(c.id)
             if f"\n{UNDO}:" in msg:
                 if undo:
                     redo.append(undo.pop())
@@ -179,7 +212,7 @@ class Project:
         if not undo:
             raise ProjectError("nothing to undo")
         ch = undo[-1]
-        self._restore(ch.before, f"Undo: {ch.message}\n\n{UNDO}: {ch.sha}")
+        self._restore(ch.before, ch.after, f"Undo: {ch.message}\n\n{UNDO}: {ch.sha}")
         return ch.message
 
     def redo(self) -> str:
@@ -187,26 +220,47 @@ class Project:
         if not redo:
             raise ProjectError("nothing to redo")
         ch = redo[-1]
-        self._restore(ch.after, f"Redo: {ch.message}\n\n{REDO}: {ch.sha}")
+        self._restore(ch.after, ch.before, f"Redo: {ch.message}\n\n{REDO}: {ch.sha}")
         return ch.message
 
     # ------------------------------------------------------------------ internals
-    def _restore(self, blob: bytes | None, message: str) -> None:
-        if blob is None:
+    def _restore(self, want: Blobs, other: Blobs, message: str) -> None:
+        """Put back the files that the change touched (those that differ between its two sides)."""
+        touched = {rel: blob for rel, blob in want.items() if blob != other.get(rel)}
+        if MODEL in touched and touched[MODEL] is None:
             raise ProjectError("that version has no model")
-        self.path.write_bytes(blob)
-        self._commit(message, [MODEL])
+        for rel, blob in touched.items():
+            f = self.root / rel
+            if blob is None:
+                f.unlink(missing_ok=True)
+            else:
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_bytes(blob)
+        self._commit(message, [p for p in TRACKED if self._differs(p)])
 
-    def _blob(self, commit_sha: bytes) -> bytes | None:
+    def _blob(self, commit_sha: bytes, rel: str = MODEL) -> bytes | None:
         try:
             tree = self.repo[commit_sha].tree
-            _, sha = tree_lookup_path(self.repo.get_object, tree, MODEL.encode())
+            _, sha = tree_lookup_path(self.repo.get_object, tree, rel.encode())
             return self.repo[sha].data
         except KeyError:
             return None
 
+    def _blobs(self, commit_sha: bytes) -> Blobs:
+        return {rel: self._blob(commit_sha, rel) for rel in TRACKED}
+
+    def _differs(self, rel: str) -> bool:
+        """The file differs from the last commit (changed, new, or deleted)."""
+        f = self.root / rel
+        return (f.read_bytes() if f.is_file() else None) != self._blob(self.repo.head(), rel)
+
     def _commit(self, message: str, paths: list[str]) -> None:
-        porcelain.add(self.repo, [str(self.root / p) for p in paths])
+        present = [p for p in paths if (self.root / p).exists()]
+        gone = [p for p in paths if p not in present]
+        if present:
+            porcelain.add(self.repo, [str(self.root / p) for p in present])
+        if gone:
+            porcelain.remove(self.repo, [str(self.root / p) for p in gone], cached=True)
         porcelain.commit(self.repo, message=message.encode("utf-8"), author=IDENTITY, committer=IDENTITY)
 
 

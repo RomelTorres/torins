@@ -1,6 +1,9 @@
 // Mark-up: draw on a frozen 3D view (pen, box, arrow), then send the picture plus the elements
 // under the marks to the agent. The view stays still while the overlay is up (it eats the pointer).
 import { useEffect, useRef, useState } from "react";
+import { MoveUpRight, PenLine, Send, Square } from "lucide-react";
+import { t } from "./strings";
+import { Button } from "./ui";
 import type { Pick, Viewer } from "./viewer/Viewer";
 
 type Tool = "pen" | "box" | "arrow";
@@ -146,7 +149,7 @@ export function Markup(props: { viewer: Viewer; onSend: (png: string, marks: Mar
   }
 
   return (
-    <div className="markup">
+    <div className="markup" data-testid="markup">
       <canvas ref={cv} className={`markup-canvas ${tool}`}
         onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); cur.current = { tool, pts: [at(e)] }; redraw(); }}
         onPointerMove={(e) => {
@@ -163,17 +166,17 @@ export function Markup(props: { viewer: Viewer; onSend: (png: string, marks: Mar
           else redraw();
         }} />
       <div className="markup-bar" onPointerDown={(e) => e.stopPropagation()}>
-        {(["pen", "box", "arrow"] as Tool[]).map((t) => (
-          <button key={t} className={tool === t ? "on" : ""} onClick={() => setTool(t)}>{{ pen: "✎ Pen", box: "▭ Box", arrow: "➚ Arrow" }[t]}</button>
+        {(["pen", "box", "arrow"] as Tool[]).map((k) => (
+          <Button key={k} variant="ghost" icon={{ pen: PenLine, box: Square, arrow: MoveUpRight }[k]} selected={tool === k} onClick={() => setTool(k)} testid={`markup-${k}`}>{t(`markup.${k}`)}</Button>
         ))}
         <span className="sep" />
-        <button onClick={() => setShapes((s) => s.slice(0, -1))} disabled={!shapes.length} title="Undo the last mark (Ctrl+Z)">Undo</button>
-        <button onClick={() => setShapes([])} disabled={!shapes.length}>Clear</button>
+        <Button variant="ghost" onClick={() => setShapes((s) => s.slice(0, -1))} disabled={!shapes.length}>{t("markup.undo")}</Button>
+        <Button variant="ghost" onClick={() => setShapes([])} disabled={!shapes.length}>{t("markup.clear")}</Button>
         <span className="sep" />
-        <button onClick={props.onClose} title="Esc">Cancel</button>
-        <button className="primary" disabled={!shapes.length || busy} onClick={() => void send()}>{busy ? "Sending…" : "Send to agent"}</button>
+        <Button variant="ghost" onClick={props.onClose}>{t("markup.cancel")}</Button>
+        <Button variant="primary" icon={Send} disabled={!shapes.length || busy} onClick={() => void send()} testid="markup-send">{busy ? t("markup.sending") : t("markup.send")}</Button>
       </div>
-      {!shapes.length && <div className="markup-hint">Draw on the view: circle or box what you mean, or point at it with an arrow.</div>}
+      {!shapes.length && <div className="markup-hint">{t("markup.hint")}</div>}
     </div>
   );
 }

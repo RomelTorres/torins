@@ -28,6 +28,25 @@ const EYE = 1.6, RADIUS = 0.28, STEP = 0.45, SPEED = 1.6;
 const SOLID = new Set(["wall", "furniture", "railing", "window", "panel", "door"]);
 const WALKABLE = new Set(["floor", "stair", "ground"]);
 
+const OUTLINE = new THREE.LineBasicMaterial({ color: 0xff8a3d, depthTest: false, transparent: true, opacity: 0.95 });
+
+/** A sky dome: pale at the horizon, bluer overhead, so the house does not float in one flat colour. */
+function sky(): THREE.Mesh {
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: { top: { value: new THREE.Color("#7fb2e0") }, horizon: { value: new THREE.Color("#dce8f0") } },
+    vertexShader: "varying vec3 d; void main() { d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader:
+      "uniform vec3 top; uniform vec3 horizon; varying vec3 d; void main() { float h = clamp(d.y, 0.0, 1.0); gl_FragColor = vec4(mix(horizon, top, pow(h, 0.55)), 1.0);\n#include <colorspace_fragment>\n}",
+  });
+  const m = new THREE.Mesh(new THREE.SphereGeometry(400, 24, 12), mat);
+  m.renderOrder = -1;
+  m.frustumCulled = false;
+  return m;
+}
+
 function hgOf(o: THREE.Object3D | null): THREE.Object3D | null {
   while (o) {
     if (o.userData?.hg_kind) return o;
@@ -55,7 +74,7 @@ export class Viewer {
   private house: House | null = null;
   private levels = new Map<string, number>();
   private ray = new THREE.Raycaster();
-  private highlight = new THREE.BoxHelper(new THREE.Object3D(), 0xffb020);
+  private highlight = new THREE.Group(); // the selected element's edges, drawn over everything
   private selected: THREE.Object3D | null = null;
   private keys = new Set<string>();
   private feetY = 0;
@@ -80,8 +99,9 @@ export class Viewer {
     r.shadowMap.type = THREE.PCFSoftShadowMap;
     host.appendChild(r.domElement);
 
-    this.scene.background = new THREE.Color("#cfe0ee");
-    this.scene.fog = new THREE.Fog("#cfe0ee", 60, 160);
+    this.scene.background = new THREE.Color("#dce8f0");
+    this.scene.fog = new THREE.Fog("#dce8f0", 60, 160);
+    this.scene.add(sky());
     this.camera.position.set(-14, 12, 14);
     this.scene.add(new THREE.HemisphereLight("#eaf3ff", "#7a6550", 1.9));
     const sun = new THREE.DirectionalLight("#fff4e2", 2.6);
@@ -165,6 +185,24 @@ export class Viewer {
     if (frame) this.frameAll();
     this.applyVisibility();
     if (keep) this.reselect(keep.kind, keep.id);
+  }
+
+  /** Outline an element: the edges of its meshes, visible through walls. */
+  private outline(node: THREE.Object3D | null): void {
+    for (const c of [...this.highlight.children]) {
+      (c as THREE.LineSegments).geometry.dispose();
+      this.highlight.remove(c);
+    }
+    this.highlight.visible = !!node;
+    node?.updateWorldMatrix(true, true);
+    node?.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const lines = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 25), OUTLINE);
+      lines.applyMatrix4(m.matrixWorld);
+      lines.renderOrder = 10;
+      this.highlight.add(lines);
+    });
   }
 
   frameAll(): void {
@@ -278,8 +316,7 @@ export class Viewer {
 
   private select(node: THREE.Object3D, hit: THREE.Intersection): void {
     this.selected = node;
-    this.highlight.setFromObject(node);
-    this.highlight.visible = true;
+    this.outline(node);
     const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : new THREE.Vector3();
     const r3 = (v: V3) => v.map((x) => +x.toFixed(3)) as V3;
     this.events.select({
@@ -298,7 +335,7 @@ export class Viewer {
     });
     if (found) {
       this.selected = found;
-      this.highlight.setFromObject(found);
+      this.outline(found);
     } else this.clearSelection();
   }
 
@@ -322,8 +359,7 @@ export class Viewer {
       this.fly = { p0: this.camera.position.clone(), p1: c.clone().add(dir.multiplyScalar(r)), t0: this.orbit.target.clone(), t1: c, t: 0 };
     }
     this.selected = n;
-    this.highlight.setFromObject(n);
-    this.highlight.visible = true;
+    this.outline(n);
     this.events.select({ kind: n.userData.hg_kind, id, level: n.userData.hg_level || null, point: toModel(c), normal: [0, 0, 0] });
     return true;
   }
@@ -345,7 +381,7 @@ export class Viewer {
 
   clearSelection(): void {
     this.selected = null;
-    this.highlight.visible = false;
+    this.outline(null);
     this.events.select(null);
   }
 
@@ -509,7 +545,6 @@ export class Viewer {
         this.flashes = [];
       }
     }
-    if (this.selected && this.highlight.visible) this.highlight.setFromObject(this.selected);
     this.renderer.render(this.scene, this.camera);
   }
 }

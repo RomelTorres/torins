@@ -3,7 +3,7 @@
 // Without a project, one is created from examples/simple_house.json (so CI needs no private data).
 import { _electron as electron } from "playwright";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -20,11 +20,70 @@ const fail = (msg) => { throw new Error(`e2e: ${msg}`); };
 const shot = (page, name) => page.screenshot({ path: join(outDir, `${name}.png`) });
 
 const agent = process.env.TORINS_E2E_AGENT; // e.g. claude: also drive a real agent (installed, logged in)
-const app = await electron.launch({
-  args: [resolve("out/main/index.js"), "--project", resolve(project)],
-  env: { ...process.env, TORINS_AGENTS: agent ?? "none" }, // never start the user's agents unless asked
-});
-app.process().stderr.on("data", (d) => process.stderr.write(d));
+const tid = (id) => `[data-testid="${id}"]`;
+const ready = (page) => page.waitForSelector(`${tid("status")}[data-tone="ok"]`, { timeout: 90000 });
+// A profile and a library of our own: the test never touches the user's houses or settings.
+const profile = mkdtempSync(join(tmpdir(), "torins-e2e-profile-"));
+const libraryDir = join(profile, "Houses");
+// The look to test: TORINS_E2E_LOOK=small-dark runs at the minimum window size in the dark theme.
+const small = process.env.TORINS_E2E_LOOK === "small-dark";
+mkdirSync(join(profile, "data"), { recursive: true });
+writeFileSync(join(profile, "data", "app.json"), JSON.stringify({ theme: small ? "dark" : "light", window: { width: small ? 900 : 1280, height: small ? 600 : 800, maximized: false } }));
+const launch = async (args = []) => {
+  const a = await electron.launch({
+    args: [resolve("out/main/index.js"), ...args],
+    env: { ...process.env, TORINS_AGENTS: agent ?? "none", TORINS_USER_DATA: join(profile, "data"), TORINS_LIBRARY: libraryDir }, // never start the user's agents unless asked
+  });
+  a.process().stderr.on("data", (d) => process.stderr.write(d));
+  return a;
+};
+
+// ---------------------------------------------------------------- Home: the library of houses
+{
+  const home = await launch();
+  try {
+    const page = await home.firstWindow();
+    await page.waitForSelector(tid("home-empty"), { timeout: 90000 });
+    await shot(page, "0-home-empty");
+    const create = async (name) => {
+      await page.locator(tid("new-house")).click();
+      await page.locator(tid("prompt-input")).fill(name);
+      await page.locator(tid("prompt-ok")).click();
+      await ready(page);
+      if ((await page.locator(tid("house-name")).innerText()) !== name) fail(`new house should be called ${name}`);
+    };
+    await create("First");
+    if (!existsSync(join(libraryDir, "First.house", "house.json"))) fail("the new house is not in the library folder");
+    await page.locator(tid("go-home")).click();
+    await page.waitForSelector(`${tid("house-card")}[data-name="First"]`, { timeout: 10000 });
+    await create("Second");
+    await page.locator(tid("go-home")).click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="house-card"]').length === 2, null, { timeout: 10000 });
+    mkdirSync(join(libraryDir, "Broken.house")); // a folder that is not a house: a card with its problem, not a crash
+    await page.locator(`${tid("house-card")}[data-name="First"] .card-open`).click(); // switch houses without a restart
+    await ready(page);
+    if ((await page.locator(tid("house-name")).innerText()) !== "First") fail("opening a card should show that house");
+  } finally {
+    await home.close();
+  }
+  const again = await launch(); // the last house reopens
+  try {
+    const page = await again.firstWindow();
+    await ready(page);
+    if ((await page.locator(tid("house-name")).innerText()) !== "First") fail("the last house should reopen on start");
+    await page.locator(tid("go-home")).click();
+    await page.waitForSelector(tid("card-problem"), { timeout: 10000 });
+    if ((await page.locator(tid("house-card")).count()) !== 3) fail("expected First, Second and the broken folder");
+    await page.waitForTimeout(300);
+    await shot(page, "0-home");
+  } finally {
+    await again.close();
+  }
+  console.log("home: ok");
+}
+
+// ---------------------------------------------------------------- one house
+const app = await launch(["--project", resolve(project)]);
 try {
   const page = await app.firstWindow();
   const errors = [];
@@ -33,7 +92,7 @@ try {
   const glNoise = (t) => /VALIDATE_STATUS false/.test(t) && /Program Info Log:\s*$/.test(t);
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => m.type() === "error" && !glNoise(m.text()) && errors.push(m.text()));
-  await page.waitForSelector(".chip.ok", { timeout: 90000 });
+  await ready(page);
   await page.waitForFunction(() => { let n = 0; window.__viewer?.scene.traverse((o) => { if (o.isMesh) n++; }); return n > 10; }, null, { timeout: 30000 });
   await page.waitForTimeout(800);
   await shot(page, "1-overview");
@@ -57,52 +116,55 @@ try {
   for (const [x, y] of targets) {
     await page.mouse.click(box.x + ((x + 1) / 2) * box.width, box.y + ((1 - y) / 2) * box.height);
     await page.waitForTimeout(300);
-    selected = await page.locator(".inspector").innerText().catch(() => "");
-    if (/^wall/i.test(selected)) break;
+    selected = await page.locator(tid("inspector")).getAttribute("data-kind", { timeout: 500 }).catch(() => "");
+    if (selected === "wall") break;
   }
-  if (!/^wall/i.test(selected)) fail(`could not select a wall by clicking (got: ${selected || "nothing"})`);
-  console.log("selected:", selected.replace(/\n/g, " | "));
+  if (selected !== "wall") fail(`could not select a wall by clicking (got: ${selected || "nothing"})`);
+  const label = await page.locator(".inspector-name").innerText();
+  if (!/wall/i.test(label) || /\bw\d/.test(label)) fail(`the selection should be named in plain words, got "${label}"`);
+  console.log("selected:", label);
   await shot(page, "2-selected");
 
   // Change the wall height with the slider (keyboard), then undo with Ctrl/Cmd+Z.
   const before = await page.locator(".history li").count();
-  const slider = page.locator(".slider input").first();
+  const slider = page.locator(tid("slider-height"));
   await slider.focus();
   for (let i = 0; i < 6; i++) await slider.press("ArrowRight");
   await page.waitForFunction((n) => document.querySelectorAll(".history li").length > n, before, { timeout: 15000 });
   await page.waitForTimeout(1200);
-  const top = await page.locator(".history li").first().innerText();
-  if (!/^update /.test(top)) fail(`expected an update in the history, got "${top}"`);
+  const top = page.locator(".history li").first();
+  if (!/^update /.test(await top.getAttribute("data-detail"))) fail(`expected an update in the history, got "${await top.innerText()}"`);
+  if (!/wall of .+: height [\d.]+ → [\d.]+ m$/.test(await top.innerText())) fail(`the history should read like a sentence, got "${await top.innerText()}"`);
   const added = (await page.locator(".history li").count()) - before;
   if (added !== 1) fail(`one slider adjustment should be one history entry, got ${added}`);
   await shot(page, "3-taller");
-  await page.locator(".bar .title").click(); // focus away from the slider (keeps the selection)
+  await page.locator(tid("house-name")).click(); // focus away from the slider (keeps the selection)
   await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
   await page.waitForFunction(() => document.querySelector(".history li")?.textContent?.startsWith("Undo:"), null, { timeout: 15000 });
 
   // The agent dock lists the known agents.
-  await page.locator(".gear").click();
-  const known = await page.locator(".dock-settings select").innerText();
+  await page.locator(tid("agent-settings")).click();
+  const known = await page.locator(tid("default-agent")).innerText();
   if (!["Claude Code", "OpenCode", "Codex", "Gemini CLI"].every((n) => known.includes(n))) fail(`agents missing: ${known}`);
-  await page.locator(".gear").click();
+  await page.locator(tid("agent-settings")).click();
 
   // Agent context without an agent: what the MCP tools `show` / `say` write to .torins/requests.
-  const wallId = (await page.locator(".inspector b").innerText()).trim();
+  const wallId = await page.locator(tid("inspector")).getAttribute("data-id");
   let requests = 0;
   const request = (obj) => {
     const dir = join(resolve(project), ".torins", "requests");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, `${Date.now()}-${++requests}-e2e.json`), JSON.stringify(obj));
   };
-  await page.locator(".bar .title").click();
+  await page.locator(tid("house-name")).click();
   await page.keyboard.press("Escape"); // clear the selection; show must bring it back
   request({ kind: "show", id: wallId });
   request({ kind: "say", text: "The test wall is now sage green." });
   await page.waitForSelector(".said", { timeout: 5000 });
   if (!(await page.locator(".said").innerText()).includes("sage green")) fail("say text not shown");
   await page.locator(".said").click(); // dismiss
-  await page.waitForFunction((id) => document.querySelector(".inspector b")?.textContent === id, wallId, { timeout: 5000 });
-  if (!(await page.locator(".send").isVisible())) fail("no Send to agent button");
+  await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, wallId, { timeout: 5000 });
+  if (!(await page.locator(tid("send-selection")).isVisible())) fail("no Send to assistant button");
   await shot(page, "4b-show-say");
   // a change outlines what changed
   const r = await page.evaluate(() => window.torins.rpc("history.redo", {})); // re-applies the slider change undone above
@@ -114,8 +176,8 @@ try {
   // agent the mark-up is still stored; the dock says no agent is installed.
   await page.waitForTimeout(900); // the camera glide
   const markup = async () => {
-    await page.locator(".bar button", { hasText: "Mark up" }).click();
-    await page.locator(".markup-bar button", { hasText: "Box" }).click();
+    await page.locator(tid("tool-markup")).click();
+    await page.locator(tid("markup-box")).click();
     const box = await page.locator(".markup-canvas").boundingBox();
     const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
     await page.mouse.move(cx - 60, cy - 50);
@@ -123,38 +185,39 @@ try {
     await page.mouse.move(cx + 60, cy + 50, { steps: 5 });
     await page.mouse.up();
     await shot(page, "4c-markup");
-    await page.locator(".markup-bar button", { hasText: "Send to agent" }).click();
+    await page.locator(tid("markup-send")).click();
     await page.waitForSelector(".markup", { state: "detached", timeout: 60000 });
   };
   const mk = () => JSON.parse(readFileSync(join(resolve(project), ".torins", "markups", "1.json"), "utf8"));
   if (!agent) {
     await markup();
     if (!mk().elements.some((e) => e.id === wallId)) fail(`mark-up missed ${wallId}: ${JSON.stringify(mk().elements)}`);
-    if (!(await page.locator(".dock-error").innerText()).includes("No agent")) fail("expected 'no agent installed'");
+    if (!(await page.locator(tid("dock-error")).innerText()).includes("No assistant")) fail("expected 'no assistant installed'");
 
     // Sources: add a picture as a plan page; it is listed and shown (no overlay without a scale)
-    await page.locator(".bar button", { hasText: "Sources" }).click();
+    await page.locator(tid("view-sources")).click();
+    await page.waitForSelector(tid("sources-empty"), { timeout: 10000 });
     await page.waitForSelector(".sources-list", { timeout: 10000 });
     const scan = join(resolve(outDir), "scan.png");
     await page.screenshot({ path: scan });
-    await page.evaluate((p) => window.torins.rpc("sources.add", { paths: [p] }), scan);
+    await page.evaluate((p) => window.torins.rpc("sources.add", { paths: [p], kind: "plan" }), scan);
     await page.waitForSelector(".source-item:has-text('d0p1')", { timeout: 10000 });
     await page.locator(".source-item", { hasText: "d0p1" }).click();
     await page.waitForSelector(".zoom-box svg image", { timeout: 10000 });
-    if (!(await page.locator(".source-hint").innerText()).includes("needs a scale")) fail("expected the 'needs a scale' hint");
+    if ((await page.locator(tid("source-hint")).getAttribute("data-state")) !== "needs-scale") fail("expected the 'needs a scale' hint");
     await shot(page, "4d-sources");
-    await page.locator(".bar button", { hasText: "3D" }).click();
+    await page.locator(tid("view-3d")).click();
     await page.waitForSelector(".sources", { state: "detached", timeout: 5000 });
   }
 
   // A real agent: Send to agent (selection), a mark-up, then the request typed in its terminal.
   if (agent) {
     const termText = () => page.locator(".term:visible .xterm-rows").innerText().catch(() => "");
-    await page.locator(".gear").click();
-    await page.locator(".dock-settings select").selectOption(agent);
-    await page.locator(".gear").click();
+    await page.locator(tid("agent-settings")).click();
+    await page.locator(tid("default-agent")).selectOption(agent);
+    await page.locator(tid("agent-settings")).click();
     const n0 = await page.locator(".history li").count();
-    await page.locator(".send").click(); // starts the agent, waits for its prompt, inserts [Selected: ...]
+    await page.locator(tid("send-selection")).click(); // starts the agent, waits for its prompt, inserts [Selected: ...]
     await page.waitForSelector(".term .xterm-rows", { timeout: 30000 });
     // first run in a new folder: Claude Code asks whether to trust it (a test project we made: yes)
     for (let i = 0; i < 40 && (await page.locator(".dock-busy").count()); i++) {
@@ -176,7 +239,7 @@ try {
     await shot(page, `5-${agent}-asked`);
     try {
       // done when a wall finish change lands (the agent may or may not create a new material first)
-      await page.waitForFunction((n) => [...document.querySelectorAll(".history li")].slice(0, document.querySelectorAll(".history li").length - n).some((li) => li.textContent?.startsWith("wall ")), n0, { timeout: 300000 });
+      await page.waitForFunction((n) => [...document.querySelectorAll(".history li")].slice(0, document.querySelectorAll(".history li").length - n).some((li) => li.dataset.detail?.startsWith("wall ")), n0, { timeout: 300000 });
     } catch (e) {
       await shot(page, `6-${agent}-timeout`);
       console.error("terminal:\n" + (await termText()));
@@ -202,7 +265,7 @@ try {
   if (t.round_trip_ms > 1500) fail(`preview too slow: ${t.round_trip_ms} ms`);
 
   // Level cut-away.
-  await page.selectOption(".bar select", { index: 1 });
+  await page.locator(tid("level")).first().click();
   await page.waitForTimeout(500);
   await shot(page, "4-cut");
   if (errors.length) fail(`renderer errors:\n${errors.join("\n")}`);

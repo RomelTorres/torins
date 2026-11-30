@@ -1,13 +1,34 @@
 // The only bridge between the sandboxed renderer and the main process.
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { SidecarNote, TermEvent, TorinsApi } from "../shared/ipc.js";
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
+import type { MenuCommand, SidecarNote, TermEvent, TorinsApi } from "../shared/ipc.js";
 
 const api: TorinsApi = {
   rpc: (method, params) => ipcRenderer.invoke("torins:rpc", method, params),
   readFile: (path) => ipcRenderer.invoke("torins:readFile", path),
-  openProjectDialog: () => ipcRenderer.invoke("torins:openProjectDialog"),
-  newProjectDialog: () => ipcRenderer.invoke("torins:newProjectDialog"),
-  importModelDialog: () => ipcRenderer.invoke("torins:importModelDialog"),
+  app: {
+    get: () => ipcRenderer.invoke("torins:app.get"),
+    set: (changes) => ipcRenderer.invoke("torins:app.set", changes),
+  },
+  library: {
+    list: () => ipcRenderer.invoke("torins:library", "list"),
+    create: (name, from) => ipcRenderer.invoke("torins:library", "create", name, from),
+    open: (path) => ipcRenderer.invoke("torins:library", "open", path),
+    addExisting: () => ipcRenderer.invoke("torins:library", "addExisting"),
+    importModel: () => ipcRenderer.invoke("torins:library", "importModel"),
+    close: () => ipcRenderer.invoke("torins:library", "close"),
+    rename: (path, name) => ipcRenderer.invoke("torins:library", "rename", path, name),
+    duplicate: (path) => ipcRenderer.invoke("torins:library", "duplicate", path),
+    forget: (path) => ipcRenderer.invoke("torins:library", "forget", path),
+    trash: (path) => ipcRenderer.invoke("torins:library", "trash", path),
+    reveal: (path) => ipcRenderer.invoke("torins:library", "reveal", path),
+    chooseFolder: () => ipcRenderer.invoke("torins:library", "chooseFolder"),
+  },
+  pathsOf: (files) => files.map((f) => webUtils.getPathForFile(f)).filter(Boolean),
+  onMenu: (cb) => {
+    const h = (_e: IpcRendererEvent, cmd: MenuCommand) => cb(cmd);
+    ipcRenderer.on("torins:menu", h);
+    return () => ipcRenderer.removeListener("torins:menu", h);
+  },
   addSourcesDialog: () => ipcRenderer.invoke("torins:addSourcesDialog"),
   initialProject: () => ipcRenderer.invoke("torins:initialProject"),
   startAgent: (agent, cols, rows, resume) => ipcRenderer.invoke("torins:startAgent", agent, cols, rows, resume),

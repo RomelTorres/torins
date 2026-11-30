@@ -13,3 +13,4 @@ private/
 .DS_Store
 test-results/
 test-results*/
+.scratch/

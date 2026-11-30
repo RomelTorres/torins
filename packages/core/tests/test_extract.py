@@ -108,7 +108,7 @@ def test_photo_calibration_recovers_the_camera(pj, tmp_path):
     rv2, _ = cv2.Rodrigues(R2)
     cam2 = camera_dict(f, W / 2, H / 2, rv2.ravel(), -R2 @ pos2, W, H, 0)
     uv2, _ = _project(cam2, xyz)
-    cv2.imwrite(str(tmp_path / "side.jpg"), np.full((H, W, 3), 128, np.uint8))
+    cv2.imwrite(str(tmp_path / "side.jpg"), np.full((H, W, 3), 110, np.uint8))  # another picture: the same one again is skipped
     run(pj, "add_sources", paths=[str(tmp_path / "side.jpg")])
     run(pj, "calibrate_photo", photo="ph1", points=[[*q, *p] for q, p in zip(uv2.tolist(), xyz.tolist(), strict=True)])
     r = run(pj, "triangulate", photo_a="ph0", px_a=uv[5].tolist(), photo_b="ph1", px_b=uv2[5].tolist())

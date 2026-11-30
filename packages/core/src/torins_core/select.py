@@ -7,7 +7,7 @@ room on that side, and ``face_room`` says which room that wall face belongs to.
 
 from __future__ import annotations
 
-from torins_core.edit import _inside, wall_sides
+from torins_core.edit import _inside, label, wall_sides
 
 
 def enrich(model: dict, sel: dict) -> dict:
@@ -20,7 +20,7 @@ def enrich(model: dict, sel: dict) -> dict:
         cands = [lv for lv in model["levels"] if lv.get("elevation", 0) <= pt[2] + 0.05]
         lv = max(cands, key=lambda lv: lv.get("elevation", 0)) if cands else None
     if lv is None or not pt:
-        return sel
+        return _named(model, sel)
     sel.setdefault("level", lv["id"])
     probe = (pt[0] + nrm[0] * 0.15, pt[1] + nrm[1] * 0.15)
     room = next((r for r in lv.get("rooms", []) if _inside(probe, r["polygon"])), None)
@@ -30,4 +30,11 @@ def enrich(model: dict, sel: dict) -> dict:
         w = next((w for w in lv.get("walls", []) if w["id"] == sel.get("id")), None)
         if w and room and room["id"] in wall_sides(lv, w).values():
             sel["face_room"] = room["id"]
+    return _named(model, sel)
+
+
+def _named(model: dict, sel: dict) -> dict:
+    """``label``: what a person would call it ("North wall of Living room")."""
+    if sel.get("id") and sel.get("kind") != "ground":
+        sel["label"] = label(model, sel["id"], sel.get("face_room"))
     return sel
