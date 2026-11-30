@@ -1,0 +1,692 @@
+"""House model -> triangle meshes, without Blender.
+
+A port of the housegen Blender builder to numpy + manifold3d (exact, fast mesh booleans):
+walls with mitred junctions and openings, doors and windows, floors and ceilings, stair wells,
+roofs with holes that trim the walls and ceilings below them, panels, stairs and railings,
+parametric furniture, and the ground with basement pits.
+
+Each element becomes a ``Part``: triangles grouped by material, plus the ``hg_*`` metadata the
+viewer uses for selection ("wall:w1" -> house.json). After a boolean, a triangle's material is
+recovered from the plane it lies on (e.g. a wall's left face), so materials never have to be
+carried through the booleans. Cut faces (reveals, trims) get the element's edge material.
+
+Units are metres; x east, y north, z up. ``build(house)`` returns the parts; ``glb.write`` turns
+them into a GLB.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import manifold3d as mf
+import numpy as np
+
+TOL = 0.02  # m: endpoint snapping tolerance for wall junctions
+FRAME_W = 0.05  # window/door frame profile width
+WALL_EDGE = "wall_edge"
+
+
+# --------------------------------------------------------------------------- parts
+
+
+@dataclass
+class Part:
+    kind: str
+    id: str
+    level: str = ""
+    extras: dict = field(default_factory=dict)
+    groups: dict[str, list[np.ndarray]] = field(default_factory=dict)  # material -> [(m, 3, 3) triangles]
+
+    @property
+    def name(self) -> str:
+        return f"{self.kind}:{self.id}" if self.kind != "ground" else "ground"
+
+    def add(self, material: str, tris: np.ndarray) -> None:
+        if len(tris):
+            self.groups.setdefault(material, []).append(np.asarray(tris, dtype=np.float64).reshape(-1, 3, 3))
+
+    def triangles(self, material: str | None = None) -> np.ndarray:
+        arrs = [a for m, g in self.groups.items() if material in (None, m) for a in g]
+        return np.concatenate(arrs) if arrs else np.zeros((0, 3, 3))
+
+
+# --------------------------------------------------------------------------- small vector helpers
+
+
+def v2(p) -> np.ndarray:
+    return np.array([p[0], p[1]], dtype=np.float64)
+
+
+def unit(v: np.ndarray) -> np.ndarray:
+    n = float(np.linalg.norm(v))
+    return v / n if n > 1e-12 else v
+
+
+def cross2(a, b) -> float:
+    return float(a[0] * b[1] - a[1] * b[0])
+
+
+def newell(pts: np.ndarray) -> np.ndarray:
+    """Unit normal of a planar 3D polygon (right-hand rule over the point order)."""
+    a, b = pts, np.roll(pts, -1, axis=0)
+    n = np.array(
+        [
+            np.sum((a[:, 1] - b[:, 1]) * (a[:, 2] + b[:, 2])),
+            np.sum((a[:, 2] - b[:, 2]) * (a[:, 0] + b[:, 0])),
+            np.sum((a[:, 0] - b[:, 0]) * (a[:, 1] + b[:, 1])),
+        ]
+    )
+    return unit(n)
+
+
+def signed_area(poly2) -> float:
+    p = np.asarray(poly2, dtype=np.float64)
+    q = np.roll(p, -1, axis=0)
+    return float(np.sum(p[:, 0] * q[:, 1] - q[:, 0] * p[:, 1]) / 2)
+
+
+def point_in_poly(p, poly) -> bool:
+    inside = False
+    n = len(poly)
+    for i in range(n):
+        x0, y0 = poly[i][0], poly[i][1]
+        x1, y1 = poly[(i + 1) % n][0], poly[(i + 1) % n][1]
+        if (y0 > p[1]) != (y1 > p[1]) and p[0] < (x1 - x0) * (p[1] - y0) / (y1 - y0) + x0:
+            inside = not inside
+    return inside
+
+
+# --------------------------------------------------------------------------- solids
+
+
+@dataclass
+class Mesh:
+    """Indexed triangle mesh with outward-facing (CCW) triangles."""
+
+    verts: np.ndarray  # (n, 3)
+    tris: np.ndarray  # (m, 3) int
+
+    def soup(self) -> np.ndarray:
+        return self.verts[self.tris]
+
+    def manifold(self) -> mf.Manifold:
+        return mf.Manifold(mf.Mesh(vert_properties=self.verts.astype(np.float32), tri_verts=self.tris.astype(np.uint32)))
+
+
+def _plane_basis(n: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    a = np.array([1.0, 0, 0]) if abs(n[0]) < 0.9 else np.array([0, 1.0, 0])
+    u = unit(np.cross(a, n))
+    return u, np.cross(n, u)  # u x v = n
+
+
+def _triangulate(poly3: np.ndarray, n: np.ndarray) -> np.ndarray:
+    """Triangles (indices) of a planar polygon, CCW about n."""
+    u, v = _plane_basis(n)
+    p2 = np.stack([poly3 @ u, poly3 @ v], axis=1)
+    if len(p2) == 3:
+        return np.array([[0, 1, 2]])
+    t = np.asarray(mf.triangulate([p2.astype(np.float64)]), dtype=np.int64).reshape(-1, 3)
+    if len(t):
+        a, b, c = p2[t[0, 0]], p2[t[0, 1]], p2[t[0, 2]]
+        if cross2(b - a, c - a) < 0:
+            t = t[:, ::-1]
+    return t
+
+
+def sweep(base, offset) -> Mesh:
+    """Closed solid between a planar polygon ``base`` and ``base + offset`` (offset not in its plane)."""
+    b = np.asarray(base, dtype=np.float64)
+    if b.shape[1] == 2:
+        b = np.concatenate([b, np.zeros((len(b), 1))], axis=1)
+    off = np.asarray(offset, dtype=np.float64)
+    if np.dot(newell(b), off) < 0:
+        b = b[::-1].copy()
+    m = newell(b)
+    k = len(b)
+    tri = _triangulate(b, m)
+    verts = np.concatenate([b, b + off])
+    faces = [tri[:, ::-1], tri + k]  # base faces away from offset, top towards it
+    i = np.arange(k)
+    j = (i + 1) % k
+    faces += [np.stack([i, j, j + k], axis=1), np.stack([i, j + k, i + k], axis=1)]
+    return Mesh(verts, np.concatenate(faces))
+
+
+def prism(poly2, z0: float, z1: float) -> Mesh:
+    p = np.asarray(poly2, dtype=np.float64)[:, :2]
+    return sweep(np.concatenate([p, np.full((len(p), 1), z0)], axis=1), (0, 0, z1 - z0))
+
+
+def box(origin, a, b, la: float, lb: float, z0: float, z1: float) -> Mesh:
+    """Box spanning origin + [0, la]*a + [0, lb]*b (a, b unit 2D vectors), z0..z1."""
+    o, a, b = v2(origin), v2(a), v2(b)
+    return prism([o, o + a * la, o + a * la + b * lb, o + b * lb], z0, z1)
+
+
+def beam(a3, b3, size: float) -> Mesh | None:
+    """Square bar from 3D point a to b."""
+    a3, b3 = np.asarray(a3, float), np.asarray(b3, float)
+    d = b3 - a3
+    if np.linalg.norm(d) < 1e-6:
+        return None
+    d = unit(d)
+    up = np.array([0, 0, 1.0]) if abs(d[2]) < 0.95 else np.array([1.0, 0, 0])
+    u = unit(np.cross(d, up)) * size / 2
+    v = unit(np.cross(d, u)) * size / 2
+    ring = np.array([a3 - u - v, a3 + u - v, a3 + u + v, a3 - u + v])
+    return sweep(ring, b3 - a3)
+
+
+def subtract(m: Mesh, cutters: list[Mesh]) -> Mesh:
+    if not cutters:
+        return m
+    try:
+        res = mf.Manifold.batch_boolean([m.manifold()] + [c.manifold() for c in cutters], mf.OpType.Subtract)
+        out = res.to_mesh()
+    except Exception:  # a degenerate input: keep the uncut solid rather than lose the element
+        return m
+    v = np.asarray(out.vert_properties, dtype=np.float64)[:, :3]
+    t = np.asarray(out.tri_verts, dtype=np.int64).reshape(-1, 3)
+    if not len(t) and len(m.tris):
+        return Mesh(v, t)  # fully cut away
+    return Mesh(v, t)
+
+
+def tri_frames(soup: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Unit normals and centroids of triangles (m, 3, 3)."""
+    n = np.cross(soup[:, 1] - soup[:, 0], soup[:, 2] - soup[:, 0])
+    ln = np.linalg.norm(n, axis=1, keepdims=True)
+    return n / np.where(ln < 1e-15, 1, ln), soup.mean(axis=1)
+
+
+def bbox(m: Mesh) -> tuple[np.ndarray, np.ndarray]:
+    if not len(m.verts):
+        return np.zeros(3), np.zeros(3)
+    return m.verts.min(axis=0), m.verts.max(axis=0)
+
+
+def xy_overlap(a, b) -> bool:
+    (a0, a1), (b0, b1) = a, b
+    return a0[0] < b1[0] and b0[0] < a1[0] and a0[1] < b1[1] and b0[1] < a1[1] and a1[2] > b0[2]
+
+
+# --------------------------------------------------------------------------- wall junctions
+
+
+def _wall_dir(w) -> np.ndarray:
+    return unit(v2(w["end"]) - v2(w["start"]))
+
+
+def _parallel(w1, w2) -> bool:
+    return abs(cross2(_wall_dir(w1), _wall_dir(w2))) < 0.02
+
+
+def _touch(p, w):
+    """'end' if p is at an endpoint of w, 'mid' if on its interior, else None."""
+    s, e = v2(w["start"]), v2(w["end"])
+    if np.linalg.norm(p - s) < TOL or np.linalg.norm(p - e) < TOL:
+        return "end"
+    d = e - s
+    t = float(np.dot(p - s, d) / np.dot(d, d))
+    if 0 < t < 1 and np.linalg.norm(s + d * t - p) < TOL:
+        return "mid"
+    return None
+
+
+def wall_end_adjustments(walls: list[dict]) -> dict:
+    """Per wall, how to finish each end so junctions close cleanly.
+
+    * straight continuation          -> 0
+    * T-stem (ends on another wall)  -> trim by half the through-wall's thickness
+    * L-corner (exactly two walls)   -> ("miter", other, crossed): cut along the bisector
+    * 3+ walls meeting at ends       -> lower-index wall extends, others trim (approximate)
+    """
+    adj = {}
+    for i, w in enumerate(walls):
+        res: list = [0.0, 0.0]
+        for k, p in enumerate((w["start"], w["end"])):
+            p = v2(p)
+            others = [(j, o, t) for j, o in enumerate(walls) if j != i and (t := _touch(p, o))]
+            if not others:
+                continue
+            if any(t == "end" and _parallel(w, o) for _, o, t in others):
+                continue
+            through = [o for _, o, t in others if t == "mid"]
+            ends = [o for _, o, t in others if t == "end"]
+            pairs = [(a, b) for x, a in enumerate(ends) for b in ends[x + 1 :] if _parallel(a, b)]
+            if through or pairs:
+                th = [o["thickness"] for o in through] + [o["thickness"] for a, b in pairs for o in (a, b)]
+                res[k] = -max(th) / 2
+                continue
+            if len(others) == 1:
+                _, o, _ = others[0]
+                o_starts_here = np.linalg.norm(v2(o["start"]) - p) < TOL
+                res[k] = ("miter", o, (k == 1) != o_starts_here)
+                continue
+            primary = min([i] + [j for j, _, _ in others])
+            res[k] = max(o["thickness"] for _, o, _ in others) / 2 if primary == i else -walls[primary]["thickness"] / 2
+        adj[w["id"]] = res
+    return adj
+
+
+# --------------------------------------------------------------------------- walls and openings
+
+
+def wall_footprint(w, ends) -> list[np.ndarray]:
+    s, e = v2(w["start"]), v2(w["end"])
+    d = unit(e - s)
+    n = np.array([-d[1], d[0]])
+    t = w["thickness"]
+
+    def end_points(k):
+        base = s if k == 0 else e
+        info = ends[k]
+        if isinstance(info, tuple):
+            _, o, crossed = info
+            do = _wall_dir(o)
+            no = np.array([-do[1], do[0]])
+            os_ = v2(o["start"])
+            out = []
+            for side in (-1, 1):  # right, left
+                p0 = base + n * side * t / 2
+                q0 = os_ + no * (side * (-1 if crossed else 1)) * o["thickness"] / 2
+                den = cross2(d, do)
+                out.append(p0 if abs(den) < 1e-6 else p0 + d * (cross2(q0 - p0, do) / den))
+            return out
+        b = base - d * info if k == 0 else base + d * info
+        return [b - n * t / 2, b + n * t / 2]
+
+    (sr, sl), (er, el) = end_points(0), end_points(1)
+    return [sr, er, el, sl]
+
+
+def wall_mesh(w, lv, ends) -> Mesh:
+    z0 = lv["elevation"]
+    z1 = z0 + (w.get("height") or lv["wall_height"])
+    base = w.get("base") or 0.0
+    solid = prism(wall_footprint(w, ends), z0 + base if base > 0 else z0 - 0.02, z1)
+    s, e = v2(w["start"]), v2(w["end"])
+    d = unit(e - s)
+    n = np.array([-d[1], d[0]])
+    t = w["thickness"]
+    cutters = []
+    for o in lv.get("openings", []):
+        if o["wall_id"] != w["id"]:
+            continue
+        c = s + d * (o["offset"] - o["width"] / 2)
+        sill = o.get("sill_height", 0.0)
+        oz0 = z0 + sill if sill > 0 else z0 - 0.05
+        cutters.append(box(c - n * (t / 2 + 0.1), d, n, o["width"], t + 0.2, oz0, z0 + sill + o["height"]))
+    return subtract(solid, cutters)
+
+
+def wall_part(w, lv, mesh: Mesh) -> Part:
+    s, e = v2(w["start"]), v2(w["end"])
+    d = unit(e - s)
+    n = np.array([-d[1], d[0]])
+    t = w["thickness"]
+    fin = w.get("finish") or {}
+    soup = mesh.soup()
+    nrm, cen = tri_frames(soup)
+    off = (cen[:, :2] - s) @ n
+    nd = nrm[:, :2] @ n
+    left = (nd > 0.99) & (np.abs(off - t / 2) < 2e-3)
+    right = (nd < -0.99) & (np.abs(off + t / 2) < 2e-3)
+    p = Part("wall", w["id"], lv["id"], {"hg_trim": bool(w.get("trim_to_roof", True))})
+    p.add(fin.get("left", "paint_white"), soup[left])
+    p.add(fin.get("right", "paint_white"), soup[right])
+    p.add(WALL_EDGE, soup[~(left | right)])
+    return p
+
+
+def opening_parts(o, w, lv) -> list[Part]:
+    s, e = v2(w["start"]), v2(w["end"])
+    d = unit(e - s)
+    n = np.array([-d[1], d[0]])
+    t = w["thickness"]
+    z0 = lv["elevation"] + o.get("sill_height", 0.0)
+    z1 = z0 + o["height"]
+    W = o["width"]
+    lo = s + d * (o["offset"] - W / 2)
+    frame = o.get("frame_material") or "frame_white"
+    f = FRAME_W
+    out = []
+    if o["type"] == "window":
+        depth = 0.08
+        back = lo - n * depth / 2
+        p = Part("window", o["id"], lv["id"])
+        for m in (
+            box(back, d, n, f, depth, z0, z1),
+            box(back + d * (W - f), d, n, f, depth, z0, z1),
+            box(back + d * f, d, n, W - 2 * f, depth, z0, z0 + f),
+            box(back + d * f, d, n, W - 2 * f, depth, z1 - f, z1),
+        ):
+            p.add(frame, m.soup())
+        if W > 1.4:
+            p.add(frame, box(back + d * (W / 2 - f / 2), d, n, f, depth, z0 + f, z1 - f).soup())
+        p.add("glass", box(lo + d * f - n * 0.006, d, n, W - 2 * f, 0.012, z0 + f, z1 - f).soup())
+        out.append(p)
+    elif o["type"] == "door":
+        depth = t + 0.02
+        back = lo - n * depth / 2
+        p = Part("door", o["id"], lv["id"])
+        for m in (
+            box(back, d, n, f, depth, z0, z1),
+            box(back + d * (W - f), d, n, f, depth, z0, z1),
+            box(back + d * f, d, n, W - 2 * f, depth, z1 - f, z1),
+        ):
+            p.add(frame, m.soup())
+        out.append(p)
+        leaf_t, leaf_w = 0.04, W - 2 * f - 0.006
+        side = n if o.get("swing", "left") == "left" else -n
+        if o.get("hinge", "start") == "start":
+            hinge, along = lo + d * (f + 0.003), d
+        else:
+            hinge, along = lo + d * (W - f - 0.003), -d
+        hinge = hinge + side * (t / 2 - 0.01)
+        th = math.radians(o.get("open_angle_deg", 90.0))
+        a = along * math.cos(th) + side * math.sin(th)
+        b = -side * math.cos(th) + along * math.sin(th)
+        leaf = Part("door_leaf", o["id"], lv["id"])
+        leaf.add(o.get("leaf_material") or "door_wood", box(hinge, a, b, leaf_w, leaf_t, z0 + 0.01, z1 - f - 0.003).soup())
+        out.append(leaf)
+    else:  # an "opening": just the hole
+        pass
+    return out
+
+
+# --------------------------------------------------------------------------- furniture
+
+
+def furniture_part(f, lv) -> Part:
+    W, D, H = f["size"]
+    x, y, z = f["position"]
+    th = math.radians(f.get("rotation_deg", 0.0))
+    a = np.array([math.cos(th), math.sin(th)])  # width axis
+    b = np.array([-a[1], a[0]])  # depth axis, front at v=0
+    origin = np.array([x, y]) - a * W / 2 - b * D / 2
+    zb = lv["elevation"] + z
+    primary = f.get("material") or "placeholder"
+    secondary = f.get("secondary_material") or primary
+    p = Part("furniture", f["id"], lv["id"], {"hg_description": f.get("description", "")})
+
+    def part(u0, v0, z0, u1, v1, z1, mi=0):
+        p.add(secondary if mi else primary, box(origin + a * u0 + b * v0, a, b, u1 - u0, v1 - v0, zb + z0, zb + z1).soup())
+
+    def legs(h, s=0.05, inset=0.03):
+        for u in (inset, W - inset - s):
+            for v in (inset, D - inset - s):
+                part(u, v, 0, u + s, v + s, h)
+
+    k = f.get("kind", "box")
+    t = 0.03
+    if k == "desk":
+        part(0, 0, H - t, W, D, H)
+        part(0.02, 0.02, 0, 0.045, D - 0.02, H - t)
+        part(W - 0.045, 0.02, 0, W - 0.02, D - 0.02, H - t)
+        part(0.045, D - 0.04, H * 0.35, W - 0.045, D - 0.02, H - t)
+    elif k == "table":
+        part(0, 0, H - t, W, D, H)
+        legs(H - t, 0.06, 0.06)
+    elif k == "chair":
+        seat = min(0.46, H * 0.5)
+        part(0, 0, seat - 0.04, W, D, seat, 1)
+        legs(seat - 0.04, 0.035, 0.02)
+        part(0.02, D - 0.04, seat, W - 0.02, D - 0.01, H)
+    elif k == "bed":
+        part(0, 0, 0.08, W, D, 0.32)
+        legs(0.08, 0.06, 0.02)
+        part(0.04, 0.04, 0.32, W - 0.04, D - 0.06, 0.52, 1)
+        part(0, D - 0.06, 0, W, D, H)
+    elif k == "sofa":
+        arm = min(0.16, W * 0.15)
+        part(0, 0, 0.05, W, D, 0.25)
+        part(arm, 0.02, 0.25, W - arm, D - 0.2, 0.44, 1)
+        part(0, D - 0.2, 0.25, W, D, H, 1)
+        part(0, 0, 0.25, arm, D - 0.2, 0.62, 1)
+        part(W - arm, 0, 0.25, W, D - 0.2, 0.62, 1)
+    elif k == "wardrobe":
+        part(0, 0.02, 0, W, D, H)
+        n = max(1, round(W / 0.5))
+        for i in range(n):
+            u0 = W * i / n
+            part(u0 + 0.004, 0, 0.05, u0 + W / n - 0.004, 0.02, H - 0.02)
+            hu = u0 + (W / n - 0.06 if i % 2 == 0 else 0.04)
+            part(hu, -0.02, H * 0.45, hu + 0.02, 0, H * 0.6, 1)
+    elif k == "shelf":
+        part(0, 0, 0, t, D, H)
+        part(W - t, 0, 0, W, D, H)
+        part(t, D - 0.01, 0, W - t, D, H)
+        z_ = 0.0
+        while z_ <= H - t + 1e-6:
+            part(t, 0, z_, W - t, D - 0.01, z_ + t)
+            z_ += 0.36
+        part(t, 0, H - t, W - t, D - 0.01, H)
+    elif k == "cabinet":
+        part(0, 0.03, 0.08, W, D, H - t)
+        part(0, 0, H - t, W, D, H, 1)
+        part(0.03, 0.05, 0, W - 0.03, D, 0.08)
+    else:
+        part(0, 0, 0, W, D, H)
+    return p
+
+
+# --------------------------------------------------------------------------- stairs
+
+
+def _polyline_at(path, s):
+    for a, b in zip(path, path[1:], strict=False):
+        seg = float(np.linalg.norm(b - a))
+        if s <= seg or b is path[-1]:
+            d = unit(b - a)
+            return a + d * min(s, seg), d
+        s -= seg
+    return path[-1], unit(path[-1] - path[-2])
+
+
+def stair_parts(st, lv) -> list[Part]:
+    path = [v2(p) for p in st["path"]]
+    length = sum(float(np.linalg.norm(b - a)) for a, b in zip(path, path[1:], strict=False))
+    n = st["steps"]
+    rise = st["rise"] / n
+    run = length / n
+    w = st.get("width", 0.9)
+    z0 = lv["elevation"]
+    open_ = st.get("style", "open") == "open"
+    tread = st.get("tread_material") or "floor_oak"
+    sides = {"left": [1], "right": [-1], "both": [1, -1]}.get(st.get("railing", "right"), [])
+    steps = Part("stair", st["id"], lv["id"])
+    rail = Part("railing", st["id"], lv["id"])
+    rail_pts: dict[int, list] = {sd: [] for sd in sides}
+    ov = 0.03 if open_ else 0.0
+    for i in range(n - 1):  # the last riser lands on the upper floor
+        c, d = _polyline_at(path, i * run + run / 2)
+        nrm = np.array([-d[1], d[0]])
+        corner = c - d * (run / 2 + ov) - nrm * (w / 2)
+        top = z0 + (i + 1) * rise
+        steps.add(tread, box(corner, d, nrm, run + 2 * ov, w, (top - 0.05) if open_ else z0, top).soup())
+        for sd in sides:
+            p = c + nrm * sd * (w / 2 - 0.04)
+            rail.add("steel", box(p - d * 0.01 - nrm * 0.01, d, nrm, 0.02, 0.02, top, top + 0.9).soup())
+            rail_pts[sd].append(np.array([p[0], p[1], top + 0.9]))
+    for pts3 in rail_pts.values():
+        for a3, b3 in zip(pts3, pts3[1:], strict=False):
+            m = beam(a3, b3, 0.045)
+            if m:
+                rail.add("steel", m.soup())
+    return [steps] + ([rail] if rail.groups else [])
+
+
+# --------------------------------------------------------------------------- roofs and panels
+
+
+def roof_meshes(rf) -> tuple[Mesh, Mesh | None, np.ndarray]:
+    """(roof slab, trim cutter or None, upward normal)."""
+    pts = np.asarray(rf["points"], dtype=np.float64)
+    n = newell(pts)
+    if n[2] < 0:
+        n = -n
+    t = rf.get("thickness", 0.3)
+    under = pts - n * t
+    holes = [prism(h, -100, 100) for h in rf.get("holes") or []]
+    slab = subtract(sweep(under, n * t), holes)
+    cutter = None
+    if rf.get("trims", True):
+        # Everything above the underside, inside the roof's footprint. Grown 5 cm in the roof plane
+        # so cutters of faces meeting at a ridge overlap instead of sharing a coplanar face.
+        c = under.mean(axis=0)
+        grown = []
+        for p in under:
+            d = np.array([p[0] - c[0], p[1] - c[1], 0.0])
+            if np.linalg.norm(d) > 1e-6:
+                d = unit(d) * 0.05
+                p = np.array([p[0] + d[0], p[1] + d[1], p[2] - (n[0] * d[0] + n[1] * d[1]) / n[2]])
+            grown.append(p)
+        cutter = subtract(sweep(np.array(grown), (0, 0, 40)), holes)  # what shows through a hole is not trimmed
+    return slab, cutter, n
+
+
+def roof_part(rf, slab: Mesh, n: np.ndarray) -> Part:
+    pts = np.asarray(rf["points"], dtype=np.float64)
+    soup = slab.soup()
+    nrm, cen = tri_frames(soup)
+    dn = nrm @ n
+    on_top = np.abs((cen - pts[0]) @ n) < 2e-3
+    top = (dn > 0.9) & on_top
+    bottom = dn < -0.9
+    downhill = np.array([n[0], n[1], 0.0])
+    ridge = np.zeros(len(soup), dtype=bool)
+    if np.linalg.norm(downhill) > 1e-6:
+        ridge = ~top & ~bottom & ((nrm @ unit(downhill)) < -0.7)
+    mat = rf.get("material") or "roof_tile"
+    p = Part("roof", rf["id"])
+    p.add(mat, soup[top | ridge])
+    p.add(rf.get("underside_material") or "wood_panel", soup[bottom])
+    p.add(rf.get("edge_material") or "frame_white", soup[~(top | ridge | bottom)])
+    return p
+
+
+def panel_part(pn) -> Part:
+    pts = np.asarray(pn["points"], dtype=np.float64)
+    n = newell(pts)
+    t = pn.get("thickness", 0.1)
+    soup = sweep(pts - n * t, n * t).soup()
+    nrm, _ = tri_frames(soup)
+    dn = nrm @ n
+    front, back = dn > 0.9, dn < -0.9
+    mat = pn.get("material") or "brick_red"
+    p = Part("panel", pn["id"])
+    p.add(mat, soup[front])
+    p.add(pn.get("back_material") or mat, soup[back])
+    p.add(pn.get("edge_material") or WALL_EDGE, soup[~(front | back)])
+    return p
+
+
+# --------------------------------------------------------------------------- the house
+
+
+def build(house: dict) -> list[Part]:
+    """All parts of a (validated, defaults-filled) house model dict."""
+    parts: list[Part] = []
+    xs: list[float] = []
+    ys: list[float] = []
+    walls_m: list[tuple[dict, dict, Mesh]] = []  # wall, level, solid
+    floors: list[tuple[dict, dict, Mesh]] = []  # room, level, slab
+    ceilings: list[tuple[dict, dict, Mesh]] = []
+
+    for lv in house["levels"]:
+        walls = lv.get("walls", [])
+        adj = wall_end_adjustments(walls)
+        by_id = {w["id"]: w for w in walls}
+        for w in walls:
+            walls_m.append((w, lv, wall_mesh(w, lv, adj[w["id"]])))
+            xs += [w["start"][0], w["end"][0]]
+            ys += [w["start"][1], w["end"][1]]
+        for o in lv.get("openings", []):
+            if o["wall_id"] in by_id:
+                parts += opening_parts(o, by_id[o["wall_id"]], lv)
+        z0 = lv["elevation"]
+        zc = z0 + lv["wall_height"]
+        for r in lv.get("rooms", []):
+            floors.append((r, lv, prism(r["polygon"], z0 - 0.02, z0)))
+            if not r.get("outdoor"):
+                ceilings.append((r, lv, prism(r["polygon"], zc, zc + 0.03)))
+        for f in lv.get("furniture", []):
+            parts.append(furniture_part(f, lv))
+        for st in lv.get("stairs", []):
+            parts += stair_parts(st, lv)
+
+    # Stair wells: cut from this level's floors and the ceilings just below.
+    for lv in house["levels"]:
+        e = lv["elevation"]
+        for poly in lv.get("floor_openings", []):
+            cut = prism(poly, e - 0.6, e + 0.05)
+            cb = bbox(cut)
+            for lst in (floors, ceilings):
+                for i, (r, rl, m) in enumerate(lst):
+                    b = bbox(m)
+                    if xy_overlap(b, cb) and b[0][2] > e - 0.6 and b[1][2] < e + 0.05:
+                        lst[i] = (r, rl, subtract(m, [cut]))
+
+    # Roofs and panels; roofs trim the walls and ceilings below them.
+    cutters = []
+    for rf in house.get("roofs", []):
+        slab, cutter, n = roof_meshes(rf)
+        parts.append(roof_part(rf, slab, n))
+        xs += [p[0] for p in rf["points"]]
+        ys += [p[1] for p in rf["points"]]
+        if cutter is not None and len(cutter.tris):
+            cutters.append((cutter, bbox(cutter)))
+    for pn in house.get("panels", []):
+        parts.append(panel_part(pn))
+
+    def trim(m: Mesh) -> Mesh:
+        b = bbox(m)
+        hits = [c for c, cb in cutters if xy_overlap(b, cb)]
+        return subtract(m, hits) if hits else m
+
+    for w, lv, m in walls_m:
+        parts.append(wall_part(w, lv, trim(m) if w.get("trim_to_roof", True) else m))
+    for r, lv, m in floors:
+        soup = m.soup()
+        nrm, cen = tri_frames(soup)
+        p = Part("floor", r["id"], lv["id"], {"hg_room_name": r.get("name", "")})
+        p.add(r.get("floor_material") or "floor_oak", soup[(nrm[:, 2] > 0.9) & (np.abs(cen[:, 2] - lv["elevation"]) < 1e-3)])
+        parts.append(p)
+    for r, lv, m in ceilings:
+        p = Part("ceiling", r["id"], lv["id"])
+        p.add(r.get("ceiling_material") or "paint_white", trim(m).soup())
+        parts.append(p)
+
+    # Ground, dug out over basement rooms and stairs going down into them.
+    if xs:
+        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+        span = max(max(xs) - min(xs), max(ys) - min(ys))
+    else:
+        cx = cy = 0.0
+        span = 10.0
+    z_min = house.get("ground_elevation")
+    if z_min is None:
+        z_min = min(lv["elevation"] for lv in house["levels"])
+    g = span * 4 + 40
+    ground = box((cx - g / 2, cy - g / 2), (1, 0), (0, 1), g, g, z_min - 0.3, z_min - 0.02)
+    pits = []
+    for lv in house["levels"]:
+        if lv["elevation"] < z_min - 0.5:
+            pits += [prism(r["polygon"], z_min - 1.0, z_min + 0.1) for r in lv.get("rooms", [])]
+            for st in lv.get("stairs", []):
+                xs_ = [p[0] for p in st["path"]]
+                ys_ = [p[1] for p in st["path"]]
+                w2 = st.get("width", 0.9) / 2
+                rect = [
+                    (min(xs_) - w2, min(ys_) - w2),
+                    (max(xs_) + w2, min(ys_) - w2),
+                    (max(xs_) + w2, max(ys_) + w2),
+                    (min(xs_) - w2, max(ys_) + w2),
+                ]
+                pits.append(prism(rect, z_min - 1.0, z_min + 0.1))
+    gp = Part("ground", "ground")
+    gp.add("ground_grass", subtract(ground, pits).soup())
+    parts.append(gp)
+    return parts

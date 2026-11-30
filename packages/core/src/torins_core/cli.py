@@ -30,6 +30,30 @@ def cmd_validate(a: argparse.Namespace) -> int:
     return 1 if bad else 0
 
 
+def build_glb(house_path: str | Path, out: str | Path) -> tuple[Path, dict]:
+    """Validate a model and write its GLB. Returns the path and timings (ms)."""
+    import time
+
+    from torins_core import geometry, glb
+
+    t0 = time.perf_counter()
+    house = load(str(house_path))
+    data = house.model_dump(mode="json")
+    t1 = time.perf_counter()
+    parts = geometry.build(data)
+    t2 = time.perf_counter()
+    path = glb.write(parts, data["materials"], out, data.get("name") or "House")
+    t3 = time.perf_counter()
+    ms = lambda a, b: round((b - a) * 1000, 1)
+    return path, {"validate": ms(t0, t1), "geometry": ms(t1, t2), "glb": ms(t2, t3), "total": ms(t0, t3), "parts": len(parts)}
+
+
+def cmd_build(a: argparse.Namespace) -> int:
+    path, t = build_glb(a.house, a.output)
+    print(f"{path}: {t['parts']} parts in {t['total']} ms (validate {t['validate']}, geometry {t['geometry']}, glb {t['glb']})")
+    return 0
+
+
 def dump_schema(out: Path) -> list[Path]:
     """Write the JSON Schema and default materials that the TypeScript package is generated from."""
     out.mkdir(parents=True, exist_ok=True)
@@ -50,6 +74,10 @@ def main(argv: list[str] | None = None) -> int:
     v = sub.add_parser("validate", help="validate house models (v1 files are migrated)")
     v.add_argument("files", nargs="+")
     v.set_defaults(fn=cmd_validate)
+    b = sub.add_parser("build", help="build a house model into a GLB (no Blender needed)")
+    b.add_argument("house")
+    b.add_argument("-o", "--output", required=True)
+    b.set_defaults(fn=cmd_build)
     d = sub.add_parser("dump-schema", help="write house.schema.json + default-materials.json")
     d.add_argument("out")
     d.set_defaults(fn=lambda a: [print(f) for f in dump_schema(Path(a.out))] and 0)

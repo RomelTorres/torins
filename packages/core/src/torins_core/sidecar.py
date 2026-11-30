@@ -1,0 +1,211 @@
+"""The core as a long-lived process for the desktop app: JSON-RPC 2.0 over stdio, one JSON per line.
+
+    python -m torins_core.sidecar
+
+Requests -> responses ({"id", "result"} or {"id", "error": {"code", "message"}}). The sidecar
+also sends notifications (no id):
+
+    model.changed  {version, glb, ms, message}   after any change is committed and built
+    model.invalid  {message}                      house.json was edited outside and is invalid
+    build.failed   {message}
+
+stdout carries only protocol messages; logs go to stderr.
+
+The watcher makes the file the source of truth: whoever changes house.json (this app, an agent
+through MCP, a text editor), the change is committed to the history and rebuilt, and the app is
+told.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+import threading
+import time
+import traceback
+from pathlib import Path
+
+from torins_core import __version__ as core_version
+from torins_core import geometry, glb
+from torins_core.edit import EDIT_TOOLS, run_edit_tool
+from torins_core.project import Project, ProjectError
+from torins_core.select import enrich
+
+
+class RpcError(Exception):
+    def __init__(self, message: str, code: int = -32000):
+        super().__init__(message)
+        self.code = code
+
+
+class Sidecar:
+    def __init__(self, out=None):
+        self.out = out or sys.stdout
+        self.lock = threading.RLock()
+        self.write_lock = threading.Lock()
+        self.pj: Project | None = None
+        self.built_hash: str | None = None
+        self.glb_path: Path | None = None
+        self.last_build: dict = {}
+        self.model: dict | None = None  # last good model: selection keeps working while the file is broken
+        self.stop = threading.Event()
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    # ------------------------------------------------------------------ transport
+    def send(self, msg: dict) -> None:
+        with self.write_lock:
+            self.out.write(json.dumps(msg, separators=(",", ":")) + "\n")
+            self.out.flush()
+
+    def notify(self, method: str, params: dict) -> None:
+        self.send({"jsonrpc": "2.0", "method": method, "params": params})
+
+    def handle(self, line: str) -> None:
+        try:
+            req = json.loads(line)
+        except json.JSONDecodeError:
+            return self.send({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
+        rid, method, params = req.get("id"), req.get("method", ""), req.get("params") or {}
+        fn = getattr(self, "rpc_" + method.replace(".", "_"), None)
+        try:
+            if fn is None:
+                raise RpcError(f"unknown method {method!r}", -32601)
+            with self.lock:
+                result = fn(**params)
+            if rid is not None:
+                self.send({"jsonrpc": "2.0", "id": rid, "result": result})
+        except (RpcError, ProjectError, ValueError, OSError, TypeError) as e:
+            if rid is not None:
+                self.send({"jsonrpc": "2.0", "id": rid, "error": {"code": getattr(e, "code", -32000), "message": str(e)}})
+        except Exception as e:  # a bug: report it, keep serving
+            traceback.print_exc(file=sys.stderr)
+            if rid is not None:
+                self.send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32603, "message": f"{type(e).__name__}: {e}"}})
+
+    def serve(self, inp=None) -> None:
+        for line in inp or sys.stdin:
+            if line.strip():
+                self.handle(line)
+        self.stop.set()
+
+    # ------------------------------------------------------------------ building
+    def _project(self) -> Project:
+        if self.pj is None:
+            raise RpcError("no project open")
+        return self.pj
+
+    def _build(self, message: str = "") -> dict:
+        """Build the GLB if house.json changed since the last build; returns build info."""
+        pj = self._project()
+        data = pj.path.read_bytes()
+        h = hashlib.sha1(data).hexdigest()
+        if h == self.built_hash and self.glb_path and self.glb_path.exists():
+            return self.last_build
+        t0 = time.perf_counter()
+        model = pj.house().model_dump(mode="json")
+        self.model = model
+        parts = geometry.build(model)
+        out = glb.write(parts, model["materials"], pj.cache / "house.glb", model.get("name") or pj.name)
+        self.built_hash, self.glb_path = h, out
+        self.last_build = {"version": pj.version, "glb": str(out), "ms": round((time.perf_counter() - t0) * 1000, 1), "message": message}
+        return self.last_build
+
+    def _changed(self, message: str) -> dict:
+        info = self._build(message)
+        self.notify("model.changed", info)
+        return info
+
+    def _watch(self) -> None:
+        bad: str | None = None
+        while not self.stop.wait(0.3):
+            try:
+                with self.lock:
+                    pj = self.pj
+                    if pj is None or not pj.path.exists():
+                        continue
+                    if pj.dirty():
+                        try:
+                            pj.commit_external()
+                            bad = None
+                            self._changed("External edit")
+                        except (ProjectError, ValueError) as e:
+                            if str(e) != bad:  # report each new problem once
+                                bad = str(e)
+                                self.notify("model.invalid", {"message": bad})
+                    elif hashlib.sha1(pj.path.read_bytes()).hexdigest() != self.built_hash:
+                        self._changed("")
+            except Exception as e:
+                traceback.print_exc(file=sys.stderr)
+                self.notify("build.failed", {"message": f"{type(e).__name__}: {e}"})
+
+    def _info(self) -> dict:
+        pj = self._project()
+        return {"root": str(pj.root), "name": pj.name, "model": pj.house().model_dump(mode="json"), **self._build()}
+
+    # ------------------------------------------------------------------ methods
+    def rpc_ping(self) -> dict:
+        return {"core": core_version, "python": sys.version.split()[0]}
+
+    def rpc_project_open(self, path: str) -> dict:
+        self.pj, self.built_hash = Project(path), None
+        if self.pj.dirty():
+            self.pj.commit_external()
+        return self._info()
+
+    def rpc_project_create(self, path: str, name: str | None = None, model: dict | None = None) -> dict:
+        self.pj, self.built_hash = Project.create(path, model, name), None
+        return self._info()
+
+    def rpc_project_import(self, model_path: str, path: str) -> dict:
+        self.pj, self.built_hash = Project.import_model(model_path, path), None
+        return self._info()
+
+    def rpc_project_close(self) -> None:
+        self.pj, self.built_hash, self.glb_path, self.model = None, None, None, None
+
+    def rpc_model_get(self) -> dict:
+        return self._project().house().model_dump(mode="json")
+
+    def rpc_model_build(self) -> dict:
+        return self._build()
+
+    def rpc_edit_run(self, tool: str, args: dict | None = None) -> dict:
+        if tool not in EDIT_TOOLS:
+            raise RpcError(f"unknown tool {tool!r}", -32602)
+        r = run_edit_tool(self._project(), tool, args or {})
+        out = {"text": r.text, "is_error": r.is_error}
+        if not r.is_error and tool not in ("summary", "describe"):
+            out["build"] = self._changed(r.text)
+        return out
+
+    def rpc_history_undo(self) -> dict:
+        msg = self._project().undo()
+        return {"text": f"Undid: {msg}", "build": self._changed(f"Undid: {msg}")}
+
+    def rpc_history_redo(self) -> dict:
+        msg = self._project().redo()
+        return {"text": f"Redid: {msg}", "build": self._changed(f"Redid: {msg}")}
+
+    def rpc_history_log(self, limit: int = 50) -> dict:
+        pj = self._project()
+        undo, redo = pj.stacks()
+        return {"entries": pj.log(limit), "can_undo": bool(undo), "can_redo": bool(redo)}
+
+    def rpc_select_enrich(self, selection: dict) -> dict:
+        self._project()
+        return enrich(self.model or {"levels": []}, selection)
+
+
+def main() -> int:
+    out = sys.stdout
+    sys.stdout = sys.stderr  # stray prints must never corrupt the protocol
+    try:
+        Sidecar(out).serve()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
