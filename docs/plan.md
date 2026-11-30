@@ -170,28 +170,61 @@ speech reads the replies. Spoken words like "this" use the selection or the cros
 
 ### 3.8 Realism (owner requirement)
 
-Live geometry leaves Blender, but realism is a goal in its own right. There are three quality
-tiers over the same model and materials:
+Live geometry leaves Blender, but realism is a goal in its own right. Decided 2026-11-30: real
+scanned materials, a built-in starter set plus downloads, and Blender optional (detected, never
+required).
 
-1. **Live (walking, editing, 60 fps).**
-   - PBR materials from the library: albedo, normal and roughness maps at real-world scale.
-   - Image-based lighting with an HDRI, SSAO, soft sun shadows, and tone mapping that matches
-     Blender's.
-   - Per-room light probes.
-   - Lightmaps baked by Blender Cycles in the background after each change settles, then
-     swapped in, so interiors get real bounce light.
-2. **Photo mode (seconds, in the viewer).** Progressive path tracing in the browser
-   (three-gpu-pathtracer) from the current camera. Stop walking and the view sharpens into a
-   near-render.
-3. **Final stills (Blender Cycles).** Denoised, high samples, with the photo-matched cameras.
-   They're used to compare against the real photos and for sharing.
+**Where it stands (S4).** Materials are a colour and a roughness, plus brick / tile / planks
+patterns drawn in code (`viewer/materials.ts`). The geometry already carries UVs in world metres
+(`glb._world_uvs`), so any texture lies at true size on any wall without per-wall work, and the
+schema has `Material.texture` and `texture_scale_m`, unused so far.
 
-Materials and assets come from one library that both the viewer and Blender read: Poly Haven
-(CC0) textures, HDRIs and models; Sketchfab and generated models later. Furniture placed by the
-agent is a real asset whenever one matches, and parametric otherwise.
+**Three quality tiers over the same model and materials:**
 
-Realism in M1–M5: they already use the PBR pipeline and IBL. M6 adds baking, photo mode and
-assets.
+1. **Live (walking, editing, 60 fps).** PBR textures from the library (colour, normal and
+   roughness maps at real-world scale); image-based lighting from an HDRI sky; soft sun shadows;
+   SSAO; tone mapping that matches Blender's (AgX). Per-room light probes later. This tier is the
+   biggest step and needs no Blender.
+2. **Photo mode (seconds, in the viewer).** Progressive path tracing (three-gpu-pathtracer) from
+   the current camera: stop walking and the view refines into a near-render. Same materials, no
+   Blender.
+3. **Blender extras (only when Blender is installed).** Torins finds an installed Blender the way
+   it finds agents (`blender` on PATH or the usual install folders, version checked) and only
+   then offers: lightmaps baked by Cycles in the background after a change settles (real bounce
+   light indoors, swapped into the live view), and final stills (denoised, high samples, also
+   from the photo-matched cameras, to compare with the real photos). Blender is not bundled:
+   hundreds of MB for what most people use rarely. It runs as a separate process (GPL).
+
+**Material library.**
+
+- **Sources:** Poly Haven and ambientCG, both CC0 (scanned brick, plaster, wood, stone, tiles,
+  roof tiles, fabrics, metals; HDRI skies). Free to bundle and redistribute. Other sources only
+  if their licence allows the same.
+- **Ids:** `polyhaven:<id>` / `ambientcg:<id>`. A house's `Material` keeps the id, a tint, the
+  scale and roughness / normal strength, never the image files.
+- **Built-in starter set:** about 25 materials that cover a typical house (white / grey plaster,
+  three bricks, render, concrete, two roof tiles, slate, oak / walnut / pine boards, parquet,
+  two floor tiles, two wall tiles, carpet, linen, leather, brushed steel, glass) and two or three
+  HDRIs (overcast, sunny, evening). 1K, GPU-compressed (KTX2 / Basis) for the viewer, about
+  30-60 MB in the app. Offline works for a normal house.
+- **On demand:** anything else is downloaded at 1K (2K for photo mode and stills when asked)
+  into one cache for all houses (`userData/assets`), with the licence and source URL next to it.
+  KTX2 is made from the JPG / PNG on download; Blender reads the originals.
+- **Paint is not a texture:** a paint is a colour over one shared subtle plaster texture, so the
+  existing paints keep working and cost nothing.
+- **Sharing:** Share copies the textures a house uses into the zip (`assets/`), so it opens on a
+  computer without the cache or the internet. Opening such a zip fills the cache.
+- **Agents:** MCP tools `search_materials(query, kind)` (starter set first, then the online
+  catalogues, with thumbnails as images) and `use_material(id, …)` that adds it to the house;
+  `paint_room` / `set_wall_finish` take its id. "Make the floor oak" picks a real oak.
+- **The real house:** `rectify_facade` already straightens a wall out of a calibrated photo. A
+  clean, evenly lit crop of it becomes a house-specific texture (`house:<name>`, stored in the
+  house, colour-balanced against the photo): the actual brick. Light and shadow in the photo come
+  with it, so it is offered next to the closest library brick, not instead of it.
+
+**Furniture and assets:** a real model (Poly Haven models, CC0, glTF) whenever one matches,
+scaled to the requested size; the parametric boxes otherwise. Same cache and sharing rules.
+Sketchfab and generated models later, licence shown per asset.
 
 ## 4. Milestones
 
@@ -210,7 +243,7 @@ Each milestone ends with something usable and a test that proves it.
 | S2 | Drop-in resources (8.4): drag plans, photos, folders, a `.house`, a `house.json` or a zip onto the window; duplicates, HEIC, a wrong kind and removal are handled. | Dropping the reference PDF and three photos on Home gives a new house with 12 pages and 3 photos in Sources. Dropping them again adds nothing. A JPEG scan can be switched to "plan". |
 | S3 | Drawings (8.5): every source page as a standard sheet (upright, 1 px = 1 cm, one shared frame), and floor plans, sections and elevations generated from the model in one style; saved in the house, exported as SVG and PDF. | A synthetic plan with known skew and stretch comes out with its known points within 1 px. Reference house: the KG/EG/DG sheets stack on each other and the generated EG plan lies on the scan in the compare view. Close and reopen shows the same sheets; a kept copy still opens after the model changed. |
 | S4 | Guided (8.6): first-run steps, a "what's next" list per house, suggestion chips that write the request for the agent, a fuller inspector, a room list. | Someone who has never seen the app gets from a PDF on the desktop to walking through a first model without typing a tool name or an id (tried with one outsider; scripted in e2e with OpenCode). |
-| M6 | Realism (a core goal; see 3.8): PBR library, real assets, viewer IBL + SSAO + baked lightmaps, path-traced "photo mode" in the viewer, Blender Cycles stills. | "Add a beautiful oak desk" places a real model; walking views look close to the Cycles renders; photo mode next to a real photo is convincing. |
+| M6 | Realism (a core goal; see 3.8), in this order: (a) material library (starter set, cache, KTX2, Share copies textures) and the live tier (HDRI sky, sun shadows, SSAO, AgX tone mapping); (b) `search_materials` / `use_material` for agents and swatches of real materials in the inspector; (c) photo mode (path tracing in the viewer); (d) real furniture models; (e) Blender extras when Blender is installed (baked lightmaps, Cycles stills). | A typical house looks right offline with the starter set; "make the floor oak" puts a real oak texture at true size; walking views look close to photo mode; "add a beautiful oak desk" places a real model; with Blender installed, a still next to a real photo is convincing. Without Blender everything but (e) works. |
 | M7 | Voice: push-to-talk STT, TTS replies. | Hands-free edit while walking. |
 | M8 | Packaging: Linux AppImage first, then macOS/Windows; bundled Python; detect Blender; auto-update. | Fresh machine: install → open sample house → chat edit, no terminal needed. |
 
@@ -281,6 +314,8 @@ make exactly that work easier.
 | Scan quality and plan variety. | Human-in-the-loop overlay correction as the safety net; eval set to measure progress. |
 | Licensing: SOMA and Blender are GPL. | Take only ideas from SOMA, no code; call Blender only as a separate process. Choose our own license early. |
 | Cost and latency of agents. | Compact tool outputs, cropped images, warm sidecar; an effort setting per task (extraction high, edits low). |
+| Texture downloads fail or the catalogues change their APIs. | The starter set covers a typical house offline; cached textures carry their licence and URL; a house names the material, so a missing texture falls back to its colour. |
+| Textures make the app and shared houses heavy. | 1K KTX2 in the viewer; only used textures go into a shared zip; 2K only on request. |
 | Privacy of documents. | Local-first; the agent sees only tool results; no telemetry by default. |
 
 ## 7. Decisions (made 2026-11-30)
@@ -289,7 +324,12 @@ make exactly that work easier.
 2. **Shell:** Electron.
 3. **Core:** Python (housegen schema, extraction, edit tools, MCP server), bundled with `uv`.
 4. **Geometry:** live geometry in the core (manifold3d), with **realism kept as a goal**:
-   PBR + IBL live, baked lightmaps, path-traced photo mode and Cycles stills (section 3.8).
+   PBR + IBL live, path-traced photo mode in the viewer, baked lightmaps and Cycles stills
+   (section 3.8).
+   **Realism (2026-11-30):** CC0 scanned materials (Poly Haven, ambientCG); a built-in starter
+   set (~25 materials, 2-3 HDRIs, ~30-60 MB) plus downloads into a shared cache; Share copies the
+   textures a house uses. Blender is optional: detected like the agents, it adds baked lightmaps
+   and final stills, and is never bundled or required.
 5. **Platforms:** Linux first. Windows and macOS must work easily, so CI builds and tests on all
    three from M0: no Linux-only paths or shell scripts, and Python and Blender are found per OS.
    iPhone/iPad isn't possible with Electron. If wanted, a later read-only or walk-through
