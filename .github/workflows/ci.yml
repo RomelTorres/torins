@@ -60,29 +60,18 @@ jobs:
           rc=$?
           tail -n 200 /tmp/e2e.log
           exit $rc
-      - name: Publish e2e log (temporary diagnosis)
-        if: always()
+      - name: Publish e2e log as issue (temporary diagnosis)
+        if: always() && runner.os == 'Linux'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          set +e
-          OS=${{ matrix.os }}
+          set -e
           API=https://api.github.com/repos/RomelTorres/torins
-          H="Authorization: token $GITHUB_TOKEN"
-          SHA=$(curl -s -H "$H" "$API/git/ref/heads/main" | python3 -c 'import json,sys;print(json.load(sys.stdin)["object"]["sha"])')
-          curl -s -X POST -H "$H" -d "{\"branch\":\"ci-diag-$OS\",\"sha\":\"$SHA\"}" "$API/branches" > /dev/null
-          pub() {
-            b64=$(base64 < /tmp/e2e.log | tr -d '\n')
-            curl -s -X PUT -H "$H" -H "Content-Type: application/json" \
-              -d "{\"message\":\"ci-diag $OS\",\"content\":\"$b64\",\"branch\":\"ci-diag-$OS\"}" \
-              "$API/contents/ci-logs/e2e-$OS.log"
-          }
-          resp=$(pub)
-          echo "$resp" | head -c 300
-          if ! echo "$resp" | grep -q '"sha"'; then
-            { echo ""; echo "=== publish error: $resp"; } >> /tmp/e2e.log
-            pub > /dev/null
-          fi
+          body=$(grep -vE "dbus/|GL Driver Message|GpuControl|viz_main_impl" /tmp/e2e.log | tail -c 55000 | python3 -c 'import json,sys;print(json.dumps(sys.stdin.read()))')
+          curl -s -o /tmp/issue.json -X POST -H "Authorization: token $GITHUB_TOKEN" -H "Content-Type: application/json" \
+            -d "{\"title\":\"ci-diag: e2e log (ubuntu, run ${{ github.run_id }})\",\"body\":\"$body\"}" "$API/issues"
+          head -c 300 /tmp/issue.json
+          grep -q '"number"' /tmp/issue.json || { cat /tmp/issue.json; exit 1; }
 
       - uses: actions/upload-artifact@v4
         if: always()
