@@ -1897,7 +1897,7 @@ def project_model(
     scale = min(1.0, max_size / max(img.shape[:2]))
     if scale < 1:
         img = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-    parts = geometry.build(pj.load())
+    parts = geometry.build(pj.house().model_dump(mode="json"))
     ids, nrm, keep = _raster(cam, parts, scale, img.shape[:2])
     H, W = ids.shape
     edge = np.zeros((H, W), dtype=bool)
@@ -1968,7 +1968,7 @@ def _hit_model(pj: Project, o: np.ndarray, d: np.ndarray) -> tuple[np.ndarray, s
     from torins_core import geometry
 
     best = None
-    for part in geometry.build(pj.load()):
+    for part in geometry.build(pj.house().model_dump(mode="json")):
         if part.kind == "ground":
             continue
         tris = part.triangles()

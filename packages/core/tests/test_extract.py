@@ -148,3 +148,10 @@ def test_free_heights_are_solved(pj, tmp_path):
     got = Sources(pj).photo("ph0")["points"]
     assert got[-2]["xyz"][2] == pytest.approx(4.1, abs=0.02), r.text
     assert got[-1]["xyz"][2] == pytest.approx(3.3, abs=0.02), r.text
+    # optional fields left out (as agents write them): the photo tools fill in the defaults
+    m = pj.load()
+    for lv in m["levels"]:
+        lv.pop("wall_height", None)
+    run(pj, "write_model", model=m, message="levels without wall_height")
+    assert run(pj, "project_model", photo="ph0").images
+    assert "misses" not in run(pj, "locate_on_photo", photo="ph0", points_px=[uv[0].tolist()], plane="model").text
