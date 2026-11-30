@@ -1,3 +1,5 @@
+<p align="center"><img src="logo/torins-lockup.png" alt="Torins" width="420"></p>
+
 # Torins
 
 A desktop home studio. Drop in your floor plans and photos, and an agent you choose (Claude

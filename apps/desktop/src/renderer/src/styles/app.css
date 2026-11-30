@@ -1,6 +1,6 @@
 /* Screens: boot, Home, the house window and what is inside it. */
 .err { color: var(--err); }
-.logo { width: 26px; height: 26px; border-radius: 7px; background: var(--accent) url("../assets/mark.svg") center / 68% no-repeat; flex: none; }
+.logo { width: 30px; height: 30px; border-radius: 7px; background: var(--logo-tile, transparent) url("../assets/mark.png") center / var(--logo-fit, contain) no-repeat; flex: none; }
 
 .boot { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-2); }
 .boot .logo { width: 56px; height: 56px; border-radius: 15px; margin-bottom: var(--s-2); }

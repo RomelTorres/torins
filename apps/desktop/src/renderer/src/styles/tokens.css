@@ -22,6 +22,7 @@
   color-scheme: light;
 }
 :root[data-theme="dark"] {
+  --logo-tile: #fbf7f0; --logo-fit: 80%;
   --bg: #121416; --surface: #1b1e22; --surface-2: #23272c; --surface-3: #2c3137;
   --ink: #ece9e4; --ink-2: #a2a8b0; --ink-3: #747a82; --line: #2c3036; --line-strong: #3c4149;
   --accent: #dd7b58; --accent-hover: #e78a68; --accent-ink: #1b0f0a;
@@ -34,6 +35,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    --logo-tile: #fbf7f0; --logo-fit: 80%;
     --bg: #121416; --surface: #1b1e22; --surface-2: #23272c; --surface-3: #2c3137;
     --ink: #ece9e4; --ink-2: #a2a8b0; --ink-3: #747a82; --line: #2c3036; --line-strong: #3c4149;
     --accent: #dd7b58; --accent-hover: #e78a68; --accent-ink: #1b0f0a;
