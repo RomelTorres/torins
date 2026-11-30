@@ -1,0 +1,95 @@
+// End-to-end: launch the real app, drive the UI, assert, and save screenshots.
+//   node test/e2e.mjs [project.house] [out-dir]
+// Without a project, one is created from examples/simple_house.json (so CI needs no private data).
+import { _electron as electron } from "playwright";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const root = resolve("../..");
+let [project, outDir = "test-results"] = process.argv.slice(2);
+mkdirSync(outDir, { recursive: true });
+if (!project) {
+  project = join(mkdtempSync(join(tmpdir(), "torins-e2e-")), "Example.house");
+  const uv = process.platform === "win32" ? "uv.exe" : "uv";
+  execFileSync(uv, ["run", "--quiet", "--project", join(root, "packages/core"), "torins-core", "new-project", project, "--from", join(root, "examples/simple_house.json")], { stdio: "inherit" });
+}
+
+const fail = (msg) => { throw new Error(`e2e: ${msg}`); };
+const shot = (page, name) => page.screenshot({ path: join(outDir, `${name}.png`) });
+
+const app = await electron.launch({ args: [resolve("out/main/index.js"), "--project", resolve(project)] });
+app.process().stderr.on("data", (d) => process.stderr.write(d));
+try {
+  const page = await app.firstWindow();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  await page.waitForSelector(".chip.ok", { timeout: 90000 });
+  await page.waitForFunction(() => { let n = 0; window.__viewer?.scene.traverse((o) => { if (o.isMesh) n++; }); return n > 10; }, null, { timeout: 30000 });
+  await page.waitForTimeout(800);
+  await shot(page, "1-overview");
+
+  // Click a visible wall: project wall bounding-box centres to the screen and try them until one selects a wall.
+  const targets = await page.evaluate(() => {
+    const v = window.__viewer, out = [];
+    v.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      let n = o; while (n && !n.userData?.hg_kind) n = n.parent;
+      if (n?.userData.hg_kind !== "wall") return;
+      o.geometry.computeBoundingBox();
+      const bb = o.geometry.boundingBox;
+      const c = bb.min.clone().add(bb.max).multiplyScalar(0.5).applyMatrix4(o.matrixWorld).project(v.camera);
+      if (Math.abs(c.x) < 0.9 && Math.abs(c.y) < 0.9 && c.z < 1) out.push([c.x, c.y]);
+    });
+    return out;
+  });
+  const box = await page.locator(".viewport").boundingBox();
+  let selected = "";
+  for (const [x, y] of targets) {
+    await page.mouse.click(box.x + ((x + 1) / 2) * box.width, box.y + ((1 - y) / 2) * box.height);
+    await page.waitForTimeout(300);
+    selected = await page.locator(".inspector").innerText().catch(() => "");
+    if (/^wall/i.test(selected)) break;
+  }
+  if (!/^wall/i.test(selected)) fail(`could not select a wall by clicking (got: ${selected || "nothing"})`);
+  console.log("selected:", selected.replace(/\n/g, " | "));
+  await shot(page, "2-selected");
+
+  // Change the wall height with the slider (keyboard), then undo with Ctrl/Cmd+Z.
+  const before = await page.locator(".history li").count();
+  const slider = page.locator(".slider input").first();
+  await slider.focus();
+  for (let i = 0; i < 6; i++) await slider.press("ArrowRight");
+  await page.waitForFunction((n) => document.querySelectorAll(".history li").length > n, before, { timeout: 15000 });
+  await page.waitForTimeout(1200);
+  const top = await page.locator(".history li").first().innerText();
+  if (!/^update /.test(top)) fail(`expected an update in the history, got "${top}"`);
+  const added = (await page.locator(".history li").count()) - before;
+  if (added !== 1) fail(`one slider adjustment should be one history entry, got ${added}`);
+  await shot(page, "3-taller");
+  await page.locator(".viewport").click({ position: { x: 5, y: 5 } }); // focus away from the slider
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+  await page.waitForFunction(() => document.querySelector(".history li")?.textContent?.startsWith("Undo:"), null, { timeout: 15000 });
+
+  // Timing of the build loop, core + IPC.
+  const t = await page.evaluate(async () => {
+    const api = window.torins, m = await api.rpc("model.get", {});
+    const lv = m.levels[0], w = lv.walls[0];
+    const t0 = performance.now();
+    const r = await api.rpc("model.preview", { element_id: w.id, fields: { height: (w.height ?? lv.wall_height) + 0.5 } });
+    return { core_ms: r.ms, round_trip_ms: Math.round(performance.now() - t0) };
+  });
+  console.log("preview timing:", JSON.stringify(t));
+  if (t.round_trip_ms > 1500) fail(`preview too slow: ${t.round_trip_ms} ms`);
+
+  // Level cut-away.
+  await page.selectOption(".bar select", { index: 1 });
+  await page.waitForTimeout(500);
+  await shot(page, "4-cut");
+  if (errors.length) fail(`renderer errors:\n${errors.join("\n")}`);
+  console.log("e2e: ok");
+} finally {
+  await app.close();
+}

@@ -1,0 +1,49 @@
+// Helpers over the house model in the renderer.
+import type { House } from "@torins/schema";
+
+export type Element = Record<string, unknown> & { id: string };
+
+/** Find any element by id, like torins_core.edit._find. */
+export function findElement(house: House, id: string): { coll: string; el: Element } | null {
+  for (const lv of house.levels) {
+    if (lv.id === id) return { coll: "levels", el: lv as unknown as Element };
+    for (const coll of ["walls", "openings", "rooms", "furniture", "stairs"] as const) {
+      const el = (lv[coll] as Element[] | undefined)?.find((e) => e.id === id);
+      if (el) return { coll, el };
+    }
+  }
+  for (const coll of ["roofs", "panels", "cameras"] as const) {
+    const el = (house[coll] as Element[] | undefined)?.find((e) => e.id === id);
+    if (el) return { coll, el };
+  }
+  return null;
+}
+
+export interface FieldSpec {
+  key: string;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  unit: string;
+}
+
+/** Fields the inspector offers per element kind (the selection kind from the viewer). */
+export const FIELDS: Record<string, FieldSpec[]> = {
+  wall: [
+    { key: "height", label: "Height", min: 0.5, max: 9, step: 0.05, unit: "m" },
+    { key: "thickness", label: "Thickness", min: 0.05, max: 0.6, step: 0.01, unit: "m" },
+  ],
+  window: [
+    { key: "width", label: "Width", min: 0.3, max: 4, step: 0.05, unit: "m" },
+    { key: "height", label: "Height", min: 0.3, max: 3, step: 0.05, unit: "m" },
+    { key: "sill_height", label: "Sill", min: 0, max: 2, step: 0.05, unit: "m" },
+  ],
+  door: [
+    { key: "width", label: "Width", min: 0.6, max: 3, step: 0.05, unit: "m" },
+    { key: "height", label: "Height", min: 1.8, max: 3, step: 0.05, unit: "m" },
+  ],
+  door_leaf: [{ key: "open_angle_deg", label: "Opening", min: 0, max: 120, step: 5, unit: "°" }],
+  furniture: [{ key: "rotation_deg", label: "Rotation", min: 0, max: 359, step: 1, unit: "°" }],
+  roof: [{ key: "thickness", label: "Thickness", min: 0.1, max: 0.6, step: 0.01, unit: "m" }],
+};

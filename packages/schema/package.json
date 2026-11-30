@@ -21,6 +21,6 @@
     "@types/node": "^22.10.0",
     "json-schema-to-typescript": "^15.0.4",
     "typescript": "^5.7.2",
-    "vitest": "^3.0.5"
+    "vitest": "^5.1.2"
   }
 }

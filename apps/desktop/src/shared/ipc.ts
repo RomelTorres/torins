@@ -1,0 +1,72 @@
+// The IPC contract between the renderer and the main process (the renderer has no Node access).
+
+/** Sidecar JSON-RPC methods and their params / results (see packages/core/src/torins_core/sidecar.py). */
+export interface BuildInfo {
+  version: number;
+  glb: string;
+  ms: number;
+  message: string;
+}
+
+export interface ProjectInfo extends BuildInfo {
+  root: string;
+  name: string;
+  model: import("@torins/schema").House;
+}
+
+export interface EditResult {
+  text: string;
+  is_error: boolean;
+  build?: BuildInfo;
+}
+
+export interface HistoryLog {
+  entries: { sha: string; message: string; time: number }[];
+  can_undo: boolean;
+  can_redo: boolean;
+}
+
+export interface Selection {
+  kind: string;
+  id: string;
+  level?: string | null;
+  point?: [number, number, number];
+  normal?: [number, number, number];
+  room?: string;
+  room_name?: string;
+  face_room?: string;
+}
+
+export interface RpcMethods {
+  ping: [Record<string, never>, { core: string; python: string }];
+  "project.open": [{ path: string }, ProjectInfo];
+  "project.create": [{ path: string; name?: string }, ProjectInfo];
+  "project.import": [{ model_path: string; path: string }, ProjectInfo];
+  "project.close": [Record<string, never>, null];
+  "model.get": [Record<string, never>, import("@torins/schema").House];
+  "model.build": [Record<string, never>, BuildInfo];
+  "model.preview": [{ element_id: string; fields: Record<string, unknown> }, { glb: string; model: import("@torins/schema").House; ms: number }];
+  "edit.run": [{ tool: string; args?: Record<string, unknown> }, EditResult];
+  "history.undo": [Record<string, never>, EditResult];
+  "history.redo": [Record<string, never>, EditResult];
+  "history.log": [{ limit?: number }, HistoryLog];
+  "select.enrich": [{ selection: Selection }, Selection];
+}
+
+export type RpcMethod = keyof RpcMethods;
+
+export interface SidecarNote {
+  method: "model.changed" | "model.invalid" | "build.failed" | "sidecar.exited";
+  params: Record<string, unknown>;
+}
+
+/** What the preload script exposes as window.torins. */
+export interface TorinsApi {
+  rpc<M extends RpcMethod>(method: M, params: RpcMethods[M][0]): Promise<RpcMethods[M][1]>;
+  readFile(path: string): Promise<ArrayBuffer>;
+  openProjectDialog(): Promise<string | null>;
+  newProjectDialog(): Promise<string | null>;
+  importModelDialog(): Promise<{ model: string; project: string } | null>;
+  onNote(cb: (note: SidecarNote) => void): () => void;
+  initialProject(): Promise<string | null>;
+}

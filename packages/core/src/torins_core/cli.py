@@ -54,6 +54,14 @@ def cmd_build(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_new_project(a: argparse.Namespace) -> int:
+    from torins_core.project import Project
+
+    pj = Project.import_model(a.model, a.path) if a.model else Project.create(a.path)
+    print(f"{pj.root}: {pj.name}")
+    return 0
+
+
 def dump_schema(out: Path) -> list[Path]:
     """Write the JSON Schema and default materials that the TypeScript package is generated from."""
     out.mkdir(parents=True, exist_ok=True)
@@ -78,6 +86,10 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("house")
     b.add_argument("-o", "--output", required=True)
     b.set_defaults(fn=cmd_build)
+    n = sub.add_parser("new-project", help="create a .house project folder (optionally from a house.json)")
+    n.add_argument("path")
+    n.add_argument("--from", dest="model")
+    n.set_defaults(fn=cmd_new_project)
     d = sub.add_parser("dump-schema", help="write house.schema.json + default-materials.json")
     d.add_argument("out")
     d.set_defaults(fn=lambda a: [print(f) for f in dump_schema(Path(a.out))] and 0)

@@ -1,0 +1,396 @@
+// The 3D view: orbit / dollhouse, first-person walking, level cut-away, selection.
+// Model coordinates (house.json): x east, y north, z up. glTF / three: x, y up, z = -north.
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js";
+import type { House } from "@torins/schema";
+import { applyMaterial } from "./materials";
+
+export type V3 = [number, number, number];
+export const toModel = (v: THREE.Vector3): V3 => [v.x, -v.z, v.y];
+export const fromModel = ([x, y, z]: V3) => new THREE.Vector3(x, z, -y);
+
+export interface Pick {
+  kind: string;
+  id: string;
+  level: string | null;
+  point: V3;
+  normal: V3;
+}
+
+export interface ViewerEvents {
+  select(pick: Pick | null): void;
+  mode(mode: "orbit" | "walk", locked: boolean): void;
+}
+
+const EYE = 1.6, RADIUS = 0.28, STEP = 0.45, SPEED = 1.6;
+const SOLID = new Set(["wall", "furniture", "railing", "window", "panel", "door"]);
+const WALKABLE = new Set(["floor", "stair", "ground"]);
+
+function hgOf(o: THREE.Object3D | null): THREE.Object3D | null {
+  while (o) {
+    if (o.userData?.hg_kind) return o;
+    o = o.parent;
+  }
+  return null;
+}
+
+function isVisible(o: THREE.Object3D | null): boolean {
+  while (o) {
+    if (!o.visible) return false;
+    o = o.parent;
+  }
+  return true;
+}
+
+export class Viewer {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(60, 1, 0.05, 500);
+  private orbit: OrbitControls;
+  private walk: PointerLockControls;
+  private loader = new GLTFLoader();
+  private root: THREE.Object3D | null = null;
+  private house: House | null = null;
+  private levels = new Map<string, number>();
+  private ray = new THREE.Raycaster();
+  private highlight = new THREE.BoxHelper(new THREE.Object3D(), 0xffb020);
+  private selected: THREE.Object3D | null = null;
+  private keys = new Set<string>();
+  private feetY = 0;
+  private fallV = 0;
+  private clock = new THREE.Clock();
+  private downAt: [number, number] | null = null;
+  private ro: ResizeObserver;
+  private disposed = false;
+  showRoof = true;
+  cutLevel = "";
+  walking = false;
+
+  constructor(private host: HTMLElement, private events: ViewerEvents) {
+    const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }));
+    r.setPixelRatio(Math.min(devicePixelRatio, 2));
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMappingExposure = 1.25;
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    host.appendChild(r.domElement);
+
+    this.scene.background = new THREE.Color("#cfe0ee");
+    this.scene.fog = new THREE.Fog("#cfe0ee", 60, 160);
+    this.camera.position.set(-14, 12, 14);
+    this.scene.add(new THREE.HemisphereLight("#eaf3ff", "#7a6550", 1.9));
+    const sun = new THREE.DirectionalLight("#fff4e2", 2.6);
+    sun.position.set(-12, 25, 18);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 80 });
+    sun.shadow.bias = -0.0005;
+    this.scene.add(sun);
+    this.camera.add(new THREE.PointLight("#fff1dd", 6, 10, 1.0)); // headlamp: lights interiors
+    this.scene.add(this.camera);
+    this.highlight.visible = false;
+    this.scene.add(this.highlight);
+
+    this.orbit = new OrbitControls(this.camera, r.domElement);
+    this.orbit.enableDamping = true;
+    this.orbit.maxPolarAngle = Math.PI * 0.495;
+    this.walk = new PointerLockControls(this.camera, r.domElement);
+    this.walk.addEventListener("lock", () => this.events.mode("walk", true));
+    this.walk.addEventListener("unlock", () => this.events.mode(this.walking ? "walk" : "orbit", false));
+
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(host);
+    this.resize();
+    r.domElement.addEventListener("pointerdown", this.onDown);
+    r.domElement.addEventListener("pointerup", this.onUp);
+    r.domElement.addEventListener("dblclick", this.onDbl);
+    addEventListener("keydown", this.onKey);
+    addEventListener("keyup", this.onKeyUp);
+    r.setAnimationLoop(() => this.frame());
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.renderer.setAnimationLoop(null);
+    this.ro.disconnect();
+    removeEventListener("keydown", this.onKey);
+    removeEventListener("keyup", this.onKeyUp);
+    this.walk.unlock();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+
+  private resize(): void {
+    const w = this.host.clientWidth || 1, h = this.host.clientHeight || 1;
+    this.renderer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  // ------------------------------------------------------------------ model
+  async load(house: House, glb: ArrayBuffer, frame = false): Promise<void> {
+    const gltf = await this.loader.parseAsync(glb, "");
+    if (this.disposed) return;
+    const keep = this.selected ? { kind: this.selected.userData.hg_kind, id: this.selected.userData.hg_id } : null;
+    if (this.root) {
+      this.scene.remove(this.root);
+      this.root.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    }
+    this.house = house;
+    this.root = gltf.scene;
+    const seen = new Set<THREE.Material>();
+    this.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const k = hgOf(o)?.userData.hg_kind;
+      m.castShadow = !["ground", "window"].includes(k);
+      m.receiveShadow = true;
+      for (const mat of ([] as THREE.Material[]).concat(m.material)) {
+        if (!seen.has(mat)) {
+          seen.add(mat);
+          applyMaterial(mat as THREE.MeshStandardMaterial, house.materials ?? {});
+        }
+      }
+    });
+    this.scene.add(this.root);
+    this.levels.clear();
+    for (const l of house.levels) this.levels.set(l.id, l.elevation ?? 0);
+    if (frame) this.frameAll();
+    this.applyVisibility();
+    if (keep) this.reselect(keep.kind, keep.id);
+  }
+
+  frameAll(): void {
+    if (!this.root) return;
+    const box = new THREE.Box3();
+    this.root.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && hgOf(o)?.userData.hg_kind !== "ground") box.expandByObject(o);
+    });
+    if (box.isEmpty()) return;
+    const c = box.getCenter(new THREE.Vector3());
+    const r = Math.max(16, box.getSize(new THREE.Vector3()).length() * 1.1) / Math.min(1, this.camera.aspect); // narrow views: step back
+    this.orbit.target.copy(c);
+    this.camera.position.set(c.x - r * 0.8, c.y + r * 0.55, c.z - r * 0.8); // from the north-west
+  }
+
+  /** Look from `at` towards `look` (model coordinates). */
+  setView(at: V3, look: V3): void {
+    this.camera.position.copy(fromModel(at));
+    this.orbit.target.copy(fromModel(look));
+    this.orbit.update();
+  }
+
+  // ------------------------------------------------------------------ visibility
+  setRoof(on: boolean): void {
+    this.showRoof = on;
+    this.applyVisibility();
+  }
+
+  setCut(level: string): void {
+    this.cutLevel = level;
+    if (level) this.showRoof = false;
+    this.applyVisibility();
+  }
+
+  private applyVisibility(): void {
+    if (!this.root) return;
+    const cutZ = this.cutLevel ? (this.levels.get(this.cutLevel) ?? Infinity) : Infinity;
+    this.root.traverse((o) => {
+      const k = o.userData?.hg_kind as string | undefined;
+      if (!k) return;
+      const lvl = o.userData.hg_level as string;
+      const z = lvl ? this.levels.get(lvl) : undefined;
+      let vis = true;
+      if (k === "roof" || k === "panel") vis = this.showRoof && !this.cutLevel;
+      else if (k === "ceiling") vis = this.showRoof && (z === undefined || z < cutZ);
+      else if (z !== undefined && z > cutZ + 0.01) vis = false;
+      o.visible = vis;
+    });
+  }
+
+  // ------------------------------------------------------------------ selection
+  private pickAt(ndc: THREE.Vector2): { node: THREE.Object3D; hit: THREE.Intersection } | null {
+    if (!this.root) return null;
+    this.ray.setFromCamera(ndc, this.camera);
+    this.ray.far = Infinity;
+    const hits = this.ray.intersectObject(this.root, true).filter((h) => isVisible(h.object));
+    for (const h of hits) {
+      const node = hgOf(h.object);
+      if (node && node.userData.hg_kind !== "ground") return { node, hit: h };
+      if (node) return null;
+    }
+    return null;
+  }
+
+  private select(node: THREE.Object3D, hit: THREE.Intersection): void {
+    this.selected = node;
+    this.highlight.setFromObject(node);
+    this.highlight.visible = true;
+    const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : new THREE.Vector3();
+    const r3 = (v: V3) => v.map((x) => +x.toFixed(3)) as V3;
+    this.events.select({
+      kind: node.userData.hg_kind,
+      id: node.userData.hg_id,
+      level: node.userData.hg_level || null,
+      point: r3(toModel(hit.point)),
+      normal: r3(toModel(n)),
+    });
+  }
+
+  private reselect(kind: string, id: string): void {
+    let found: THREE.Object3D | null = null;
+    this.root?.traverse((o) => {
+      if (!found && o.userData?.hg_id === id && o.userData.hg_kind === kind) found = o;
+    });
+    if (found) {
+      this.selected = found;
+      this.highlight.setFromObject(found);
+    } else this.clearSelection();
+  }
+
+  clearSelection(): void {
+    this.selected = null;
+    this.highlight.visible = false;
+    this.events.select(null);
+  }
+
+  private ndcOf(e: MouseEvent): THREE.Vector2 {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  }
+
+  private onDown = (e: PointerEvent) => {
+    this.downAt = [e.clientX, e.clientY];
+  };
+
+  private onUp = (e: PointerEvent) => {
+    if (!this.root || !this.downAt) return;
+    const moved = Math.hypot(e.clientX - this.downAt[0], e.clientY - this.downAt[1]);
+    this.downAt = null;
+    if (moved > 4) return;
+    if (this.walking && !this.walk.isLocked) {
+      this.walk.lock();
+      return;
+    }
+    const p = this.pickAt(this.walk.isLocked ? new THREE.Vector2(0, 0) : this.ndcOf(e));
+    if (p) this.select(p.node, p.hit);
+    else this.clearSelection();
+  };
+
+  private onDbl = (e: MouseEvent) => {
+    if (!this.root || this.walk.isLocked) return;
+    const p = this.pickAt(this.ndcOf(e));
+    if (p && WALKABLE.has(p.node.userData.hg_kind)) this.startWalk(p.hit.point);
+  };
+
+  private onKey = (e: KeyboardEvent) => {
+    const t = (e.target as HTMLElement)?.tagName;
+    if (t !== "TEXTAREA" && t !== "INPUT") this.keys.add(e.code);
+  };
+
+  private onKeyUp = (e: KeyboardEvent) => {
+    this.keys.delete(e.code);
+  };
+
+  // ------------------------------------------------------------------ walking
+  startWalk(at?: THREE.Vector3): void {
+    if (!this.root || !this.house) return;
+    if (at) {
+      this.camera.position.set(at.x, at.y + EYE, at.z);
+      this.feetY = at.y;
+    } else {
+      const lvl = this.house.levels.find((l) => (l.elevation ?? 0) === 0 && (l.rooms ?? []).length) ?? this.house.levels[0];
+      const rooms = lvl.rooms ?? [];
+      const r = rooms.find((r) => /diele|flur|hall|entr/i.test(r.id + r.name)) ?? rooms[0];
+      const poly = r?.polygon ?? [[0, 0]];
+      const cx = poly.reduce((s, p) => s + p[0], 0) / poly.length;
+      const cy = poly.reduce((s, p) => s + p[1], 0) / poly.length;
+      this.feetY = lvl.elevation ?? 0;
+      this.camera.position.set(cx, this.feetY + EYE, -cy);
+    }
+    this.camera.rotation.set(0, 0, 0);
+    this.orbit.enabled = false;
+    this.walking = true;
+    this.cutLevel = "";
+    this.showRoof = true;
+    this.applyVisibility();
+    this.events.mode("walk", false);
+    this.walk.lock();
+  }
+
+  stopWalk(): void {
+    this.walk.unlock();
+    this.walking = false;
+    this.orbit.enabled = true;
+    const dir = new THREE.Vector3();
+    this.camera.getWorldDirection(dir);
+    this.orbit.target.copy(this.camera.position).add(dir.multiplyScalar(2));
+    this.events.mode("orbit", false);
+  }
+
+  private meshes(kinds: Set<string>): THREE.Object3D[] {
+    const out: THREE.Object3D[] = [];
+    this.root?.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && isVisible(o) && kinds.has(hgOf(o)?.userData.hg_kind)) out.push(o);
+    });
+    return out;
+  }
+
+  private walkStep(dt: number): void {
+    const fwd = new THREE.Vector3();
+    this.camera.getWorldDirection(fwd);
+    fwd.y = 0;
+    fwd.normalize();
+    const right = new THREE.Vector3().crossVectors(fwd, this.camera.up).normalize();
+    const mv = new THREE.Vector3();
+    const k = this.keys;
+    if (k.has("KeyW") || k.has("ArrowUp")) mv.add(fwd);
+    if (k.has("KeyS") || k.has("ArrowDown")) mv.sub(fwd);
+    if (k.has("KeyD") || k.has("ArrowRight")) mv.add(right);
+    if (k.has("KeyA") || k.has("ArrowLeft")) mv.sub(right);
+    if (mv.lengthSq() > 0) {
+      const sol = this.meshes(SOLID);
+      mv.normalize().multiplyScalar(SPEED * (k.has("ShiftLeft") ? 2.2 : 1) * dt);
+      for (const axis of [new THREE.Vector3(mv.x, 0, 0), new THREE.Vector3(0, 0, mv.z)]) {
+        const len = axis.length();
+        if (len < 1e-6) continue;
+        const dir = axis.clone().normalize();
+        let blocked = false;
+        for (const h of [STEP + 0.05, 1.0, 1.5]) {
+          this.ray.set(new THREE.Vector3(this.camera.position.x, this.feetY + h, this.camera.position.z), dir);
+          this.ray.far = RADIUS + len;
+          if (this.ray.intersectObjects(sol, false).length) {
+            blocked = true;
+            break;
+          }
+        }
+        if (!blocked) this.camera.position.add(axis);
+      }
+    }
+    // follow the floor: step up stairs, fall down wells
+    this.ray.set(new THREE.Vector3(this.camera.position.x, this.feetY + STEP, this.camera.position.z), new THREE.Vector3(0, -1, 0));
+    this.ray.far = 50;
+    const hit = this.ray.intersectObjects(this.meshes(WALKABLE), false)[0];
+    if (hit) {
+      if (hit.point.y > this.feetY) {
+        this.feetY = hit.point.y;
+        this.fallV = 0;
+      } else {
+        this.fallV += 9.8 * dt;
+        this.feetY = Math.max(hit.point.y, this.feetY - this.fallV * dt);
+        if (this.feetY === hit.point.y) this.fallV = 0;
+      }
+    }
+    this.camera.position.y = this.feetY + EYE;
+  }
+
+  private frame(): void {
+    const dt = Math.min(this.clock.getDelta(), 0.05);
+    if (this.walking && this.walk.isLocked) this.walkStep(dt);
+    else if (this.orbit.enabled) this.orbit.update();
+    if (this.selected && this.highlight.visible) this.highlight.setFromObject(this.selected);
+    this.renderer.render(this.scene, this.camera);
+  }
+}

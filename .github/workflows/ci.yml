@@ -40,6 +40,22 @@ jobs:
           npm ci
           npm run gen
           git diff --exit-code packages/schema/src/house.ts
+          npm run build -w @torins/schema
           npm run typecheck
           npm run build
           npm test
+
+      - name: Desktop app end-to-end (real Electron window)
+        working-directory: apps/desktop
+        env:
+          ELECTRON_DISABLE_SANDBOX: "1"  # CI runners can't set up Chromium's setuid sandbox
+        run: |
+          (cd ../../packages/core && uv sync --locked)
+          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a node test/e2e.mjs "" test-results; else node test/e2e.mjs "" test-results; fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots-${{ matrix.os }}
+          path: apps/desktop/test-results/
+          if-no-files-found: ignore

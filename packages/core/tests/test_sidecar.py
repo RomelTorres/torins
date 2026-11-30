@@ -62,6 +62,10 @@ def test_open_edit_undo_and_external_edits(rpc, tmp_path):
     assert not r["is_error"] and r["build"]["version"] == 2 and r["build"]["ms"] < 1000
     assert rpc.wait_note("model.changed")["params"]["version"] == 2
 
+    prev = rpc.call("model.preview", element_id=wall, fields={"height": 2.4})
+    assert Path(prev["glb"]).name == "preview.glb" and prev["ms"] < 1000
+    assert rpc.call("history.log")["entries"][0]["message"].startswith("update")  # preview commits nothing
+
     bad = rpc.call("edit.run", tool="update_element", args={"element_id": wall, "fields": {"thickness": -1}})
     assert bad["is_error"]
     assert rpc.call("history.undo")["build"]["version"] == 3

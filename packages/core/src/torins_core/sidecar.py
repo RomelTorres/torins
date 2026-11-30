@@ -28,9 +28,11 @@ from pathlib import Path
 
 from torins_core import __version__ as core_version
 from torins_core import geometry, glb
-from torins_core.edit import EDIT_TOOLS, run_edit_tool
+from torins_core.edit import EDIT_TOOLS, _find, run_edit_tool
 from torins_core.project import Project, ProjectError
+from torins_core.schema import validate
 from torins_core.select import enrich
+from torins_core.tools import ToolError
 
 
 class RpcError(Exception):
@@ -169,6 +171,19 @@ class Sidecar:
 
     def rpc_model_build(self) -> dict:
         return self._build()
+
+    def rpc_model_preview(self, element_id: str, fields: dict) -> dict:
+        """Build the model with ``fields`` changed, without saving or committing (live slider drags)."""
+        pj = self._project()
+        m = pj.load()
+        try:
+            _find(m, element_id)[1].update(fields)
+        except ToolError as e:
+            raise RpcError(str(e), -32602) from e
+        t0 = time.perf_counter()
+        model = validate(m).model_dump(mode="json")
+        out = glb.write(geometry.build(model), model["materials"], pj.cache / "preview.glb", model.get("name") or pj.name)
+        return {"glb": str(out), "model": model, "ms": round((time.perf_counter() - t0) * 1000, 1)}
 
     def rpc_edit_run(self, tool: str, args: dict | None = None) -> dict:
         if tool not in EDIT_TOOLS:

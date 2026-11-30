@@ -11,3 +11,4 @@ out/
 private/
 *.house/
 .DS_Store
+test-results/
