@@ -31,7 +31,7 @@ import traceback
 from pathlib import Path
 
 from torins_core import __version__ as core_version
-from torins_core import agents, bridge, extract, geometry, glb, library, stairs
+from torins_core import agents, bridge, extract, geometry, glb, imports, library, stairs
 from torins_core.diff import changed_ids
 from torins_core.edit import EDIT_TOOLS, _find, run_edit_tool
 from torins_core.project import Project, ProjectError
@@ -323,10 +323,46 @@ class Sidecar:
         return {"pages": pages, "photos": photos}
 
     def rpc_sources_add(self, paths: list[str], kind: str = "auto") -> dict:
-        r = extract.add_sources(self._project(), paths, kind)
+        """Add plans and photos; a sources.progress note after every file and PDF page."""
+
+        def progress(done: int, total: int, name: str) -> None:
+            self.notify("sources.progress", {"done": done, "total": total, "name": name})
+
+        try:
+            r = extract.add_sources_progress(self._project(), paths, kind, on_progress=progress)
+        except ToolError as e:
+            raise RpcError(str(e), -32602) from e
         if r.is_error:
             raise RpcError(r.text)
         return {"text": r.text}
+
+    def rpc_sources_set_kind(self, source_id: str, kind: str) -> dict:
+        return self._source_tool("set_source_kind", source_id=source_id, kind=kind)
+
+    def rpc_sources_remove(self, source_id: str, delete_file: bool = False) -> dict:
+        return self._source_tool("remove_source", source_id=source_id, delete_file=delete_file)
+
+    def _source_tool(self, name: str, **args) -> dict:
+        r = run_tool(extract.EXTRACT_TOOLS, self._project(), name, args)
+        if r.is_error:
+            raise RpcError(r.text.removeprefix("error: "), -32602)
+        return {"text": r.text}
+
+    # ------------------------------------------------------------------ import router, share
+    def rpc_import_plan(self, paths: list[str]) -> list[dict]:
+        """What each dropped / chosen path is (house, model, archive, plan, photo, folder, unsupported)."""
+        return imports.plan(paths)
+
+    def rpc_project_export(self, dest: str) -> dict:
+        return {"path": str(imports.export_zip(self._project(), dest))}
+
+    def rpc_library_import_zip(self, zip_path: str, folder: str) -> dict:
+        Path(folder).expanduser().mkdir(parents=True, exist_ok=True)  # a fresh library folder
+        try:
+            root = imports.import_zip(zip_path, folder)
+        except (ProjectError, ValueError) as e:
+            raise RpcError(str(e), -32602) from e
+        return self._open(Project(root))
 
     def rpc_photo_project(self, photo: str, opacity: float = 0.0) -> dict:
         """The model drawn on a calibrated photo (an image file in .torins/views)."""

@@ -1,6 +1,7 @@
 // The shell: starts the core, then shows either Home (all houses) or one house.
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { AppState, ProjectInfo } from "../../shared/ipc";
+import { DropZone } from "./Drop";
 import { Home } from "./Home";
 import { House } from "./House";
 import { t } from "./strings";
@@ -75,6 +76,7 @@ export function App() {
     <Ctx.Provider value={{ app, setApp }}>
       <TipProvider>
         {project ? <House key={project.root} project={project} onHome={() => void home()} /> : <Home onOpened={setProject} />}
+        <DropZone project={project} onOpen={setProject} onHome={home} />
         <Toasts />
       </TipProvider>
     </Ctx.Provider>

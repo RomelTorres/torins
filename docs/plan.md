@@ -218,6 +218,12 @@ Suggested order of value: M0–M2 already give a SOMA-like app on top of what wo
 and M5 fix the two weakest parts found on the real house (roof, stairs). M6 is where it starts
 to look real.
 
+**Status 2026-11-30:** S0 and S1 done; S2 done (drop router for the window, Home and a house; progress
+toasts; duplicates skipped; kind switch and removal in Sources; Share as a zip and zip import; paper
+flatness added to the plan / photo guess after a white-tiled bathroom photo was taken for a plan).
+S3a core tools (`classify_source`, `standardize_page`, `rectify_page`) exist; the Drawings view is
+still empty.
+
 Next up (decided 2026-11-30): the studio track S0–S4 (section 8), before M6. M5's two open items
 (a full re-extraction by an agent in the app, a second house) run alongside it, since S2 and S3
 make exactly that work easier.

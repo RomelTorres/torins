@@ -134,6 +134,10 @@
 .sources-list h3 { margin: 14px 0 2px; font-size: var(--t-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); font-weight: 600; }
 .source-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; text-align: left; padding: 6px 8px; border: 1px solid transparent; border-radius: var(--r-1); background: transparent; cursor: pointer; }
 .source-item:hover { background: var(--surface-2); }
+.source-row { position: relative; }
+.source-row .source-item { width: 100%; padding-right: 30px; }
+.source-row .source-more { position: absolute; top: 3px; right: 2px; opacity: 0; }
+.source-row:hover .source-more, .source-row.on .source-more, .source-more[data-state="open"] { opacity: 1; }
 .source-item.on { border-color: var(--accent-line); background: var(--accent-soft); }
 .source-item .note { flex-basis: 100%; color: var(--ink-2); font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sources-main { flex: 1; min-width: 0; position: relative; display: flex; }
@@ -153,3 +157,15 @@
 .plan-overlay .corner.on, .plan-overlay .corner:hover { fill: #e0221a; }
 .plan-overlay .origin { stroke: #ff8c00; fill: none; }
 .drag-readout { position: absolute; right: 12px; bottom: 12px; padding: 4px 8px; border-radius: 6px; background: #000b; color: #fff; font: 12px var(--mono); }
+
+/* ---------------------------------------------------------------- drop overlay */
+.drop-overlay {
+  position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 12%, transparent); outline: 3px dashed var(--accent); outline-offset: -12px;
+}
+.drop-card {
+  background: var(--surface); color: var(--ink); border-radius: var(--r-3);
+  padding: var(--s-5) var(--s-6); max-width: 420px; text-align: center; box-shadow: var(--shadow-3);
+}
+.drop-card h2 { margin: 0 0 var(--s-2); font-size: var(--t-lg); }
+.drop-card p { margin: 0; color: var(--ink-2); }

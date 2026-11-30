@@ -76,6 +76,38 @@ const launch = async (args = []) => {
     if ((await page.locator(tid("house-card")).count()) !== 3) fail("expected First, Second and the broken folder");
     await page.waitForTimeout(300);
     await shot(page, "0-home");
+    // drag and drop: files dragged over the window show the overlay ...
+    await page.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(["x"], "plan.png", { type: "image/png" }));
+      window.dispatchEvent(new DragEvent("dragenter", { dataTransfer: dt, bubbles: true }));
+    });
+    await page.waitForSelector(tid("drop-overlay"), { timeout: 5000 });
+    await shot(page, "0-drop");
+    await page.evaluate(() => window.dispatchEvent(new DragEvent("drop", { dataTransfer: new DataTransfer(), bubbles: true, cancelable: true })));
+    await page.waitForSelector(tid("drop-overlay"), { state: "detached", timeout: 5000 });
+    // ... and a photo dropped on Home becomes a new house named after it, shown in Sources
+    // (through the test hook: synthetic File objects carry no path)
+    const dropped = join(profile, "Garden side.png");
+    await page.screenshot({ path: dropped });
+    await page.evaluate((p) => window.__torinsDrop([p]), dropped);
+    await ready(page);
+    if ((await page.locator(tid("house-name")).innerText()) !== "Garden side") fail("a drop on Home should make a house named after the file");
+    await page.waitForSelector(".source-item", { timeout: 20000 });
+    await page.evaluate((p) => window.__torinsDrop([p]), dropped); // the same file again adds nothing
+    await page.waitForTimeout(500);
+    if ((await page.locator(".source-item").count()) !== 1) fail("dropping the same file twice should add it once");
+    // a screenshot of a plan taken for a photo: say what it is, then take it out
+    const kindOf = async () => (await page.locator(tid("source-item")).first().getAttribute("data-id")) ?? "";
+    const before = await kindOf();
+    await page.locator(tid("source-menu")).first().click();
+    await page.locator(tid(before.startsWith("ph") ? "source-as-plan" : "source-as-photo")).click();
+    await page.waitForFunction((b) => document.querySelector('[data-testid="source-item"]')?.getAttribute("data-id") !== b, before, { timeout: 10000 });
+    if ((await kindOf()).startsWith("ph") === before.startsWith("ph")) fail(`switching the kind should give a new id, still ${await kindOf()}`);
+    await page.locator(tid("source-menu")).first().click();
+    await page.locator(tid("source-remove")).click();
+    await page.locator(tid("confirm-ok")).click();
+    await page.waitForSelector(tid("sources-empty"), { timeout: 10000 });
   } finally {
     await again.close();
   }

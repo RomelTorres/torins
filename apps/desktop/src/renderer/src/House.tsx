@@ -12,6 +12,7 @@ import { MOD, t, type StringKey } from "./strings";
 import { Button, Dialog, EmptyState, IconButton, Menu, Segmented, Splitter, toast } from "./ui";
 import { clean } from "./util";
 import { Viewer, type Pick } from "./viewer/Viewer";
+import { SHOW_SOURCES } from "./Drop";
 
 const api = window.torins;
 
@@ -206,8 +207,28 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
       else if (cmd === "panel") togglePanel();
       else if (cmd === "details") setApp({ details: !app.details });
       else if (cmd === "help") setHelp(true);
+      else if (cmd === "share") void share();
     }),
   );
+
+  // a drop or an import added sources: show them
+  useEffect(() => {
+    const show = () => go("sources");
+    addEventListener(SHOW_SOURCES, show);
+    return () => removeEventListener(SHOW_SOURCES, show);
+  });
+
+  const share = async () => {
+    const close = toast({ text: t("share.working"), tone: "info", ms: 600000 });
+    try {
+      const path = await api.library.share();
+      close();
+      if (path) toast({ text: t("share.done", { path }), tone: "ok", action: { label: t("share.reveal"), run: () => void api.library.reveal(path) } });
+    } catch (e) {
+      close();
+      failed(clean(e));
+    }
+  };
 
   // ---------------------------------------------------------------- live editing from the inspector
   const inflight = useRef(false);

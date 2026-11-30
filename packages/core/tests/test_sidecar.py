@@ -161,3 +161,39 @@ def test_library_cards_new_rename_duplicate(tmp_path):
     assert copy.name == "Lake house copy.house" and Project(copy).name == "Lake house copy" and Project(copy).version > 1
     library.save_thumbnail(a.root, b"\xff\xd8jpeg")
     assert library.card(a.root)["thumb"].startswith("data:image/jpeg;base64,")
+
+
+def test_drop_router_progress_kind_remove_and_share(rpc, tmp_path):
+    import cv2
+    import numpy as np
+
+    rpc.call("project.import", model_path=str(EXAMPLE), path=str(tmp_path / "D.house"))
+    photo = tmp_path / "in" / "front.jpg"
+    photo.parent.mkdir()
+    cv2.imwrite(str(photo), np.random.default_rng(1).integers(0, 255, (400, 600, 3), np.uint8))
+    (tmp_path / "notes.txt").write_text("x")
+    plan = {
+        Path(i["path"]).name: i
+        for i in rpc.call("import.plan", paths=[str(photo.parent), str(tmp_path / "notes.txt"), str(tmp_path / "D.house")])
+    }
+    assert plan["in"]["as"] == "folder" and plan["in"]["files"] == [str(photo)]
+    assert plan["notes.txt"]["as"] == "unsupported" and plan["D.house"]["as"] == "house"
+    # adding reports progress; the same file again adds nothing
+    rpc.call("sources.add", paths=[str(photo)])
+    assert rpc.wait_note("sources.progress")["params"]["done"] >= 1
+    rpc.call("sources.add", paths=[str(photo)])
+    assert [p["id"] for p in rpc.call("sources.list")["photos"]] == ["ph0"]
+    # it was a plan after all, then it goes
+    new_id = rpc.call("sources.set_kind", source_id="ph0", kind="plan")["text"]
+    pages = rpc.call("sources.list")["pages"]
+    assert len(pages) == 1 and pages[0]["id"] in new_id and not rpc.call("sources.list")["photos"]
+    rpc.call("sources.remove", source_id=pages[0]["id"])
+    assert not rpc.call("sources.list")["pages"]
+    with pytest.raises(RuntimeError):
+        rpc.call("sources.remove", source_id="ph9")
+    # share as a zip, and back in as a new house
+    (tmp_path / "out").mkdir()
+    z = rpc.call("project.export", dest=str(tmp_path / "out"))["path"]  # a folder: <Name>.house.zip inside
+    assert z.endswith(".house.zip") and Path(z).exists()
+    info = rpc.call("library.import_zip", zip_path=z, folder=str(tmp_path / "lib"))
+    assert Path(info["root"]).parent == tmp_path / "lib" and info["model"]["levels"]

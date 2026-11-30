@@ -2,12 +2,12 @@
 // openings, rooms) and its wall corners can be dragged to fix the model; a calibrated photo shows
 // the model drawn into it. The agent does the reading (extraction tools); this is where the user
 // sees and corrects it.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { House } from "@torins/schema";
-import { Eye, ImagePlus, Images, Maximize, Send } from "lucide-react";
+import { Camera, Ellipsis, Eye, FileImage, ImagePlus, Images, Maximize, Send, Trash2 } from "lucide-react";
 import type { PageInfo, PhotoInfo, SourcesInfo } from "../../shared/ipc";
 import { t } from "./strings";
-import { Badge, Button, EmptyState } from "./ui";
+import { Badge, Button, Confirm, EmptyState, IconButton, Menu } from "./ui";
 import { clean } from "./util";
 
 const api = window.torins;
@@ -104,6 +104,28 @@ export function Sources(props: {
     }
   }
 
+  const [removing, setRemoving] = useState<string | null>(null);
+  async function change(run: () => Promise<{ text: string }>) {
+    try {
+      const r = await run();
+      props.onStatus(r.text.split("\n")[0] ?? "", "ok");
+      setCur(null);
+      setInfo(await api.rpc("sources.list", {}));
+    } catch (e) {
+      props.onStatus(clean(e), "err");
+    }
+  }
+  const more = (id: string, kind: "page" | "photo") => (
+    <Menu trigger={<IconButton className="source-more" icon={Ellipsis} label={t("sources.more", { id })} testid="source-menu" />}
+      items={[
+        kind === "photo"
+          ? { label: t("sources.asPlan"), icon: FileImage, onSelect: () => void change(() => api.rpc("sources.set_kind", { source_id: id, kind: "plan" })), testid: "source-as-plan" }
+          : { label: t("sources.asPhoto"), icon: Camera, onSelect: () => void change(() => api.rpc("sources.set_kind", { source_id: id, kind: "photo" })), testid: "source-as-photo" },
+        "sep",
+        { label: t("sources.remove"), icon: Trash2, danger: true, onSelect: () => setRemoving(id), testid: "source-remove" },
+      ]} />
+  );
+
   const page = cur?.kind === "page" ? info?.pages.find((p) => p.id === cur.id) : undefined;
   const photo = cur?.kind === "photo" ? info?.photos.find((p) => p.id === cur.id) : undefined;
   const floorPlans = info?.pages.filter((p) => p.level) ?? [];
@@ -115,15 +137,17 @@ export function Sources(props: {
         <Button variant="primary" icon={ImagePlus} onClick={() => void add()} testid="add-sources">{t("sources.add")}</Button>
         {error && <p className="err">{error}</p>}
         {!!floorPlans.length && <h3>{t("sources.floorPlans")}</h3>}
-        {floorPlans.map((p) => <Item key={p.id} on={cur?.id === p.id} onClick={() => setCur({ kind: "page", id: p.id })} title={p.id} badge={p.level ?? ""} note={p.note} />)}
+        {floorPlans.map((p) => <Item key={p.id} on={cur?.id === p.id} onClick={() => setCur({ kind: "page", id: p.id })} title={p.id} badge={p.level ?? ""} note={p.note} more={more(p.id, "page")} />)}
         {!!info?.photos.length && <h3>{t("sources.photos")}</h3>}
         {info?.photos.map((p) => (
           <Item key={p.id} on={cur?.id === p.id} onClick={() => setCur({ kind: "photo", id: p.id })} title={p.id}
-            badge={p.camera ? `±${p.camera.rms_px.toFixed(0)} px` : ""} note={p.note} />
+            badge={p.camera ? `±${p.camera.rms_px.toFixed(0)} px` : ""} note={p.note} more={more(p.id, "photo")} />
         ))}
         {!!otherPages.length && <h3>{t("sources.otherPages")}</h3>}
-        {otherPages.map((p) => <Item key={p.id} on={cur?.id === p.id} onClick={() => setCur({ kind: "page", id: p.id })} title={p.id} badge="" note={p.note} />)}
+        {otherPages.map((p) => <Item key={p.id} on={cur?.id === p.id} onClick={() => setCur({ kind: "page", id: p.id })} title={p.id} badge="" note={p.note} more={more(p.id, "page")} />)}
       </nav>
+      <Confirm open={!!removing} danger title={t("sources.remove.title", { id: removing ?? "" })} text={t("sources.remove.text")} ok={t("sources.remove")}
+        onClose={() => setRemoving(null)} onOk={() => { const id = removing!; void change(() => api.rpc("sources.remove", { source_id: id })); }} />
       <div className="sources-main">
         {page && <PageView key={page.id} page={page} house={props.house} onSend={props.onSend} onStatus={props.onStatus} />}
         {photo && <PhotoView key={photo.id} photo={photo} bump={props.bump} onSend={props.onSend} onViewFrom={props.onViewFrom} />}
@@ -137,13 +161,16 @@ export function Sources(props: {
   );
 }
 
-function Item(p: { on: boolean; onClick: () => void; title: string; badge: string; note: string }) {
+function Item(p: { on: boolean; onClick: () => void; title: string; badge: string; note: string; more: ReactNode }) {
   return (
-    <button className={`source-item ${p.on ? "on" : ""}`} onClick={p.onClick} title={p.note || p.title} data-testid="source-item" data-id={p.title}>
-      <span>{p.title}</span>
-      {p.badge && <Badge tone="accent">{p.badge}</Badge>}
-      {p.note && <small className="note">{p.note}</small>}
-    </button>
+    <div className={`source-row ${p.on ? "on" : ""}`}>
+      <button className={`source-item ${p.on ? "on" : ""}`} onClick={p.onClick} title={p.note || p.title} data-testid="source-item" data-id={p.title}>
+        <span>{p.title}</span>
+        {p.badge && <Badge tone="accent">{p.badge}</Badge>}
+        {p.note && <small className="note">{p.note}</small>}
+      </button>
+      {p.more}
+    </div>
   );
 }
 

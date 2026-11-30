@@ -289,8 +289,9 @@ def _focal_35mm(path: Path) -> float | None:
 
 
 def looks_like_plan(img: np.ndarray) -> bool:
-    """A drawing rather than a photo of the house: mostly bright paper, some dark ink, hardly any
-    colour (measured against the paper, so yellowed sheets and warm light still count as paper)."""
+    """A drawing rather than a photo of the house: mostly bright and flat paper, some dark ink,
+    hardly any colour (measured against the paper, so yellowed sheets and warm light still count
+    as paper)."""
     if img.ndim == 2:
         img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
     img, _ = _fit(img, 800)
@@ -301,6 +302,10 @@ def looks_like_plan(img: np.ndarray) -> bool:
     on_paper = np.abs(gray - paper) <= 40
     ink = float((gray < paper - 70).mean())
     if on_paper.mean() < 0.6 or not 0.002 <= ink <= 0.35:
+        return False
+    # paper is flat; light walls, tiles and sky have shading (scans >= 0.8, phone photos of plans
+    # about 0.5-0.6, a white-tiled bathroom 0.3)
+    if float((np.abs(gray - paper) <= 15).mean()) < 0.45:
         return False
     balanced = img.astype(np.float32) * (paper / np.maximum(np.median(img[on_paper], axis=0), 1.0))
     return float((np.ptp(balanced, axis=2) > 50).mean()) < 0.15

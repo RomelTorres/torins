@@ -66,6 +66,14 @@ export interface AppState {
   window: { x: number; y: number; width: number; height: number; maximized: boolean } | null;
 }
 
+/** What a dropped or chosen path is, from the core's import router. */
+export interface DropItem {
+  path: string;
+  as: "house" | "model" | "archive" | "plan" | "photo" | "folder" | "unsupported";
+  why: string;
+  files?: string[];
+}
+
 /** A house on the home screen. */
 export interface HouseCard {
   path: string;
@@ -124,6 +132,11 @@ export interface RpcMethods {
   "sources.list": [Record<string, never>, SourcesInfo];
   "sources.add": [{ paths: string[]; kind?: "auto" | "plan" | "photo" }, { text: string }];
   "photo.project": [{ photo: string; opacity?: number }, { image: string }];
+  "sources.set_kind": [{ source_id: string; kind: "plan" | "photo" }, { text: string }];
+  "sources.remove": [{ source_id: string; delete_file?: boolean }, { text: string }];
+  "import.plan": [{ paths: string[] }, DropItem[]];
+  "project.export": [{ dest: string }, { path: string }];
+  "library.import_zip": [{ zip_path: string; folder: string }, ProjectInfo];
 }
 
 export interface PageInfo {
@@ -166,7 +179,7 @@ export interface SourcesInfo {
 export type RpcMethod = keyof RpcMethods;
 
 export interface SidecarNote {
-  method: "model.changed" | "model.invalid" | "build.failed" | "sidecar.exited" | "app.show" | "app.say" | "sources.changed";
+  method: "model.changed" | "model.invalid" | "sources.progress" | "build.failed" | "sidecar.exited" | "app.show" | "app.say" | "sources.changed";
   params: Record<string, unknown>;
 }
 
@@ -184,6 +197,10 @@ export interface LibraryApi {
   /** Pick a house.json and make a house from it. */
   importModel(): Promise<ProjectInfo | null>;
   close(): Promise<void>;
+  /** A house packed as a zip: unpack it into the library folder and open it. */
+  importZip(path: string): Promise<ProjectInfo>;
+  /** Save the open house as one zip file (asks where); null when cancelled. */
+  share(): Promise<string | null>;
   rename(path: string, name: string): Promise<void>;
   duplicate(path: string): Promise<void>;
   /** Take it off the list; the folder stays. */

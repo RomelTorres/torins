@@ -3,7 +3,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from "electron";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { dirname, join, relative, resolve, isAbsolute } from "node:path";
+import { basename, dirname, join, relative, resolve, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AppState, MenuCommand, ProjectInfo, RpcMethod } from "../shared/ipc.js";
 import { AppStore } from "./appState.js";
@@ -108,6 +108,18 @@ const library = {
     projectRoot = null;
     store.set({ last_house: null });
     win?.setTitle("Torins");
+  },
+  importZip: async (path: string) => opened(await sidecar!.call("library.import_zip", { zip_path: path, folder: store.state.library_dir })),
+  /** Write the open house as one zip file, where the user chooses. */
+  share: async (): Promise<string | null> => {
+    if (!projectRoot) throw new Error("open a house first");
+    const r = await dialog.showSaveDialog(win!, {
+      title: "Share this house as one file",
+      defaultPath: join(app.getPath("documents"), `${basename(projectRoot).replace(/\.house$/, "")}.house.zip`),
+      filters: [{ name: "House", extensions: ["zip"] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    return (await sidecar!.call("project.export", { dest: r.filePath })).path;
   },
   rename: async (path: string, name: string) => void (await sidecar!.call("library.rename", { path, name })),
   duplicate: async (path: string) => void (await sidecar!.call("library.duplicate", { path })),
