@@ -53,3 +53,20 @@ h2 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing
 .history { margin: 0; padding-left: 18px; color: var(--muted); }
 .history li { margin: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .history li:first-child { color: var(--ink); }
+
+.stage { display: flex; flex-direction: column; }
+.view-area { position: relative; flex: 1; min-height: 0; }
+.dock { border-top: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; }
+.dock.open { height: 38%; min-height: 180px; }
+.dock-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.dock-bar .spacer { flex: 1; }
+.dock-bar small { color: var(--muted); }
+.tab { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 7px; border: 1px solid var(--line); cursor: pointer; }
+.tab.on { border-color: var(--accent); color: var(--accent); }
+.tab.exited { opacity: .6; }
+.tab .x { border: 0; padding: 0 6px; background: transparent; color: inherit; }
+.dock-empty { color: var(--muted); margin: 8px 12px 10px; }
+.dock-error { color: var(--err); padding: 6px 12px; }
+.terms { position: relative; flex: 1; min-height: 0; background: #16181b; }
+.dock:not(.open) .terms { display: none; }
+.term { position: absolute; inset: 6px 4px 4px 8px; }

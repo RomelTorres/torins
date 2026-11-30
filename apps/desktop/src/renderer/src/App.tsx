@@ -3,6 +3,7 @@ import type { House } from "@torins/schema";
 import type { HistoryLog, ProjectInfo, Selection } from "../../shared/ipc";
 import { Viewer, type Pick } from "./viewer/Viewer";
 import { FIELDS, findElement, type FieldSpec } from "./model";
+import { AgentDock } from "./AgentDock";
 
 const api = window.torins;
 
@@ -27,7 +28,11 @@ export function App() {
     if (!project || !host.current) return;
     const v = new Viewer(host.current, {
       select: (p: Pick | null) => {
-        if (!p) return setSel(null);
+        if (!p) {
+          setSel(null);
+          void api.rpc("select.clear", {}).catch(() => {});
+          return;
+        }
         void api.rpc("select.enrich", { selection: p }).then(setSel, () => setSel(p));
       },
       mode: (m, locked) => setMode({ mode: m, locked }),
@@ -79,6 +84,9 @@ export function App() {
           await show(p.glb, model);
           setStatus({ text: `${p.message ? p.message + " · " : ""}built in ${p.ms} ms`, tone: "ok" });
           void refreshLog();
+        } else if (note.method === "app.show") {
+          const id = String(note.params.id);
+          if (!viewer.current?.focus(id)) setStatus({ text: `An agent wanted to show ${id}, but it isn't in the view`, tone: "err" });
         } else if (note.method === "model.invalid") {
           setInvalid(String(note.params.message));
         } else if (note.method === "build.failed" || note.method === "sidecar.exited") {
@@ -217,6 +225,7 @@ export function App() {
         </div>
       </header>
       <main className="stage">
+        <div className="view-area">
         <div className="viewport" ref={host} />
         {mode.mode === "walk" && <div className="crosshair" />}
         <div className={`chip ${status.tone}`}>{status.text}</div>
@@ -226,6 +235,8 @@ export function App() {
             ? mode.locked ? "WASD to move, mouse to look, click to select, Esc to release the mouse. Shift = faster." : "Paused: click the view to keep walking, or press Overview."
             : "Click anything to select it. Double-click a floor to walk there."}
         </div>
+        </div>
+        <AgentDock project={project.root} />
       </main>
       <aside className="side">
         <section>
@@ -239,10 +250,6 @@ export function App() {
               <li key={e.sha} title={new Date(e.time * 1000).toLocaleString()}>{e.message}</li>
             ))}
           </ol>
-        </section>
-        <section className="agents">
-          <h2>Agents</h2>
-          <p className="muted">Chat with Claude Code, OpenCode or Codex arrives in the next milestones (M2, M3).</p>
         </section>
       </aside>
     </div>

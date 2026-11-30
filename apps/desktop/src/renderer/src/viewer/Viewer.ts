@@ -250,6 +250,29 @@ export class Viewer {
     } else this.clearSelection();
   }
 
+  /** Select an element by id and turn the view to it (an agent's `show`). Returns false if not found. */
+  focus(id: string): boolean {
+    let node: THREE.Object3D | null = null;
+    this.root?.traverse((o) => {
+      if (!node && o.userData?.hg_id === id && o.userData.hg_kind !== "door_leaf") node = o;
+    });
+    if (!node) return false;
+    const n = node as THREE.Object3D;
+    const box = new THREE.Box3().setFromObject(n);
+    const c = box.getCenter(new THREE.Vector3());
+    if (!this.walking) {
+      const r = Math.max(4, box.getSize(new THREE.Vector3()).length() * 1.6);
+      const dir = this.camera.position.clone().sub(this.orbit.target).normalize();
+      this.orbit.target.copy(c);
+      this.camera.position.copy(c).add(dir.multiplyScalar(r));
+    }
+    this.selected = n;
+    this.highlight.setFromObject(n);
+    this.highlight.visible = true;
+    this.events.select({ kind: n.userData.hg_kind, id, level: n.userData.hg_level || null, point: toModel(c), normal: [0, 0, 0] });
+    return true;
+  }
+
   clearSelection(): void {
     this.selected = null;
     this.highlight.visible = false;

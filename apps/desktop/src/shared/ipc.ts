@@ -37,6 +37,20 @@ export interface Selection {
   face_room?: string;
 }
 
+export interface AgentInfo {
+  id: string;
+  name: string;
+  command: string | null;
+  ready: boolean;
+  note: string;
+}
+
+export interface TermEvent {
+  id: number;
+  data?: string;
+  exit?: number;
+}
+
 export interface RpcMethods {
   ping: [Record<string, never>, { core: string; python: string }];
   "project.open": [{ path: string }, ProjectInfo];
@@ -51,12 +65,15 @@ export interface RpcMethods {
   "history.redo": [Record<string, never>, EditResult];
   "history.log": [{ limit?: number }, HistoryLog];
   "select.enrich": [{ selection: Selection }, Selection];
+  "select.clear": [Record<string, never>, null];
+  "agents.list": [Record<string, never>, AgentInfo[]];
+  "agents.prepare": [{ agent: string }, { command: string; args: string[]; cwd: string; env: Record<string, string> }];
 }
 
 export type RpcMethod = keyof RpcMethods;
 
 export interface SidecarNote {
-  method: "model.changed" | "model.invalid" | "build.failed" | "sidecar.exited";
+  method: "model.changed" | "model.invalid" | "build.failed" | "sidecar.exited" | "app.show";
   params: Record<string, unknown>;
 }
 
@@ -69,4 +86,9 @@ export interface TorinsApi {
   importModelDialog(): Promise<{ model: string; project: string } | null>;
   onNote(cb: (note: SidecarNote) => void): () => void;
   initialProject(): Promise<string | null>;
+  startAgent(agent: string, cols: number, rows: number): Promise<number>;
+  termWrite(id: number, data: string): void;
+  termResize(id: number, cols: number, rows: number): void;
+  termKill(id: number): void;
+  onTerm(cb: (ev: TermEvent) => void): () => void;
 }

@@ -5,11 +5,13 @@ import { basename, dirname, join, relative, resolve, isAbsolute } from "node:pat
 import { fileURLToPath } from "node:url";
 import type { RpcMethod } from "../shared/ipc.js";
 import { Sidecar, sidecarCommand } from "./sidecar.js";
+import { Terminals } from "./terminals.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 let sidecar: Sidecar | null = null;
 let win: BrowserWindow | null = null;
 let projectRoot: string | null = null;
+const terminals = new Terminals(() => win?.webContents);
 
 function argProject(): string | null {
   const i = process.argv.indexOf("--project");
@@ -88,6 +90,15 @@ ipcMain.handle("torins:importModelDialog", async () => {
 
 ipcMain.handle("torins:initialProject", () => argProject());
 
+ipcMain.handle("torins:startAgent", async (_e, agent: string, cols: number, rows: number) => {
+  if (!projectRoot) throw new Error("open a house first");
+  const spec = await sidecar!.call("agents.prepare", { agent }); // writes the agent's config for this project
+  return terminals.start(spec, cols, rows);
+});
+ipcMain.on("torins:termWrite", (_e, id: number, data: string) => terminals.write(id, data));
+ipcMain.on("torins:termResize", (_e, id: number, cols: number, rows: number) => terminals.resize(id, cols, rows));
+ipcMain.on("torins:termKill", (_e, id: number) => terminals.kill(id));
+
 app.whenReady().then(() => {
   sidecar = startSidecar();
   createWindow();
@@ -100,4 +111,7 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
-app.on("will-quit", () => sidecar?.close());
+app.on("will-quit", () => {
+  terminals.killAll();
+  sidecar?.close();
+});

@@ -17,6 +17,18 @@ describe("sidecarCommand", () => {
   });
 });
 
+describe("agentEnv", () => {
+  it("drops another session's markers but keeps configuration", async () => {
+    const { agentEnv } = await import("../src/main/terminals");
+    const env = agentEnv({ PATH: "/bin", CLAUDECODE: "1", CLAUDE_CODE_MESSAGING_TOKEN: "secret", CLAUDE_CODE_USE_BEDROCK: "1" });
+    expect(env.PATH).toBe("/bin");
+    expect(env.CLAUDE_CODE_USE_BEDROCK).toBe("1");
+    expect(env.CLAUDECODE).toBeUndefined();
+    expect(env.CLAUDE_CODE_MESSAGING_TOKEN).toBeUndefined();
+    expect(env.TERM).toBe("xterm-256color");
+  });
+});
+
 describe("Sidecar", () => {
   const sc = new Sidecar(sidecarCommand(here));
   afterAll(() => sc.close());

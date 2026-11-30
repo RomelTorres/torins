@@ -6,6 +6,7 @@ Requests -> responses ({"id", "result"} or {"id", "error": {"code", "message"}})
 also sends notifications (no id):
 
     model.changed  {version, glb, ms, message}   after any change is committed and built
+    app.show       {id}                           an agent asked to show an element (tool `show`)
     model.invalid  {message}                      house.json was edited outside and is invalid
     build.failed   {message}
 
@@ -27,7 +28,7 @@ import traceback
 from pathlib import Path
 
 from torins_core import __version__ as core_version
-from torins_core import geometry, glb
+from torins_core import agents, bridge, geometry, glb
 from torins_core.edit import EDIT_TOOLS, _find, run_edit_tool
 from torins_core.project import Project, ProjectError
 from torins_core.schema import validate
@@ -120,13 +121,23 @@ class Sidecar:
 
     def _watch(self) -> None:
         bad: str | None = None
+        pending: str | None = None  # hash of an uncommitted outside edit, seen once
         while not self.stop.wait(0.3):
             try:
                 with self.lock:
                     pj = self.pj
                     if pj is None or not pj.path.exists():
                         continue
+                    for req in bridge.take_requests(pj.root):
+                        if req.get("kind") == "show":
+                            self.notify("app.show", {"id": req.get("id")})
                     if pj.dirty():
+                        # An agent's tool writes then commits; only commit edits that stay put for a poll.
+                        h = hashlib.sha1(pj.path.read_bytes()).hexdigest()
+                        if h != pending:
+                            pending = h
+                            continue
+                        pending = None
                         try:
                             pj.commit_external()
                             bad = None
@@ -151,6 +162,7 @@ class Sidecar:
 
     def rpc_project_open(self, path: str) -> dict:
         self.pj, self.built_hash = Project(path), None
+        bridge.write_state(self.pj.root, None)
         if self.pj.dirty():
             self.pj.commit_external()
         return self._info()
@@ -208,8 +220,19 @@ class Sidecar:
         return {"entries": pj.log(limit), "can_undo": bool(undo), "can_redo": bool(redo)}
 
     def rpc_select_enrich(self, selection: dict) -> dict:
-        self._project()
-        return enrich(self.model or {"levels": []}, selection)
+        pj = self._project()
+        sel = enrich(self.model or {"levels": []}, selection)
+        bridge.write_state(pj.root, sel)  # agents read it with get_selection
+        return sel
+
+    def rpc_select_clear(self) -> None:
+        bridge.write_state(self._project().root, None)
+
+    def rpc_agents_list(self) -> list[dict]:
+        return [a.__dict__ for a in agents.detect()]
+
+    def rpc_agents_prepare(self, agent: str) -> dict:
+        return agents.launch_dict(agents.prepare(agent, self._project().root))
 
 
 def main() -> int:

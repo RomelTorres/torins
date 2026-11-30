@@ -69,9 +69,57 @@ try {
   const added = (await page.locator(".history li").count()) - before;
   if (added !== 1) fail(`one slider adjustment should be one history entry, got ${added}`);
   await shot(page, "3-taller");
-  await page.locator(".viewport").click({ position: { x: 5, y: 5 } }); // focus away from the slider
+  await page.locator(".bar .title").click(); // focus away from the slider (keeps the selection)
   await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
   await page.waitForFunction(() => document.querySelector(".history li")?.textContent?.startsWith("Undo:"), null, { timeout: 15000 });
+
+  // The agent dock lists the known agents.
+  const dockButtons = await page.locator(".dock-bar button").allInnerTexts();
+  if (!dockButtons.some((b) => b.includes("Claude Code")) || !dockButtons.some((b) => b.includes("OpenCode"))) fail(`agent buttons missing: ${dockButtons}`);
+
+  // Optional: a real agent in the terminal (needs it installed and logged in), e.g. TORINS_E2E_AGENT=claude
+  const agent = process.env.TORINS_E2E_AGENT;
+  if (agent) {
+    const label = { claude: "Claude Code", opencode: "OpenCode" }[agent];
+    const termText = () => page.locator(".term:visible .xterm-rows").innerText().catch(() => "");
+    const n0 = await page.locator(".history li").count();
+    if (!/^wall/i.test(await page.locator(".inspector").innerText().catch(() => ""))) fail("the wall is no longer selected");
+    await page.locator(".dock-bar button", { hasText: label }).click();
+    await page.waitForSelector(".term .xterm-rows", { timeout: 30000 });
+    // wait until the agent is ready for input; accept a first-run "trust this folder" question
+    for (let i = 0; i < 60; i++) {
+      await page.waitForTimeout(1000);
+      const t = await termText();
+      if (/trust this folder/i.test(t)) { // first run in a new folder: answer "Yes, I trust this folder" (a test project we made)
+        await page.locator(".term:visible .xterm-helper-textarea").focus();
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("Enter");
+        await page.waitForTimeout(3000);
+        continue;
+      }
+      if (i > 6 && t.trim().length > 40) break;
+    }
+    await shot(page, `5-${agent}-ready`);
+    await page.locator(".term:visible .xterm-helper-textarea").focus();
+    await page.keyboard.type("paint this wall sage green");
+    await page.waitForTimeout(300);
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(1500);
+    await shot(page, `5b-${agent}-typed`);
+    try {
+      // done when a wall finish change lands (the agent may or may not create a new material first)
+      await page.waitForFunction((n) => [...document.querySelectorAll(".history li")].slice(0, document.querySelectorAll(".history li").length - n).some((li) => li.textContent?.startsWith("wall ")), n0, { timeout: 300000 });
+    } catch (e) {
+      await shot(page, `6-${agent}-timeout`);
+      console.error("terminal:\n" + (await termText()));
+      throw e;
+    }
+    await page.waitForTimeout(4000);
+    const hist = await page.locator(".history li").allInnerTexts();
+    console.log(`${agent} edits:`, JSON.stringify(hist.slice(0, 3)));
+    if (!hist.slice(0, 3).some((h) => /^wall /.test(h))) fail(`${agent} did not paint the wall: ${hist.slice(0, 3)}`);
+    await shot(page, `6-${agent}-done`);
+  }
 
   // Timing of the build loop, core + IPC.
   const t = await page.evaluate(async () => {

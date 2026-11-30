@@ -8,14 +8,30 @@ Torins doesn't build its own agent. It hosts the agents you already use and give
 tools (an MCP server plus a live link to the app). Everything stays on your machine. The full
 plan is in [docs/plan.md](docs/plan.md).
 
+## Agents
+
+Press **+ Claude Code** or **+ OpenCode** under the 3D view. Torins starts *your* installed agent
+(your login, model and settings) in a terminal in the house's folder, connected to the
+`torins` MCP server:
+
+- edit tools: paint a room or one wall face, materials, furniture, update/remove any element,
+  undo/redo. Every change is validated and committed, and the window rebuilds by itself.
+- context tools: `get_selection` (what you clicked, incl. which room a wall face looks into),
+  so "paint **this** wall" works, and `show` (the agent points at something in the window).
+
+Only the torins tools are pre-approved; everything else follows the agent's own permissions.
+Claude Code gets `--mcp-config` + instructions on its command line; OpenCode gets an
+`opencode.json` and `AGENTS.md` in the house folder (git-ignored there). Any other MCP-capable
+agent can use the server too: `python -m torins_core.mcp_server path/to/My.house`.
+
 ## Layout
 
 | Path | What |
 |---|---|
-| `packages/core` | Python core (`torins-core`): house model schema v2, geometry (manifold3d, no Blender) and GLB export, `.house` projects with git history, edit tools, and the JSON-RPC sidecar the app talks to. |
+| `packages/core` | Python core (`torins-core`): house model schema v2, geometry (manifold3d, no Blender) and GLB export, `.house` projects with git history, edit tools, the `torins` MCP server for agents, and the JSON-RPC sidecar the app talks to. |
 | `packages/schema` | `@torins/schema`: TypeScript types generated from the core's JSON Schema, plus a validator that gives exactly the same answers. |
 | `spec/fixtures` | Shared valid and invalid models; each invalid one names the error codes both validators must report. |
-| `apps/desktop` | The Electron app: React UI, three.js viewer (orbit, walk, level cut, selection), inspector, history. |
+| `apps/desktop` | The Electron app: React UI, three.js viewer (orbit, walk, level cut, selection), inspector, history, and agent terminals (Claude Code, OpenCode). |
 | `examples` | Sample houses. |
 
 ## Develop
@@ -40,6 +56,7 @@ npm run dev -w @torins/desktop -- -- --project path/to/My.house
 (cd packages/core && uv run pytest -q && uv run ruff check .)
 npm run typecheck && npm test
 (cd apps/desktop && npm run build && node test/e2e.mjs)   # real window, UI-driven, screenshots in test-results/
+TORINS_E2E_AGENT=claude node test/e2e.mjs                  # ... plus a real agent in the terminal (or =opencode)
 ```
 
 **Ubuntu 24.04+:** Electron's sandbox helper must be owned by root, or Electron aborts with
@@ -53,6 +70,10 @@ sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
 
 Or, for local testing only, run with `ELECTRON_DISABLE_SANDBOX=1`.
 
+**Linux:** the terminal module (node-pty) is compiled on install, so `npm install` needs
+`python3`, `make` and a C++ compiler (`sudo apt install build-essential`). macOS and Windows use
+prebuilt binaries.
+
 ## Status
 
 - [x] M0: monorepo, schema v2 (provenance, migration from v1, stable error codes), shared
@@ -60,7 +81,8 @@ Or, for local testing only, run with `ELECTRON_DISABLE_SANDBOX=1`.
 - [x] M1: `.house` projects with forward-only git history (undo/redo as commits), Blender-free
       geometry (a real 3-level house rebuilds in ~120 ms), sidecar, Electron app with viewer,
       inspector sliders (live preview, one commit per adjustment), history; e2e on 3 OSes
-- [ ] M2: MCP server and terminal agents (Claude Code, OpenCode)
+- [x] M2: `torins` MCP server (edit + context tools), file-based app bridge, agent terminals
+      (xterm.js + node-pty); "paint this wall sage green" verified in Claude Code and OpenCode
 - [ ] M3: chat for ACP agents (then Codex)
 
 ## License
