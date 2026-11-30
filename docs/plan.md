@@ -286,8 +286,14 @@ every change made in the app is announced in a toast with Undo. S4c done: while 
 empty, Home shows three steps (plans and photos, by drop or dialog; the assistant: the detected
 ones, links for the missing; "Build my house" with a name from the first file). It creates the
 house, adds the files and puts the build request into the chosen agent's input; the user presses
-Enter. Still to do for S4's acceptance: a scripted run of that flow with OpenCode, and one
-outsider trying it.
+Enter. Scripted acceptance run (`test/first-run-agent.mjs`, 2026-11-30, OpenCode + local
+Qwen 3.8 27B): a PDF of the sample house's plan dropped on the first-run steps, OpenCode picked,
+Build my house; the request was in OpenCode's input 4 s after the house opened, one Enter, and
+23 min later a model to walk through: 3 of 3 rooms (areas within 4%), 8 of 9 openings, 6 of 9
+walls, a roof. The scale came out 3% large along x and 17% along y (Qwen read the y dimensions
+wrongly and said so: "wall thickness differs per axis ... the scan stretch may be the cause").
+Still open for S4: one outsider trying it. Found for later: a per-axis scale that differs by
+more than a few percent should be flagged by the scale tool itself, not left to the agent.
 
 Next up (decided 2026-11-30): the studio track S0–S4 (section 8), before M6. M5's two open items
 (a full re-extraction by an agent in the app, a second house) run alongside it, since S2 and S3
