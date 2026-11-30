@@ -68,14 +68,26 @@ jobs:
         if: always() && runner.os == 'Linux'
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -e
-          API=https://api.github.com/repos/RomelTorres/torins
-          body=$(grep -vE "dbus/|GL Driver Message|GpuControl|viz_main_impl" /tmp/e2e.log | tail -c 55000 | python3 -c 'import json,sys;print(json.dumps(sys.stdin.read()))')
-          curl -s -o /tmp/issue.json -X POST -H "Authorization: token $GITHUB_TOKEN" -H "Content-Type: application/json" \
-            -d "{\"title\":\"ci-diag: e2e log (ubuntu, run ${{ github.run_id }})\",\"body\":\"$body\"}" "$API/issues"
-          head -c 300 /tmp/issue.json
-          grep -q '"number"' /tmp/issue.json || { cat /tmp/issue.json; exit 1; }
+          python3 - <<'PY' > /tmp/payload.json
+          import json, os
+          try:
+              log = open("/tmp/e2e.log", "rb").read().decode("utf-8", "replace")
+          except FileNotFoundError:
+              log = "e2e.log missing"
+          skip = ("dbus/", "GL Driver Message", "GpuControl", "viz_main_impl")
+          lines = [l for l in log.splitlines() if not any(n in l for n in skip)]
+          body = "\n".join(lines)[-55000:]
+          print(json.dumps({"title": f"ci-diag: e2e log (ubuntu, run {os.environ['RUN_ID']})", "body": "```\n" + body + "\n```"}))
+          PY
+          curl -s -o /tmp/issue.json -w "http=%{http_code}\n" -X POST \
+            -H "Authorization: token $GITHUB_TOKEN" -H "Content-Type: application/json" \
+            -d @/tmp/payload.json \
+            "https://api.github.com/repos/RomelTorres/torins/issues"
+          head -c 400 /tmp/issue.json
+          grep -q '"number"' /tmp/issue.json || { echo "ISSUE POST FAILED"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         if: always()
