@@ -6,6 +6,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js";
 import type { House } from "@torins/schema";
 import { applyMaterial, type TexSet } from "./materials";
+import { WebGLPathTracer } from "three-gpu-pathtracer";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
@@ -119,6 +120,10 @@ export class Viewer {
       this.onSources?.([...this.sources]);
     }
   }
+  private tracer: WebGLPathTracer | null = null;
+  private tracerScene = 0; // bumped when the model changes during a photo
+  private skyEquirect: THREE.Texture | null = null; // the sky as loaded: what the path tracer lights with
+  private skyPmrem: THREE.Texture | null = null;
   showRoof = true;
   cutLevel = "";
   walking = false;
@@ -152,6 +157,7 @@ export class Viewer {
     this.orbit = new OrbitControls(this.camera, r.domElement);
     this.orbit.enableDamping = true;
     this.orbit.maxPolarAngle = Math.PI * 0.495;
+    this.orbit.addEventListener("change", () => this.tracer?.updateCamera());
     this.walk = new PointerLockControls(this.camera, r.domElement);
     this.walk.addEventListener("lock", () => this.events.mode("walk", true));
     this.walk.addEventListener("unlock", () => this.events.mode(this.walking ? "walk" : "orbit", false));
@@ -183,6 +189,7 @@ export class Viewer {
     removeEventListener("keydown", this.onKey);
     removeEventListener("keyup", this.onKeyUp);
     this.walk.unlock();
+    this.tracer?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -229,6 +236,65 @@ export class Viewer {
     if (frame) this.frameAll();
     this.applyVisibility();
     if (keep) this.reselect(keep.kind, keep.id);
+    if (this.tracer) void this.photoScene();
+  }
+
+  // ------------------------------------------------------------------ photo mode (path traced)
+  get photoOn(): boolean {
+    return !!this.tracer;
+  }
+
+  /** Samples so far (a picture gets clean around 100-300). */
+  get photoSamples(): number {
+    return Math.floor(this.tracer?.samples ?? 0);
+  }
+
+  /** Path-trace the current view: light bounces, soft shadows, true reflections. Moving the camera starts it again. */
+  async startPhoto(): Promise<void> {
+    if (this.tracer) return;
+    if (this.walking) this.stopWalk();
+    const pt = new WebGLPathTracer(this.renderer);
+    pt.tiles.set(2, 2);
+    pt.bounces = 6;
+    pt.transmissiveBounces = 4;
+    pt.filterGlossyFactor = 0.5;
+    pt.minSamples = 1;
+    pt.renderDelay = 0;
+    pt.fadeDuration = 300;
+    pt.dynamicLowRes = true;
+    this.tracer = pt;
+    this.highlight.visible = false;
+    this.headlamp.visible = false; // a photo is lit by the sky and the sun only
+    await this.photoScene();
+  }
+
+  private async photoScene(): Promise<void> {
+    const pt = this.tracer;
+    if (!pt) return;
+    const n = ++this.tracerScene;
+    for (const f of this.flashes) this.scene.remove(f.box);
+    this.flashes = [];
+    this.highlight.visible = false;
+    // the tracer samples the sky as it was loaded (it cannot read the viewer's prefiltered one)
+    if (this.skyEquirect) this.scene.environment = this.skyEquirect;
+    await new Promise((r) => setTimeout(r, 0)); // let the "preparing" note show
+    if (n !== this.tracerScene || this.tracer !== pt) return;
+    pt.setScene(this.scene, this.camera); // a house's BVH builds in well under a second; no worker needed
+    pt.reset();
+  }
+
+  stopPhoto(): void {
+    this.tracer?.dispose();
+    this.tracer = null;
+    if (this.skyPmrem) this.scene.environment = this.skyPmrem;
+    this.headlamp.visible = true;
+    this.highlight.visible = !!this.selected;
+  }
+
+  /** The picture as PNG bytes (the path-traced one in photo mode). */
+  async picture(): Promise<Blob> {
+    if (!this.tracer) this.composer.render();
+    return await new Promise((ok, no) => this.renderer.domElement.toBlob((b) => (b ? ok(b) : no(new Error("no picture"))), "image/png"));
   }
 
   // ------------------------------------------------------------------ real materials and the sky
@@ -279,7 +345,10 @@ export class Viewer {
         });
       });
     await Promise.all(loading);
-    if (loading.length && !this.disposed) this.reapply();
+    if (loading.length && !this.disposed) {
+      this.reapply();
+      if (this.tracer) void this.photoScene();
+    }
   }
 
   /** Connect the viewer to the asset source; loads the sky and the paint base. */
@@ -318,8 +387,11 @@ export class Viewer {
     const pm = new THREE.PMREMGenerator(this.renderer);
     const env = pm.fromEquirectangular(t).texture;
     pm.dispose();
-    this.scene.environment?.dispose();
-    this.scene.environment = env;
+    this.skyPmrem?.dispose();
+    this.skyPmrem = env;
+    this.skyEquirect = t;
+    if (!this.tracer) this.scene.environment = env;
+    else this.scene.environment = t;
     this.scene.environmentIntensity = 1.0;
     (this.scene.background as THREE.Texture | null)?.dispose?.();
     this.scene.background = t;
@@ -572,6 +644,7 @@ export class Viewer {
 
   // ------------------------------------------------------------------ walking
   startWalk(at?: THREE.Vector3): void {
+    if (this.tracer) this.stopPhoto();
     if (!this.root || !this.house) return;
     if (at) {
       this.camera.position.set(at.x, at.y + EYE, at.z);
@@ -691,6 +764,7 @@ export class Viewer {
         this.flashes = [];
       }
     }
-    this.composer.render();
+    if (this.tracer) this.tracer.renderSample();
+    else this.composer.render();
   }
 }

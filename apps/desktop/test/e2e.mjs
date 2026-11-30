@@ -271,6 +271,14 @@ try {
     await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, wallSel, { timeout: 5000 });
     console.log("real floor: ok");
   }
+  // photo mode: a few path-traced passes, then back (not on CI: software GL there)
+  if (!process.env.CI) {
+    await page.locator(tid("tool-photo")).click();
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid="photo-bar"]')?.dataset.samples) >= 4, null, { timeout: 60000 });
+    await page.locator(tid("tool-photo")).click();
+    await page.waitForSelector(tid("photo-bar"), { state: "detached", timeout: 5000 });
+    console.log("photo: ok");
+  }
 
   // Mark-up: box around the middle of the view (show centred the wall there), send it. Without an
   // agent the mark-up is still stored; the dock says no agent is installed.

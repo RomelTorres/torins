@@ -55,6 +55,7 @@
 .viewport { position: absolute; inset: 0; }
 .viewport canvas { display: block; }
 .swatch.real { background: var(--surface-3) center / 200% no-repeat; }
+.photo-bar { display: flex; align-items: center; gap: 10px; pointer-events: auto; }
 .credit { position: absolute; right: 10px; top: 10px; font-size: 11px; color: var(--ink-3); background: color-mix(in srgb, var(--surface) 70%, transparent); padding: 1px 6px; border-radius: var(--r-1, 4px); pointer-events: none; }
 .crosshair { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: none;
   border: 2px solid rgba(255,255,255,.85); border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.4); }

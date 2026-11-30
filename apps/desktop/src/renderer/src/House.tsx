@@ -1,5 +1,5 @@
 // One house: the 3D view, drawings and sources, the selection and history, and the assistant.
-import { Box, Check, DraftingCompass, Footprints, House as HouseIcon, Images, Keyboard, Monitor, Moon, PanelRight, PenLine, Redo2, Rotate3d, Settings, Sun, Undo2 } from "lucide-react";
+import { Aperture, Box, Check, Download, DraftingCompass, Footprints, House as HouseIcon, Images, Keyboard, Monitor, Moon, PanelRight, PenLine, Redo2, Rotate3d, Settings, Sun, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { House as Model } from "@torins/schema";
 import type { HistoryLog, ProjectInfo, Selection } from "../../shared/ipc";
@@ -30,6 +30,32 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
   const [sel, setSel] = useState<Selection | null>(null);
   const [credits, setCredits] = useState<string[]>([]);
   const assetFailShown = useRef(false);
+  const [photo, setPhoto] = useState<number | null>(null); // samples so far while in photo mode
+  useEffect(() => {
+    if (photo === null) return;
+    const id = setInterval(() => setPhoto(viewer.current?.photoOn ? viewer.current.photoSamples : null), 500);
+    return () => clearInterval(id);
+  }, [photo === null]);
+  const togglePhoto = () => {
+    const v = viewer.current;
+    if (!v) return;
+    if (v.photoOn) {
+      v.stopPhoto();
+      setPhoto(null);
+    } else {
+      setPhoto(0);
+      v.startPhoto().catch((e) => { v.stopPhoto(); setPhoto(null); failed(String(e)); });
+    }
+  };
+  const savePicture = async () => {
+    const b = await viewer.current?.picture();
+    if (!b) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(b);
+    a.download = `${house.name || "House"}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  };
   const [log, setLog] = useState<HistoryLog | null>(null);
   const [status, setStatus] = useState<Status>({ tone: "ok", text: t("status.saved"), detail: t("status.built", { ms: project.ms }) });
   const [invalid, setInvalid] = useState<string | null>(null);
@@ -364,12 +390,18 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
             {mode.mode === "walk" && <div className="crosshair" />}
             {view === "3d" && !marking && (
               <>
-                <div className="hint">{t(hint)}</div>
+                {photo === null ? <div className="hint">{t(hint)}</div> : (
+                  <div className="hint photo-bar" data-testid="photo-bar" data-samples={photo}>
+                    <span>{photo < 1 ? t("photo.preparing") : t("photo.samples", { n: photo })}</span>
+                    <Button size="small" icon={Download} onClick={() => void savePicture()} testid="photo-save">{t("photo.save")}</Button>
+                  </div>
+                )}
                 <div className="view-tools" data-testid="view-tools">
                   <Button variant="ghost" icon={Rotate3d} selected={mode.mode === "orbit"} tip={t("tools.overview.tip")} testid="tool-overview"
                     onClick={() => { viewer.current?.stopWalk(); viewer.current?.frameAll(); }}>{t("tools.overview")}</Button>
                   <Button variant="ghost" icon={Footprints} selected={mode.mode === "walk"} tip={t("tools.walk.tip")} testid="tool-walk"
-                    onClick={() => { setCut(""); setRoof(true); viewer.current?.startWalk(); }}>{t("tools.walk")}</Button>
+                    onClick={() => { viewer.current?.stopPhoto(); setPhoto(null); setCut(""); setRoof(true); viewer.current?.startWalk(); }}>{t("tools.walk")}</Button>
+                  <Button variant="ghost" icon={Aperture} selected={photo !== null} tip={t("tools.photo.tip")} testid="tool-photo" onClick={togglePhoto}>{t("tools.photo")}</Button>
                   <span className="sep" />
                   {levels.length > 0 && (
                     <div className="seg flat" role="group" aria-label={t("tools.levels")}>

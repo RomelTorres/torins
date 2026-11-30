@@ -48,6 +48,15 @@ try {
     await page.waitForTimeout(800);
     await page.locator(".viewport").screenshot({ path: join(out, `${prefix}-${k}.png`) });
   }
+  // photo mode from the last outside view: wait for enough passes, time it
+  if (process.env.PHOTO !== "0") {
+    await page.locator('[data-testid="tool-photo"]').click();
+    const p0 = Date.now();
+    await page.waitForFunction((n) => (window.__viewer.photoSamples ?? 0) >= n, Number(process.env.PHOTO || 64), { timeout: 600000, polling: 1000 });
+    console.log("photo:", await page.evaluate(() => window.__viewer.photoSamples), "passes in", Date.now() - p0, "ms");
+    await page.locator(".viewport").screenshot({ path: join(out, `${prefix}-photo.png`) });
+    await page.locator('[data-testid="tool-photo"]').click();
+  }
   // inside: the largest room on the lowest level with rooms, eye height, looking across it
   const inside = await page.evaluate(() => {
     const h = window.__viewer.house;
