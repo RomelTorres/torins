@@ -313,7 +313,7 @@ function Inspector(props: {
   const found = findElement(house, sel.id);
   const level = house.levels.find((l) => l.id === sel.level);
   const where = sel.face_room ? `face in ${sel.room_name || sel.face_room}` : sel.room ? `in ${sel.room_name || sel.room}` : "";
-  const fields = FIELDS[sel.kind] ?? [];
+  const fields = (FIELDS[sel.kind] ?? []).filter((f) => !f.ifPresent || found?.el?.[f.key] != null);
   const el = found?.el;
   const value = (f: FieldSpec): number => {
     const v = el?.[f.key];
@@ -335,6 +335,7 @@ function Inspector(props: {
           onCommit={(v) => props.onCommit(sel.id, { [f.key]: v })} />
       ))}
       {sel.kind === "stair" && <StairChecks id={sel.id} house={house} />}
+      {sel.kind === "roof" && typeof el?.kind === "string" && el.kind !== "face" && <p className="muted">{el.kind} roof</p>}
       {!fields.length && el && <p className="muted">Send it to an agent to change it.</p>}
     </div>
   );

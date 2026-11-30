@@ -46,6 +46,13 @@ VALID = {
     "with_roof_and_provenance": mutate(lambda d: (
         d.update(roofs=[{"id": "roof", "points": [[0, 0, 2.6], [5, 0, 2.6], [5, 2, 4.0], [0, 2, 4.0]]}]),
         L(d)["walls"][0].update(source={"kind": "plan", "ref": "p1 px[100,600]", "confidence": 0.9}))),
+    "parametric_roofs": mutate(lambda d: d.update(roofs=[
+        {"id": "gable", "kind": "gable", "outline": [[-0.3, -0.3], [5.3, -0.3], [5.3, 4.3], [-0.3, 4.3]], "eave_z": 2.6, "pitch_deg": 40},
+        {"id": "asym", "kind": "gable", "outline": [[6, 0], [9, 0], [9, 4], [6, 4]], "eave_z": 2.6, "eave_z2": 3.2,
+         "ridge_z": 5.0, "ridge_at": 2.5},
+        {"id": "hip", "kind": "hip", "outline": [[10, 0], [16, 0], [16, 4], [10, 4]], "eave_z": 2.6, "pitch_deg": 30},
+        {"id": "shed", "kind": "shed", "outline": [[0, -3], [5, -3], [5, -1], [0, -1]], "eave_z": 2.4, "eave_z2": 2.6},
+        {"id": "flat", "kind": "flat", "outline": [[0, 5], [3, 5], [3, 8], [0, 8]], "eave_z": 2.9}])),
     "custom_material": mutate(lambda d: (
         d.update(materials={"sage": {"base_color": "#9fb59a", "pattern": "none"}}),
         L(d)["walls"][0].update(finish={"left": "sage", "right": "brick_red"}))),
@@ -60,6 +67,12 @@ INVALID = {
     "zero_length": (["zero_length"], lambda d: L(d)["walls"].append({"id": "dot", "start": [1, 1], "end": [1, 1]})),
     "roof_vertical": (["roof_vertical"], lambda d: d.update(roofs=[{"id": "r", "points": [[0, 0, 0], [5, 0, 0], [5, 0, 3], [0, 0, 3]]}])),
     "roof_not_planar": (["roof_not_planar"], lambda d: d.update(roofs=[{"id": "r", "points": [[0, 0, 3], [5, 0, 3], [5, 3, 5], [0, 3, 6]]}])),
+    "roof_gable_no_pitch": (["roof_params"], lambda d: d.update(roofs=[
+        {"id": "r", "kind": "gable", "outline": [[0, 0], [5, 0], [5, 4], [0, 4]], "eave_z": 2.6}])),
+    "roof_not_rectangle": (["roof_params"], lambda d: d.update(roofs=[
+        {"id": "r", "kind": "hip", "outline": [[0, 0], [5, 0], [6, 4], [0, 4]], "eave_z": 2.6, "pitch_deg": 30}])),
+    "roof_ridge_below_eaves": (["roof_params"], lambda d: d.update(roofs=[
+        {"id": "r", "kind": "gable", "outline": [[0, 0], [5, 0], [5, 4], [0, 4]], "eave_z": 3.0, "ridge_z": 2.5}])),
     "structure_negative_thickness": (["structure"], lambda d: L(d)["walls"][0].update(thickness=-1)),
     "structure_unknown_field": (["structure"], lambda d: L(d)["walls"][0].update(colour="red")),
     "structure_bad_color": (["structure"], lambda d: d.update(materials={"x": {"base_color": "red"}})),

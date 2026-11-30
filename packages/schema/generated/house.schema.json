@@ -727,8 +727,34 @@
     },
     "Roof": {
       "additionalProperties": false,
-      "description": "One planar roof face, given by its top surface as a 3D polygon (absolute z).\n\nA gable roof is two faces and a valley is two faces that meet. Walls and\nceilings that reach above the roof's underside are trimmed to it, so gable\nwalls can simply be modelled taller than the roof.",
+      "description": "A roof: parametric (gable, hip, shed, flat over a rectangular ``outline``) or one\nhand-made planar face (``kind = \"face\"``, its top surface as 3D ``points``).\n\nWalls and ceilings that reach above a roof's underside are trimmed to it, so gable walls can\nsimply be modelled taller than the roof. See roofs.py for the parameters.",
       "properties": {
+        "eave_z": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Height of the top surface at the eaves along outline[0]-outline[1]",
+          "title": "Eave Z"
+        },
+        "eave_z2": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "gable/shed: eave height along outline[2]-outline[3]",
+          "title": "Eave Z2"
+        },
         "edge_material": {
           "default": "frame_white",
           "minLength": 1,
@@ -764,6 +790,18 @@
           "title": "Id",
           "type": "string"
         },
+        "kind": {
+          "default": "face",
+          "enum": [
+            "face",
+            "gable",
+            "hip",
+            "shed",
+            "flat"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
         "material": {
           "default": "roof_tile",
           "minLength": 1,
@@ -771,26 +809,119 @@
           "title": "Material",
           "type": "string"
         },
+        "outline": {
+          "anyOf": [
+            {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "parametric: plan rectangle the roof covers, overhangs included",
+          "title": "Outline"
+        },
+        "pitch2_deg": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 80,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "gable: pitch of the other side",
+          "title": "Pitch2 Deg"
+        },
+        "pitch_deg": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 80,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pitch Deg"
+        },
         "points": {
-          "items": {
-            "maxItems": 3,
-            "minItems": 3,
-            "prefixItems": [
-              {
-                "type": "number"
+          "anyOf": [
+            {
+              "items": {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
               },
-              {
-                "type": "number"
-              },
-              {
-                "type": "number"
-              }
-            ],
-            "type": "array"
-          },
-          "minItems": 3,
-          "title": "Points",
-          "type": "array"
+              "minItems": 3,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "face: top surface polygon (absolute z)",
+          "title": "Points"
+        },
+        "ridge_at": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "gable with ridge_z: ridge distance from outline[0]-outline[1]",
+          "title": "Ridge At"
+        },
+        "ridge_z": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "gable/hip: ridge height (instead of pitch_deg)",
+          "title": "Ridge Z"
         },
         "source": {
           "anyOf": [
@@ -826,8 +957,7 @@
         }
       },
       "required": [
-        "id",
-        "points"
+        "id"
       ],
       "title": "Roof",
       "type": "object"

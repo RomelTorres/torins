@@ -12,7 +12,7 @@ import math
 
 import numpy as np
 
-from torins_core import stairs
+from torins_core import roofs, stairs
 from torins_core.project import Project, ProjectError
 from torins_core.schema import DEFAULT_MATERIALS
 from torins_core.tools import ToolError, ToolResult, run_tool
@@ -407,6 +407,90 @@ def redo(pj: Project) -> ToolResult:
         raise ToolError(str(e)) from e
 
 
+def _new_id(m: dict, want: str) -> str:
+    try:
+        _find(m, want)
+    except ToolError:
+        return want
+    raise ToolError(f"id {want!r} is already used")
+
+
+def add_roof(
+    pj: Project,
+    roof_id: str,
+    kind: str,
+    outline: list[list[float]],
+    eave_z: float,
+    pitch_deg: float | None = None,
+    eave_z2: float | None = None,
+    pitch2_deg: float | None = None,
+    ridge_z: float | None = None,
+    ridge_at: float | None = None,
+    material_id: str = "roof_tile",
+    thickness: float = 0.3,
+) -> ToolResult:
+    """Add a roof over a rectangle. kind: gable | hip | shed | flat. outline = 4 plan corners [x, y]
+    in order, overhangs included (~0.3-0.5 m past the walls). eave_z = height of the roof's top at
+    the eaves (wall top + a little). gable: ridge parallel to outline[0]->outline[1], given by
+    pitch_deg (typical 30-50) or ridge_z (+ ridge_at, its distance from that side); eave_z2 /
+    pitch2_deg for an asymmetric one. hip: pitch_deg (20-35) on all sides. shed: pitch_deg (3-15)
+    rising from side 0-1, or eave_z2. flat: just eave_z (use material roof_flat). Walls below are
+    trimmed to the roof, so gable walls can be taller."""
+    m = pj.load()
+    _mat(m, material_id)
+    rf = {"id": _new_id(m, roof_id), "kind": kind, "outline": outline, "eave_z": eave_z, "material": material_id, "thickness": thickness}
+    for k, v in (("pitch_deg", pitch_deg), ("eave_z2", eave_z2), ("pitch2_deg", pitch2_deg), ("ridge_z", ridge_z), ("ridge_at", ridge_at)):
+        if v is not None:
+            rf[k] = v
+    try:
+        info = roofs.describe(rf)
+    except roofs.RoofError as e:
+        raise ToolError(str(e)) from e
+    m.setdefault("roofs", []).append(rf)
+    _save(pj, m, f"add {kind} roof {rf['id']}")
+    return ToolResult(f"added {kind} roof {rf['id']}: ridge/top {info['top_z']} m, pitch {info['pitch_deg']} deg")
+
+
+def add_stair(
+    pj: Project,
+    level_id: str,
+    stair_id: str,
+    path: list[list[float]],
+    rise: float,
+    steps: int,
+    width: float = 0.9,
+    turn: str = "winders",
+    style: str = "open",
+    railing: str = "right",
+    tread_material_id: str = "floor_oak",
+) -> ToolResult:
+    """Add a stair going up from a level by ``rise`` (to the next level's floor). path = walking
+    line (centre) bottom to top as plan points [x, y]; one point per corner (an L has 3 points, a U
+    4). It covers one going per riser and ends one going onto the upper floor, so its length should
+    be about steps x 0.26 m. steps = number of risers (rise / 0.18). turn at corners: winders |
+    landing. style: open | solid. railing: none | left | right | both (seen walking up). Then call
+    fit_stair_well so the floor above gets its opening, and check_stair."""
+    m = pj.load()
+    _mat(m, tread_material_id)
+    lv = next((lv for lv in m["levels"] if lv["id"] == level_id), None)
+    if lv is None:
+        raise ToolError(f"no level {level_id!r}")
+    st = {
+        "id": _new_id(m, stair_id),
+        "path": path,
+        "rise": rise,
+        "steps": steps,
+        "width": width,
+        "turn": turn,
+        "style": style,
+        "railing": railing,
+        "tread_material": tread_material_id,
+    }
+    lv.setdefault("stairs", []).append(st)
+    _save(pj, m, f"add stair {st['id']} on {level_id}")
+    return ToolResult(f"added stair {st['id']}\n" + stairs.checks_text(st, lv, m))
+
+
 def _stair(m: dict, stair_id: str):
     coll, st, lv = _find(m, stair_id)
     if coll != "stairs":
@@ -459,6 +543,8 @@ EDIT_TOOLS = {
         add_furniture,
         update_element,
         remove_element,
+        add_roof,
+        add_stair,
         check_stair,
         fit_stair_well,
         undo,

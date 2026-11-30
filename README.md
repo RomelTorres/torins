@@ -95,6 +95,10 @@ prebuilt binaries.
       (xterm.js + node-pty); "paint this wall sage green" verified in Claude Code and OpenCode
 - [x] M3: Send to agent (selection), mark-up, `say` summaries, resume, change highlights, agent
       settings; Codex and Gemini CLI configured (untested). Terminal stays the main path (no ACP).
+- [x] M4: parametric stairs (winders or landings, stringers, rounded handrail; riser / going /
+      2R+G / winder / headroom checks; stair wells fitted from the treads) and parametric roofs
+      (gable incl. asymmetric, hip, shed, flat; ridge tiles). Reference house migrated.
+      Later: a "surfaces" model (separate wall/floor finishes per area).
 
 ## License
 

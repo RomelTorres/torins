@@ -142,16 +142,26 @@ class Level(_Model):
 
 
 class Roof(_Model):
-    """One planar roof face, given by its top surface as a 3D polygon (absolute z).
+    """A roof: parametric (gable, hip, shed, flat over a rectangular ``outline``) or one
+    hand-made planar face (``kind = "face"``, its top surface as 3D ``points``).
 
-    A gable roof is two faces and a valley is two faces that meet. Walls and
-    ceilings that reach above the roof's underside are trimmed to it, so gable
-    walls can simply be modelled taller than the roof.
+    Walls and ceilings that reach above a roof's underside are trimmed to it, so gable walls can
+    simply be modelled taller than the roof. See roofs.py for the parameters.
     """
 
     id: Id
     source: Provenance | None = Field(None, description="Provenance of this element")
-    points: list[Point3] = Field(..., min_length=3)
+    kind: Literal["face", "gable", "hip", "shed", "flat"] = "face"
+    points: list[Point3] | None = Field(None, min_length=3, description="face: top surface polygon (absolute z)")
+    outline: list[Point] | None = Field(
+        None, min_length=4, max_length=4, description="parametric: plan rectangle the roof covers, overhangs included"
+    )
+    eave_z: float | None = Field(None, description="Height of the top surface at the eaves along outline[0]-outline[1]")
+    eave_z2: float | None = Field(None, description="gable/shed: eave height along outline[2]-outline[3]")
+    pitch_deg: float | None = Field(None, gt=0, lt=80)
+    pitch2_deg: float | None = Field(None, gt=0, lt=80, description="gable: pitch of the other side")
+    ridge_z: float | None = Field(None, description="gable/hip: ridge height (instead of pitch_deg)")
+    ridge_at: float | None = Field(None, gt=0, description="gable with ridge_z: ridge distance from outline[0]-outline[1]")
     thickness: float = Field(0.3, gt=0, le=1.0)
     material: Id = "roof_tile"
     underside_material: Id = "wood_panel"
@@ -161,7 +171,7 @@ class Roof(_Model):
 
     @property
     def normal(self) -> tuple[float, float, float]:
-        p = self.points
+        p = self.points or [[0, 0, 0], [1, 0, 0], [0, 1, 0]]
         nx = ny = nz = 0.0
         for i in range(len(p)):  # Newell's method: robust for any planar polygon
             a, b = p[i], p[(i + 1) % len(p)]
@@ -369,6 +379,17 @@ class House(_Model):
             claim(rf.id, "roof")
             for m_ in (rf.material, rf.underside_material, rf.edge_material):
                 mat(m_, f"roof {rf.id}")
+            if rf.kind != "face":
+                try:
+                    from torins_core.roofs import faces
+
+                    faces(rf.model_dump())
+                except ValueError as e:
+                    errors.append(f"[roof_params] roof {rf.id}: {e}")
+                continue
+            if not rf.points:
+                errors.append(f"[roof_params] roof {rf.id}: a face roof needs points")
+                continue
             n = rf.normal
             if abs(n[2]) < 0.05:
                 errors.append(f"[roof_vertical] roof {rf.id}: face is vertical (use a wall)")

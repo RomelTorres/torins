@@ -1,0 +1,247 @@
+{
+ "schema_version": 2,
+ "name": "One room",
+ "levels": [
+  {
+   "id": "L0",
+   "name": "Ground",
+   "elevation": 0,
+   "wall_height": 2.6,
+   "walls": [
+    {
+     "id": "s",
+     "start": [
+      0,
+      0
+     ],
+     "end": [
+      5,
+      0
+     ],
+     "thickness": 0.3
+    },
+    {
+     "id": "e",
+     "start": [
+      5,
+      0
+     ],
+     "end": [
+      5,
+      4
+     ],
+     "thickness": 0.3
+    },
+    {
+     "id": "n",
+     "start": [
+      5,
+      4
+     ],
+     "end": [
+      0,
+      4
+     ],
+     "thickness": 0.3
+    },
+    {
+     "id": "w",
+     "start": [
+      0,
+      4
+     ],
+     "end": [
+      0,
+      0
+     ],
+     "thickness": 0.3
+    }
+   ],
+   "openings": [
+    {
+     "id": "door",
+     "wall_id": "s",
+     "type": "door",
+     "offset": 1.0,
+     "width": 0.9,
+     "height": 2.1
+    },
+    {
+     "id": "win",
+     "wall_id": "n",
+     "type": "window",
+     "offset": 2.5,
+     "width": 1.2,
+     "height": 1.2,
+     "sill_height": 0.9
+    }
+   ],
+   "rooms": [
+    {
+     "id": "room",
+     "name": "Room",
+     "polygon": [
+      [
+       0,
+       0
+      ],
+      [
+       5,
+       0
+      ],
+      [
+       5,
+       4
+      ],
+      [
+       0,
+       4
+      ]
+     ]
+    }
+   ],
+   "furniture": [
+    {
+     "id": "table",
+     "room_id": "room",
+     "kind": "table",
+     "description": "table",
+     "position": [
+      2.5,
+      2,
+      0
+     ],
+     "size": [
+      1.6,
+      0.9,
+      0.75
+     ],
+     "material": "floor_oak"
+    }
+   ]
+  }
+ ],
+ "roofs": [
+  {
+   "id": "gable",
+   "kind": "gable",
+   "outline": [
+    [
+     -0.3,
+     -0.3
+    ],
+    [
+     5.3,
+     -0.3
+    ],
+    [
+     5.3,
+     4.3
+    ],
+    [
+     -0.3,
+     4.3
+    ]
+   ],
+   "eave_z": 2.6,
+   "pitch_deg": 40
+  },
+  {
+   "id": "asym",
+   "kind": "gable",
+   "outline": [
+    [
+     6,
+     0
+    ],
+    [
+     9,
+     0
+    ],
+    [
+     9,
+     4
+    ],
+    [
+     6,
+     4
+    ]
+   ],
+   "eave_z": 2.6,
+   "eave_z2": 3.2,
+   "ridge_z": 5.0,
+   "ridge_at": 2.5
+  },
+  {
+   "id": "hip",
+   "kind": "hip",
+   "outline": [
+    [
+     10,
+     0
+    ],
+    [
+     16,
+     0
+    ],
+    [
+     16,
+     4
+    ],
+    [
+     10,
+     4
+    ]
+   ],
+   "eave_z": 2.6,
+   "pitch_deg": 30
+  },
+  {
+   "id": "shed",
+   "kind": "shed",
+   "outline": [
+    [
+     0,
+     -3
+    ],
+    [
+     5,
+     -3
+    ],
+    [
+     5,
+     -1
+    ],
+    [
+     0,
+     -1
+    ]
+   ],
+   "eave_z": 2.4,
+   "eave_z2": 2.6
+  },
+  {
+   "id": "flat",
+   "kind": "flat",
+   "outline": [
+    [
+     0,
+     5
+    ],
+    [
+     3,
+     5
+    ],
+    [
+     3,
+     8
+    ],
+    [
+     0,
+     8
+    ]
+   ],
+   "eave_z": 2.9
+  }
+ ]
+}

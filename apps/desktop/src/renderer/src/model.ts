@@ -26,6 +26,8 @@ export interface FieldSpec {
   max: number;
   step: number;
   unit: string;
+  /** only offer it when the element has this field (e.g. a roof's pitch or ridge height) */
+  ifPresent?: boolean;
 }
 
 /** Fields the inspector offers per element kind (the selection kind from the viewer). */
@@ -50,5 +52,12 @@ export const FIELDS: Record<string, FieldSpec[]> = {
   ],
   door_leaf: [{ key: "open_angle_deg", label: "Opening", min: 0, max: 120, step: 5, unit: "°" }],
   furniture: [{ key: "rotation_deg", label: "Rotation", min: 0, max: 359, step: 1, unit: "°" }],
-  roof: [{ key: "thickness", label: "Thickness", min: 0.1, max: 0.6, step: 0.01, unit: "m" }],
+  roof: [
+    { key: "pitch_deg", label: "Pitch", min: 5, max: 65, step: 0.5, unit: "°", ifPresent: true },
+    { key: "pitch2_deg", label: "Pitch (back)", min: 5, max: 65, step: 0.5, unit: "°", ifPresent: true },
+    { key: "ridge_z", label: "Ridge", min: 2, max: 15, step: 0.05, unit: "m", ifPresent: true },
+    { key: "eave_z", label: "Eaves", min: 0, max: 12, step: 0.05, unit: "m", ifPresent: true },
+    { key: "eave_z2", label: "Eaves (back)", min: 0, max: 12, step: 0.05, unit: "m", ifPresent: true },
+    { key: "thickness", label: "Thickness", min: 0.1, max: 0.6, step: 0.01, unit: "m" },
+  ],
 };

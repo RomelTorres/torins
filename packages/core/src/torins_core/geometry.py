@@ -22,6 +22,9 @@ from dataclasses import dataclass, field
 import manifold3d as mf
 import numpy as np
 
+from torins_core.roofs import faces as roof_faces
+from torins_core.roofs import ridges as roof_ridges
+
 TOL = 0.02  # m: endpoint snapping tolerance for wall junctions
 FRAME_W = 0.05  # window/door frame profile width
 WALL_EDGE = "wall_edge"
@@ -705,12 +708,23 @@ def build(house: dict) -> list[Part]:
     # Roofs and panels; roofs trim the walls and ceilings below them.
     cutters = []
     for rf in house.get("roofs", []):
-        slab, cutter, n = roof_meshes(rf)
-        parts.append(roof_part(rf, slab, n))
-        xs += [p[0] for p in rf["points"]]
-        ys += [p[1] for p in rf["points"]]
-        if cutter is not None and len(cutter.tris):
-            cutters.append((cutter, bbox(cutter)))
+        whole = Part("roof", rf["id"], "", {"hg_roof_kind": rf.get("kind") or "face"})
+        for face in roof_faces(rf):
+            frf = {**rf, "points": face}
+            slab, cutter, n = roof_meshes(frf)
+            for mat, tris in roof_part(frf, slab, n).groups.items():
+                for t in tris:
+                    whole.add(mat, t)
+            xs += [p[0] for p in face]
+            ys += [p[1] for p in face]
+            if cutter is not None and len(cutter.tris):
+                cutters.append((cutter, bbox(cutter)))
+        for a3, b3 in roof_ridges(rf):  # ridge tiles cover the seam where faces meet
+            lift = np.array([0, 0, 0.05])
+            m = beam(np.asarray(a3) + lift, np.asarray(b3) + lift, 0.2)
+            if m:
+                whole.add(rf.get("material") or "roof_tile", m.soup())
+        parts.append(whole)
     for pn in house.get("panels", []):
         parts.append(panel_part(pn))
 

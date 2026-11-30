@@ -1,0 +1,101 @@
+import math
+
+import pytest
+
+from torins_core import geometry, roofs
+from torins_core.schema import validate
+
+
+def gable(**kw):
+    return {"id": "g", "kind": "gable", "outline": [[0, 0], [8, 0], [8, 6], [0, 6]], "eave_z": 3.0, **kw}
+
+
+def test_symmetric_gable_from_pitch():
+    f = roofs.faces(gable(pitch_deg=45))
+    assert len(f) == 2
+    ridge = f[0][2]
+    assert ridge[1] == pytest.approx(3.0) and ridge[2] == pytest.approx(6.0)  # 3 m across at 45 degrees
+    assert roofs.describe(gable(pitch_deg=45))["pitch_deg"] == [45.0, 45.0]
+
+
+def test_asymmetric_gable_from_ridge():
+    f = roofs.faces(gable(eave_z2=4.0, ridge_z=7.0, ridge_at=2.0))
+    assert f[0][2][1] == pytest.approx(2.0) and f[0][2][2] == pytest.approx(7.0)
+    p = roofs.describe(gable(eave_z2=4.0, ridge_z=7.0, ridge_at=2.0))["pitch_deg"]
+    assert p[0] == pytest.approx(math.degrees(math.atan(4 / 2)), abs=0.1)
+    assert p[1] == pytest.approx(math.degrees(math.atan(3 / 4)), abs=0.1)
+
+
+def test_hip_and_pyramid():
+    hip = {"id": "h", "kind": "hip", "outline": [[0, 0], [10, 0], [10, 6], [0, 6]], "eave_z": 3, "pitch_deg": 30}
+    f = roofs.faces(hip)
+    assert [len(x) for x in f] == [4, 3, 4, 3]
+    assert len(roofs.ridges(hip)) == 5
+    pyr = dict(hip, outline=[[0, 0], [6, 0], [6, 6], [0, 6]])
+    assert [len(x) for x in roofs.faces(pyr)] == [3, 3, 3, 3]
+
+
+def test_shed_flat_and_errors():
+    shed = {"id": "s", "kind": "shed", "outline": [[0, 0], [4, 0], [4, 3], [0, 3]], "eave_z": 2.4, "pitch_deg": 10}
+    assert roofs.faces(shed)[0][2][2] == pytest.approx(2.4 + 3 * math.tan(math.radians(10)), abs=1e-3)
+    with pytest.raises(roofs.RoofError):
+        roofs.faces(gable())  # neither pitch nor ridge
+    with pytest.raises(roofs.RoofError):
+        roofs.faces(gable(ridge_z=2.0))  # ridge below the eaves
+    with pytest.raises(roofs.RoofError):
+        roofs.faces({"id": "x", "kind": "flat", "outline": [[0, 0], [4, 0], [5, 3], [0, 3]], "eave_z": 3})
+
+
+def test_parametric_roof_builds_and_trims_walls():
+    house = {
+        "schema_version": 2,
+        "name": "Roof test",
+        "levels": [
+            {
+                "id": "L0",
+                "elevation": 0,
+                "wall_height": 6.0,
+                "walls": [{"id": "w", "start": [0, 3], "end": [8, 3]}],  # under the ridge line
+                "rooms": [{"id": "r", "name": "Room", "polygon": [[0, 0], [8, 0], [8, 6], [0, 6]]}],
+            }
+        ],
+        "roofs": [gable(pitch_deg=45)],
+    }
+    model = validate(house).model_dump(mode="json")
+    parts = geometry.build(model)
+    roof = [p for p in parts if p.kind == "roof"]
+    assert len(roof) == 1 and roof[0].id == "g"  # one part per roof, all faces
+    wall = next(p for p in parts if p.kind == "wall")
+    assert wall.triangles()[:, :, 2].max() <= 6.0 - 0.3 + 0.01  # trimmed to the underside at the ridge
+
+
+def test_add_roof_and_stair_tools(tmp_path):
+    import json
+    from pathlib import Path
+
+    from torins_core.edit import run_edit_tool
+    from torins_core.project import Project
+
+    ex = Path(__file__).resolve().parents[3] / "examples" / "simple_house.json"
+    pj = Project.create(tmp_path / "T.house", json.loads(ex.read_text(encoding="utf-8")))
+    r = run_edit_tool(
+        pj,
+        "add_roof",
+        {
+            "roof_id": "shed1",
+            "kind": "shed",
+            "outline": [[0, -3], [4, -3], [4, -1], [0, -1]],
+            "eave_z": 2.4,
+            "pitch_deg": 8,
+            "material_id": "roof_flat",
+        },
+    )
+    assert not r.is_error and "shed" in r.text, r.text
+    bad = run_edit_tool(pj, "add_roof", {"roof_id": "g2", "kind": "gable", "outline": [[0, 0], [4, 0], [4, 3], [0, 3]], "eave_z": 3})
+    assert bad.is_error and "pitch_deg or ridge_z" in bad.text
+    assert run_edit_tool(
+        pj, "add_roof", {"roof_id": "shed1", "kind": "flat", "outline": [[0, 0], [1, 0], [1, 1], [0, 1]], "eave_z": 3}
+    ).is_error  # id taken
+    lv = pj.load()["levels"][0]["id"]
+    s = run_edit_tool(pj, "add_stair", {"level_id": lv, "stair_id": "st1", "path": [[1, 1], [1, 4.4]], "rise": 2.6, "steps": 14})
+    assert not s.is_error and "riser" in s.text, s.text

@@ -332,27 +332,55 @@ export interface Panel {
   thickness?: number;
 }
 /**
- * One planar roof face, given by its top surface as a 3D polygon (absolute z).
+ * A roof: parametric (gable, hip, shed, flat over a rectangular ``outline``) or one
+ * hand-made planar face (``kind = "face"``, its top surface as 3D ``points``).
  *
- * A gable roof is two faces and a valley is two faces that meet. Walls and
- * ceilings that reach above the roof's underside are trimmed to it, so gable
- * walls can simply be modelled taller than the roof.
+ * Walls and ceilings that reach above a roof's underside are trimmed to it, so gable walls can
+ * simply be modelled taller than the roof. See roofs.py for the parameters.
  *
  * This interface was referenced by `House`'s JSON-Schema
  * via the `definition` "Roof".
  */
 export interface Roof {
+  /**
+   * Height of the top surface at the eaves along outline[0]-outline[1]
+   */
+  eave_z?: number | null;
+  /**
+   * gable/shed: eave height along outline[2]-outline[3]
+   */
+  eave_z2?: number | null;
   edge_material?: string;
   /**
    * Plan-view polygons cut out of this face (dormers, skylights, chimneys)
    */
   holes?: [number, number][][];
   id: string;
+  kind?: "face" | "gable" | "hip" | "shed" | "flat";
   material?: string;
   /**
-   * @minItems 3
+   * parametric: plan rectangle the roof covers, overhangs included
    */
-  points: [[number, number, number], [number, number, number], [number, number, number], ...[number, number, number][]];
+  outline?: [[number, number], [number, number], [number, number], [number, number]] | null;
+  /**
+   * gable: pitch of the other side
+   */
+  pitch2_deg?: number | null;
+  pitch_deg?: number | null;
+  /**
+   * face: top surface polygon (absolute z)
+   */
+  points?:
+    | [[number, number, number], [number, number, number], [number, number, number], ...[number, number, number][]]
+    | null;
+  /**
+   * gable with ridge_z: ridge distance from outline[0]-outline[1]
+   */
+  ridge_at?: number | null;
+  /**
+   * gable/hip: ridge height (instead of pitch_deg)
+   */
+  ridge_z?: number | null;
   /**
    * Provenance of this element
    */

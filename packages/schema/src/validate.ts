@@ -3,6 +3,7 @@
 import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 import { readFileSync } from "node:fs";
 import type { House, Material } from "./house.js";
+import { RoofError, roofFaces } from "./roofs.js";
 
 const gen = (f: string) => JSON.parse(readFileSync(new URL(`../generated/${f}`, import.meta.url), "utf8"));
 
@@ -20,7 +21,8 @@ export type ErrorCode =
   | "opening_above_wall"
   | "unknown_room"
   | "roof_vertical"
-  | "roof_not_planar";
+  | "roof_not_planar"
+  | "roof_params";
 
 export interface ValidationIssue {
   code: ErrorCode;
@@ -149,6 +151,19 @@ function checkReferences(h: House): ValidationIssue[] {
   for (const rf of h.roofs ?? []) {
     claim(rf.id, "roof");
     for (const m of [rf.material, rf.underside_material, rf.edge_material]) mat(m, `roof ${rf.id}`);
+    if ((rf.kind ?? "face") !== "face") {
+      try {
+        roofFaces(rf);
+      } catch (e) {
+        if (!(e instanceof RoofError)) throw e;
+        err("roof_params", `roof ${rf.id}: ${e.message}`);
+      }
+      continue;
+    }
+    if (!rf.points) {
+      err("roof_params", `roof ${rf.id}: a face roof needs points`);
+      continue;
+    }
     const pts = rf.points as P3[];
     const n = roofNormal(pts);
     if (Math.abs(n[2]) < 0.05) err("roof_vertical", `roof ${rf.id}: face is vertical (use a wall)`);
