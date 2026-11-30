@@ -121,6 +121,20 @@ const library = {
     if (r.canceled || !r.filePath) return null;
     return (await sidecar!.call("project.export", { dest: r.filePath })).path;
   },
+  exportDrawings: async (ids: string[], format: "pdf" | "svg"): Promise<string[] | null> => {
+    if (!projectRoot) throw new Error("open a house first");
+    const name = basename(projectRoot).replace(/\.house$/, "");
+    let dest: string | undefined;
+    if (format === "pdf") {
+      const r = await dialog.showSaveDialog(win!, { title: "Export drawings as PDF", defaultPath: join(app.getPath("documents"), `${name} drawings.pdf`), filters: [{ name: "PDF", extensions: ["pdf"] }] });
+      dest = r.canceled ? undefined : r.filePath;
+    } else {
+      const r = await dialog.showOpenDialog(win!, { title: "Folder for the SVG drawings", defaultPath: app.getPath("documents"), properties: ["openDirectory", "createDirectory"] });
+      dest = r.canceled ? undefined : r.filePaths[0];
+    }
+    if (!dest) return null;
+    return (await sidecar!.call("drawings.export", { ids, dest, format })).paths;
+  },
   rename: async (path: string, name: string) => void (await sidecar!.call("library.rename", { path, name })),
   duplicate: async (path: string) => void (await sidecar!.call("library.duplicate", { path })),
   forget: async (path: string) => store.forget(path),

@@ -20,6 +20,7 @@ from mcp.server.stdio import stdio_server
 from torins_core import __version__
 from torins_core.agents import SERVER_NAME
 from torins_core.context import CONTEXT_TOOLS
+from torins_core.drawings import DRAWING_TOOLS
 from torins_core.edit import EDIT_TOOLS
 from torins_core.extract import EXTRACT_TOOLS
 from torins_core.project import Project
@@ -27,7 +28,7 @@ from torins_core.tools import ToolResult, run_tool, tool_specs
 
 
 def project_tools() -> dict:
-    return {**CONTEXT_TOOLS, **EDIT_TOOLS, **EXTRACT_TOOLS}
+    return {**CONTEXT_TOOLS, **EDIT_TOOLS, **EXTRACT_TOOLS, **DRAWING_TOOLS}
 
 
 def build_server(specs: list[dict], runner: Callable[[str, dict], ToolResult], instructions: str | None = None) -> Server:

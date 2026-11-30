@@ -221,8 +221,14 @@ to look real.
 **Status 2026-11-30:** S0 and S1 done; S2 done (drop router for the window, Home and a house; progress
 toasts; duplicates skipped; kind switch and removal in Sources; Share as a zip and zip import; paper
 flatness added to the plan / photo guess after a white-tiled bathroom photo was taken for a plan).
-S3a core tools (`classify_source`, `standardize_page`, `rectify_page`) exist; the Drawings view is
-still empty.
+S3a core tools (`classify_source`, `standardize_page`, `rectify_page`) exist. S3b done: `drawings.py`
+makes a floor plan per level (walls sliced from the 3D solids at +1.0 m, doors with swings, windows,
+stairs with walking line and cut line, rooms with areas, roof outline, dimension chains, north arrow,
+scale bar, title block; style inlined so MuPDF renders it), the Drawings view (layers, click selects,
+compare with the scan, keep a copy, export PDF / SVG), agent tools `list_drawings`, `view_drawing`,
+`add_drawing`, `keep_drawing`. On the reference house the generated EG plan lies on the scan. Found
+with it: room polygons run to wall centres, so model areas are 10–50 % above the printed net areas.
+Next: S3c (sections, elevations, "how sure", facades from photos).
 
 Next up (decided 2026-11-30): the studio track S0–S4 (section 8), before M6. M5's two open items
 (a full re-extraction by an agent in the app, a second house) run alongside it, since S2 and S3

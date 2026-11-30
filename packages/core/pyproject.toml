@@ -14,7 +14,7 @@ dependencies = [
     "pillow>=13.0.0",
     "pillow-heif>=1.9.0",
     "pydantic>=2.8",
-    "pymupdf>=1.24",
+    "pymupdf>=1.24,<2",  # 2.x pulls in onnxruntime (layout AI), which Torins does not use
 ]
 
 [project.scripts]

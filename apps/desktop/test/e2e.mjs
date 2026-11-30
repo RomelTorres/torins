@@ -17,7 +17,19 @@ if (!project) {
 }
 
 const fail = (msg) => { throw new Error(`e2e: ${msg}`); };
-const shot = (page, name) => page.screenshot({ path: join(outDir, `${name}.png`) });
+// On a virtual display (CI) Chromium may restart its GPU process just after the window opens;
+// a screenshot taken in that moment fails, so try again a few times.
+const snap = async (page, path) => {
+  for (let i = 0; ; i++) {
+    try {
+      return await page.screenshot({ path });
+    } catch (e) {
+      if (i >= 4 || !/capture screenshot/i.test(String(e))) throw e;
+      await page.waitForTimeout(1000);
+    }
+  }
+};
+const shot = (page, name) => snap(page, join(outDir, `${name}.png`));
 
 const agent = process.env.TORINS_E2E_AGENT; // e.g. claude: also drive a real agent (installed, logged in)
 const tid = (id) => `[data-testid="${id}"]`;
@@ -89,7 +101,7 @@ const launch = async (args = []) => {
     // ... and a photo dropped on Home becomes a new house named after it, shown in Sources
     // (through the test hook: synthetic File objects carry no path)
     const dropped = join(profile, "Garden side.png");
-    await page.screenshot({ path: dropped });
+    await snap(page, dropped);
     await page.evaluate((p) => window.__torinsDrop([p]), dropped);
     await ready(page);
     if ((await page.locator(tid("house-name")).innerText()) !== "Garden side") fail("a drop on Home should make a house named after the file");
@@ -226,12 +238,25 @@ try {
     if (!mk().elements.some((e) => e.id === wallId)) fail(`mark-up missed ${wallId}: ${JSON.stringify(mk().elements)}`);
     if (!(await page.locator(tid("dock-error")).innerText()).includes("No assistant")) fail("expected 'no assistant installed'");
 
+    // Drawings: a floor plan made from the model; a click on a wall selects it; keep a copy
+    await page.locator(tid("view-drawings")).click();
+    await page.waitForSelector(`${tid("drawing-canvas")} svg.torins-drawing`, { timeout: 15000 });
+    const otherWall = await page.evaluate((id) => [...document.querySelectorAll('svg.torins-drawing [data-kind="wall"]')].map((e) => e.getAttribute("data-id")).find((x) => x !== id), wallId);
+    if (!otherWall) fail("the plan should show the walls");
+    const box = await page.locator(`svg.torins-drawing [data-id="${otherWall}"]`).first().boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, otherWall, { timeout: 5000 });
+    await shot(page, "4c-drawing");
+    await page.locator(tid("drawing-keep")).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="drawing-item"]')].some((e) => e.getAttribute("data-id")?.startsWith("kept-")), null, { timeout: 10000 });
+    await page.locator(tid("view-3d")).click();
+
     // Sources: add a picture as a plan page; it is listed and shown (no overlay without a scale)
     await page.locator(tid("view-sources")).click();
     await page.waitForSelector(tid("sources-empty"), { timeout: 10000 });
     await page.waitForSelector(".sources-list", { timeout: 10000 });
     const scan = join(resolve(outDir), "scan.png");
-    await page.screenshot({ path: scan });
+    await snap(page, scan);
     await page.evaluate((p) => window.torins.rpc("sources.add", { paths: [p], kind: "plan" }), scan);
     await page.waitForSelector(".source-item:has-text('d0p1')", { timeout: 10000 });
     await page.locator(".source-item", { hasText: "d0p1" }).click();

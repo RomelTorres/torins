@@ -31,7 +31,7 @@ import traceback
 from pathlib import Path
 
 from torins_core import __version__ as core_version
-from torins_core import agents, bridge, extract, geometry, glb, imports, library, stairs
+from torins_core import agents, bridge, drawings, extract, geometry, glb, imports, library, stairs
 from torins_core.diff import changed_ids
 from torins_core.edit import EDIT_TOOLS, _find, run_edit_tool
 from torins_core.project import Project, ProjectError
@@ -347,6 +347,34 @@ class Sidecar:
         if r.is_error:
             raise RpcError(r.text.removeprefix("error: "), -32602)
         return {"text": r.text}
+
+    # ------------------------------------------------------------------ drawings
+    def rpc_drawings_list(self) -> dict:
+        pj = self._project()
+        return {"drawings": drawings.definitions(pj), "saved": drawings.load_defs(pj)["saved"]}
+
+    def rpc_drawings_render(self, drawing_id: str) -> dict:
+        """The SVG of a drawing (made from the current model; a kept copy as it was) and its facts."""
+        pj = self._project()
+        try:
+            if drawing_id.startswith("kept-"):
+                return {"svg": drawings.saved_svg(pj, drawing_id), "info": None}
+            svg, info = drawings.render_id(pj, drawing_id)
+        except ToolError as e:
+            raise RpcError(str(e), -32602) from e
+        return {"svg": svg, "info": info}
+
+    def rpc_drawings_keep(self, drawing_id: str, title: str = "") -> dict:
+        try:
+            return drawings.keep(self._project(), drawing_id, title)
+        except ToolError as e:
+            raise RpcError(str(e), -32602) from e
+
+    def rpc_drawings_export(self, ids: list[str], dest: str, format: str = "pdf") -> dict:
+        try:
+            return {"paths": [str(p) for p in drawings.export(self._project(), ids, dest, format)]}
+        except ToolError as e:
+            raise RpcError(str(e), -32602) from e
 
     # ------------------------------------------------------------------ import router, share
     def rpc_import_plan(self, paths: list[str]) -> list[dict]:

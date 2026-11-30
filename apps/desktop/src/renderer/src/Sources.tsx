@@ -15,7 +15,7 @@ type P2 = [number, number];
 type Current = { kind: "page" | "photo"; id: string };
 
 /** A blob URL for a project file; revoked when it changes. */
-function useFileUrl(path: string | null, bump = 0): string | null {
+export function useFileUrl(path: string | null, bump = 0): string | null {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (!path) return setUrl(null);
@@ -35,7 +35,7 @@ function useFileUrl(path: string | null, bump = 0): string | null {
 }
 
 /** Pan (drag the background) and zoom (wheel, around the cursor) over a w x h image. */
-function useZoomPan(w: number, h: number, box: React.RefObject<HTMLDivElement | null>) {
+export function useZoomPan(w: number, h: number, box: React.RefObject<HTMLDivElement | null>) {
   const [t, setT] = useState({ k: 1, x: 0, y: 0 });
   const fit = () => {
     const el = box.current;

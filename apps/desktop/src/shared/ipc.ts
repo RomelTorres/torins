@@ -66,6 +66,35 @@ export interface AppState {
   window: { x: number; y: number; width: number; height: number; maximized: boolean } | null;
 }
 
+/** A technical drawing made from the model (a floor plan per level by default). */
+export interface DrawingDef {
+  id: string;
+  type: "plan";
+  level?: string;
+  scale: number | "auto";
+  paper: "A4" | "A3";
+  title: string;
+}
+/** A frozen copy of a drawing; it does not follow the model. */
+export interface KeptDrawing {
+  id: string;
+  of: string;
+  title: string;
+  file: string;
+  at: string;
+}
+export interface DrawingInfo {
+  id: string;
+  scale: number;
+  paper: string;
+  width_mm: number;
+  height_mm: number;
+  mm_per_m: number;
+  origin_mm: [number, number];
+  /** the standard sheet of this level's scan, placed on the paper (mm), for comparing */
+  underlay?: { page: string; image: string; x: number; y: number; width: number; height: number } | null;
+}
+
 /** What a dropped or chosen path is, from the core's import router. */
 export interface DropItem {
   path: string;
@@ -132,6 +161,10 @@ export interface RpcMethods {
   "sources.list": [Record<string, never>, SourcesInfo];
   "sources.add": [{ paths: string[]; kind?: "auto" | "plan" | "photo" }, { text: string }];
   "photo.project": [{ photo: string; opacity?: number }, { image: string }];
+  "drawings.list": [Record<string, never>, { drawings: DrawingDef[]; saved: KeptDrawing[] }];
+  "drawings.render": [{ drawing_id: string }, { svg: string; info: DrawingInfo | null }];
+  "drawings.keep": [{ drawing_id: string; title?: string }, KeptDrawing];
+  "drawings.export": [{ ids: string[]; dest: string; format: "pdf" | "svg" }, { paths: string[] }];
   "sources.set_kind": [{ source_id: string; kind: "plan" | "photo" }, { text: string }];
   "sources.remove": [{ source_id: string; delete_file?: boolean }, { text: string }];
   "import.plan": [{ paths: string[] }, DropItem[]];
@@ -201,6 +234,8 @@ export interface LibraryApi {
   importZip(path: string): Promise<ProjectInfo>;
   /** Save the open house as one zip file (asks where); null when cancelled. */
   share(): Promise<string | null>;
+  /** Export drawings (asks where): one PDF, or a folder of SVG files. Paths written, or null. */
+  exportDrawings(ids: string[], format: "pdf" | "svg"): Promise<string[] | null>;
   rename(path: string, name: string): Promise<void>;
   duplicate(path: string): Promise<void>;
   /** Take it off the list; the folder stays. */

@@ -143,7 +143,7 @@
 .sources-main { flex: 1; min-width: 0; position: relative; display: flex; }
 .sources-main .center, .sources-main > .empty { margin: auto; }
 .page-view { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.source-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--surface); min-height: 40px; }
+.source-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--surface); min-height: 40px; }
 .source-bar .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .source-hint { padding: 5px 10px; font-size: var(--t-sm); color: var(--ink-2); border-bottom: 1px solid var(--line); background: var(--surface); }
 .zoom-box { flex: 1; min-height: 0; overflow: hidden; position: relative; cursor: grab; touch-action: none; background: #8a8d91; }
@@ -169,3 +169,19 @@
 }
 .drop-card h2 { margin: 0 0 var(--s-2); font-size: var(--t-lg); }
 .drop-card p { margin: 0; color: var(--ink-2); }
+
+/* ---------------------------------------------------------------- drawings */
+.drawings { position: absolute; inset: 0; z-index: 4; display: flex; background: var(--bg); }
+.drawing-host { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; box-shadow: var(--shadow-2); background: #fff; }
+.drawing-host .drawing-svg, .drawing-host .drawing-svg svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.drawing-host [data-id] { cursor: pointer; }
+.drawing-host [data-id]:hover { filter: drop-shadow(0 0 0.6px var(--accent)); }
+.drawing-scan { position: absolute; pointer-events: none; mix-blend-mode: multiply; }
+.drawing-host.with-scan { background: #fff; }
+.drawing-host.with-scan .paper { fill-opacity: 0; }
+.drawing-host.with-scan svg.torins-drawing { background: transparent; }
+.drawing-host.with-scan .room { fill-opacity: .15; }
+.drawing-host.with-scan .cut { fill-opacity: .55; }
+.drawing-host.with-scan .drawing-svg { z-index: 1; }
+.drawing-host.hide-dims .layer-dims, .drawing-host.hide-labels .layer-labels, .drawing-host.hide-furniture .layer-furniture,
+.drawing-host.hide-roof .layer-roof, .drawing-host.hide-stairs .layer-stairs { display: none; }

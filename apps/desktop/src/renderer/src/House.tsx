@@ -12,6 +12,7 @@ import { MOD, t, type StringKey } from "./strings";
 import { Button, Dialog, EmptyState, IconButton, Menu, Segmented, Splitter, toast } from "./ui";
 import { clean } from "./util";
 import { Viewer, type Pick } from "./viewer/Viewer";
+import { Drawings } from "./Drawings";
 import { SHOW_SOURCES } from "./Drop";
 
 const api = window.torins;
@@ -338,9 +339,8 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
                 onViewFrom={(ph) => { if (ph.camera) { setView("3d"); viewer.current?.viewFromPhoto(ph.camera); } }} />
             )}
             {view === "drawings" && (
-              <div className="drawings" data-testid="drawings">
-                <EmptyState icon={DraftingCompass} title={t("bar.drawings")} text={t("bar.drawings.tip")} />
-              </div>
+              <Drawings bump={sourcesBump} selected={sel?.id ?? null} onPick={(id) => { if (!viewer.current?.focus(id)) failed(t("drawings.notIn3d")); }}
+                onStatus={(text, tone) => (tone === "err" ? failed(text) : tone === "busy" ? setStatus({ tone, text }) : (saved(text), toast({ text, tone: "ok" })))} />
             )}
             {invalid && <div className="banner err" data-testid="invalid">{t("invalid.title")}{app.details && <><br /><small>{invalid}</small></>}</div>}
           </div>

@@ -1,0 +1,829 @@
+"""Technical drawings generated from the model (S3): floor plans as SVG sheets.
+
+A sheet is the model drawn at a known scale on paper (A4 / A3, landscape), in the house's own
+frame, so a generated plan and the standard sheet of a scan (``extract.standardize_page``) can
+be laid over each other. Everything is in paper millimetres; one style after ISO 128 / DIN 1356:
+
+- walls cut 1.0 m above the floor: the wall solids of the 3D model (openings already cut) sliced
+  with manifold3d, filled, 0.5 mm outline, so corners and openings are exactly as in 3D
+- visible lines 0.25 mm (door leaves and swings, window panes, treads, furniture), beyond the
+  cut 0.13 mm dashed (windows above the cut, stair treads above it, the roof outline)
+- room name and floor area, overall dimensions, north arrow, scale bar and a title block
+
+Every shape that stands for an element carries ``data-id`` (and ``data-kind``), so a click in
+the app selects the same thing as in 3D. Layers are ``<g class="layer-…">`` groups the app can
+hide: rooms, labels, furniture, stairs, roof, dims.
+
+Definitions live in ``drawings/drawings.json`` (in the history); a plan per level is there by
+default. Output is made again from the model whenever it is asked for, so it is never stale.
+"Keep a copy" freezes the rendered SVG in ``drawings/saved/``.
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import math
+import re
+from pathlib import Path
+from xml.sax.saxutils import escape, quoteattr
+
+import manifold3d as mf
+import numpy as np
+
+from torins_core import geometry, stairs
+from torins_core import roofs as R
+from torins_core.project import DRAWINGS, Project
+from torins_core.tools import ToolError, ToolResult
+
+PAPERS = {"A4": (297.0, 210.0), "A3": (420.0, 297.0)}  # landscape, mm
+SCALES = (50, 100, 200)
+CUT = 1.0  # plan cut above the level floor, m
+MARGIN = 10.0
+TITLE_W, TITLE_H = 110.0, 26.0
+DIM_SPACE = 14.0  # room for dimension lines outside the drawing, mm
+SAVED = "drawings/saved"
+
+STYLE = """
+svg.torins-drawing { background: #fff; }
+.torins-drawing .paper { fill: #fff; stroke: none; }
+.torins-drawing .frame { fill: none; stroke: #000; stroke-width: 0.35; }
+.torins-drawing .cut { fill: #3a3a3a; stroke: none; }
+.torins-drawing .cut-outline { fill: none; stroke: #000; stroke-width: 0.5; stroke-linejoin: miter; }
+.torins-drawing .visible { fill: none; stroke: #000; stroke-width: 0.25; }
+.torins-drawing .thin { fill: none; stroke: #000; stroke-width: 0.18; }
+.torins-drawing .beyond { fill: none; stroke: #000; stroke-width: 0.13; stroke-dasharray: 1.5 1; }
+.torins-drawing .room { fill: #f4f1ea; stroke: none; }
+.torins-drawing .room.outdoor { fill: #eef3ea; }
+.torins-drawing .opening-gap { fill: #fff; stroke: none; }
+.torins-drawing .glass { fill: none; stroke: #000; stroke-width: 0.18; }
+.torins-drawing text { font-family: Inter, Arial, Helvetica, sans-serif; fill: #000; }
+.torins-drawing .label { font-size: 2.6px; text-anchor: middle; }
+.torins-drawing .label .area { font-size: 2.2px; fill: #444; }
+.torins-drawing .dim { fill: none; stroke: #000; stroke-width: 0.18; }
+.torins-drawing .dim-text { font-size: 2.4px; text-anchor: middle; }
+.torins-drawing .title-text { font-size: 3px; }
+.torins-drawing .title-big { font-size: 5px; font-weight: 600; }
+.torins-drawing .small { font-size: 2.2px; fill: #444; }
+.torins-drawing .arrow { fill: #000; stroke: none; }
+"""
+
+
+# The same style as presentation attributes: MuPDF (PNG / PDF output) ignores <style>, and CSS in
+# the app still overrides attributes (for the dark theme).
+ATTRS = {
+    "paper": {"fill": "#fff"},
+    "frame": {"fill": "none", "stroke": "#000", "stroke-width": "0.35"},
+    "cut": {"fill": "#3a3a3a"},
+    "cut-outline": {"fill": "none", "stroke": "#000", "stroke-width": "0.5"},
+    "visible": {"fill": "none", "stroke": "#000", "stroke-width": "0.25"},
+    "thin": {"fill": "none", "stroke": "#000", "stroke-width": "0.18"},
+    "beyond": {"fill": "none", "stroke": "#000", "stroke-width": "0.13", "stroke-dasharray": "1.5 1"},
+    "room": {"fill": "#f4f1ea"},
+    "outdoor": {"fill": "#eef3ea"},
+    "opening-gap": {"fill": "#fff"},
+    "glass": {"fill": "none", "stroke": "#000", "stroke-width": "0.18"},
+    "label": {"font-size": "2.6", "text-anchor": "middle"},
+    "area": {"font-size": "2.2", "fill": "#444"},
+    "dim": {"fill": "none", "stroke": "#000", "stroke-width": "0.18"},
+    "dim-text": {"font-size": "2.4", "text-anchor": "middle"},
+    "title-text": {"font-size": "3"},
+    "title-big": {"font-size": "5", "font-weight": "600"},
+    "small": {"font-size": "2.2", "fill": "#444"},
+    "arrow": {"fill": "#000"},
+}
+_CLASS = re.compile(r'class="([a-z -]+)"')
+
+
+def _inline(svg_body: str) -> str:
+    def sub(m: re.Match) -> str:
+        attrs: dict[str, str] = {}
+        for c in m.group(1).split():
+            attrs.update(ATTRS.get(c, {}))
+        return m.group(0) + "".join(f' {k}="{v}"' for k, v in attrs.items())
+
+    return _CLASS.sub(sub, svg_body)
+
+
+# ------------------------------------------------------------------------------ definitions
+
+
+def _defaults(model: dict) -> list[dict]:
+    return [
+        {
+            "id": f"plan-{lv['id']}",
+            "type": "plan",
+            "level": lv["id"],
+            "scale": "auto",
+            "paper": "A3",
+            "title": f"Floor plan {lv.get('name') or lv['id']}",
+        }
+        for lv in model["levels"]
+        if lv.get("walls")
+    ]
+
+
+def load_defs(pj: Project) -> dict:
+    p = pj.root / DRAWINGS
+    data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    data.setdefault("drawings", [])
+    data.setdefault("saved", [])
+    return data
+
+
+def _save_defs(pj: Project, data: dict, message: str, extra: list[str] | None = None) -> None:
+    p = pj.root / DRAWINGS
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    pj.commit_files(message, [DRAWINGS, *(extra or [])])
+
+
+def definitions(pj: Project, model: dict | None = None) -> list[dict]:
+    """The drawings of the house: the stored ones, plus a default plan for every level that has none."""
+    model = model or _model(pj)
+    stored = load_defs(pj)["drawings"]
+    have = {(d["type"], d.get("level")) for d in stored}
+    levels = {lv["id"] for lv in model["levels"]}
+    out = [d for d in stored if d["type"] != "plan" or d.get("level") in levels]
+    out += [d for d in _defaults(model) if (d["type"], d["level"]) not in have]
+    order = {lv["id"]: i for i, lv in enumerate(sorted(model["levels"], key=lambda lv: lv["elevation"]))}
+    return sorted(out, key=lambda d: (d["type"] != "plan", order.get(d.get("level"), 99), d["id"]))
+
+
+def _model(pj: Project) -> dict:
+    return pj.house().model_dump(mode="json")
+
+
+def find(pj: Project, drawing_id: str, model: dict | None = None) -> dict:
+    for d in definitions(pj, model):
+        if d["id"] == drawing_id:
+            return d
+    raise ToolError(f"no drawing {drawing_id!r}; list_drawings shows them")
+
+
+# ------------------------------------------------------------------------------ geometry helpers
+
+
+def _area(poly) -> float:
+    return abs(sum(poly[i - 1][0] * poly[i][1] - poly[i][0] * poly[i - 1][1] for i in range(len(poly)))) / 2
+
+
+def _inside(p, poly) -> bool:
+    x, y = p
+    hit = False
+    for i in range(len(poly)):
+        (x1, y1), (x2, y2) = poly[i - 1][:2], poly[i][:2]
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            hit = not hit
+    return hit
+
+
+def label_point(poly) -> tuple[float, float]:
+    """A point well inside the polygon for its label: the area centroid when it is inside, else
+    the inside point on a horizontal line through the middle that is farthest from the edges."""
+    a = 0.0
+    cx = cy = 0.0
+    for i in range(len(poly)):
+        (x1, y1), (x2, y2) = poly[i - 1][:2], poly[i][:2]
+        c = x1 * y2 - x2 * y1
+        a += c
+        cx += (x1 + x2) * c
+        cy += (y1 + y2) * c
+    if abs(a) > 1e-9:
+        c = (cx / (3 * a), cy / (3 * a))
+        if _inside(c, poly):
+            return c
+    ys = [p[1] for p in poly]
+    y = (min(ys) + max(ys)) / 2
+    xs = sorted(
+        x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+        for (x1, y1), (x2, y2) in ((poly[i - 1][:2], poly[i][:2]) for i in range(len(poly)))
+        if (y1 > y) != (y2 > y)
+    )
+    best = max(zip(xs[::2], xs[1::2], strict=False), key=lambda s: s[1] - s[0], default=(min(p[0] for p in poly), max(p[0] for p in poly)))
+    return ((best[0] + best[1]) / 2, y)
+
+
+def _slice(mesh: geometry.Mesh, z: float) -> list[np.ndarray]:
+    if not len(mesh.tris):
+        return []
+    try:
+        cs = mesh.manifold().slice(z)
+    except Exception:  # a degenerate solid: no cut rather than no drawing
+        return []
+    return [np.asarray(p, dtype=float) for p in cs.to_polygons() if len(p) >= 3]
+
+
+def _union(polys: list[np.ndarray]) -> list[np.ndarray]:
+    if not polys:
+        return []
+    try:
+        cs = mf.CrossSection.batch_boolean([mf.CrossSection([p.tolist()]) for p in polys], mf.OpType.Add)
+        return [np.asarray(p, dtype=float) for p in cs.to_polygons() if len(p) >= 3]
+    except Exception:
+        return polys
+
+
+def _fmt(v: float) -> str:
+    return f"{v:.2f}".rstrip("0").rstrip(".") if abs(v) < 1e6 else "0"
+
+
+def _m(v: float) -> str:
+    """A length in metres as printed on German plans: 2,49 / 11,615."""
+    s = f"{v:.3f}".rstrip("0")
+    if s.endswith("."):
+        s += "00"
+    elif len(s.split(".")[1]) == 1:
+        s += "0"
+    return s.replace(".", ",")
+
+
+# ------------------------------------------------------------------------------ the sheet
+
+
+class Sheet:
+    """Model metres -> paper mm, and the SVG pieces."""
+
+    def __init__(self, paper: str, scale: int, center: tuple[float, float], area: tuple[float, float, float, float]):
+        self.W, self.H = PAPERS[paper]
+        self.paper, self.scale = paper, scale
+        self.k = 1000.0 / scale  # mm per m
+        x0, y0, x1, y1 = area  # drawing area on paper, mm
+        self.ox = (x0 + x1) / 2 - center[0] * self.k
+        self.oy = (y0 + y1) / 2 + center[1] * self.k
+        self.out: list[str] = []
+
+    def P(self, x: float, y: float) -> tuple[float, float]:
+        return self.ox + x * self.k, self.oy - y * self.k
+
+    def to_model(self, u: float, v: float) -> tuple[float, float]:
+        return (u - self.ox) / self.k, (self.oy - v) / self.k
+
+    def pts(self, poly) -> str:
+        return " ".join(f"{_fmt(a)},{_fmt(b)}" for a, b in (self.P(p[0], p[1]) for p in poly))
+
+    def path(self, polys, closed: bool = True) -> str:
+        z = " Z" if closed else ""
+        return " ".join("M" + " L".join(f"{_fmt(a)},{_fmt(b)}" for a, b in (self.P(p[0], p[1]) for p in poly)) + z for poly in polys)
+
+    def add(self, s: str) -> None:
+        self.out.append(s)
+
+
+def _attrs(el_id: str | None, kind: str | None) -> str:
+    return (f" data-id={quoteattr(el_id)}" if el_id else "") + (f" data-kind={quoteattr(kind)}" if kind else "")
+
+
+def _level_extent(model: dict, lv: dict) -> tuple[float, float, float, float]:
+    xs, ys = [], []
+    for w in lv.get("walls", []):
+        for p in (w["start"], w["end"]):
+            xs.append(p[0])
+            ys.append(p[1])
+    for r in lv.get("rooms", []):
+        for p in r["polygon"]:
+            xs.append(p[0])
+            ys.append(p[1])
+    if not xs:
+        return (0.0, 0.0, 1.0, 1.0)
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _roofs_over(model: dict, lv: dict) -> list[dict]:
+    """Roofs drawn dashed over this plan: those whose eaves lie above this level's floor and below
+    the next level's floor (the top level gets the main roof, a lower one a garage roof)."""
+    levels = sorted(model["levels"], key=lambda x: x["elevation"])
+    above = [x["elevation"] for x in levels if x["elevation"] > lv["elevation"] and x.get("walls")]
+    top = min(above) if above else math.inf
+    out = []
+    for rf in model.get("roofs", []):
+        try:
+            low = min(p[2] for f in R.faces(rf) for p in f)
+        except Exception:
+            continue
+        if lv["elevation"] < low <= top + 0.3 and not (above and low > top):
+            out.append(rf)
+    return out
+
+
+def render(model: dict, d: dict, version: str = "") -> tuple[str, dict]:
+    """The SVG of one drawing definition and facts about it (scale, paper, the mm<->m transform)."""
+    if d["type"] != "plan":
+        raise ToolError(f"{d['type']} drawings come later; plans work now")
+    lv = next((x for x in model["levels"] if x["id"] == d.get("level")), None)
+    if lv is None:
+        raise ToolError(f"drawing {d['id']}: no level {d.get('level')!r}")
+    paper = d.get("paper") or "A3"
+    if paper not in PAPERS:
+        raise ToolError(f"paper is one of {', '.join(PAPERS)}")
+    W, H = PAPERS[paper]
+    area = (MARGIN + DIM_SPACE, MARGIN + 4, W - MARGIN - 4, H - MARGIN - TITLE_H - DIM_SPACE)
+    x0, y0, x1, y1 = _level_extent(model, lv)
+    for rf in _roofs_over(model, lv):
+        for f in R.faces(rf):
+            x0, x1 = min([x0] + [p[0] for p in f]), max([x1] + [p[0] for p in f])
+            y0, y1 = min([y0] + [p[1] for p in f]), max([y1] + [p[1] for p in f])
+    span_x, span_y = (x1 - x0) * 1000, (y1 - y0) * 1000  # mm at 1:1
+    aw, ah = area[2] - area[0], area[3] - area[1]
+    scale = d.get("scale", "auto")
+    if scale in (None, "auto"):
+        scale = next((s for s in SCALES if span_x / s <= aw and span_y / s <= ah), SCALES[-1])
+    scale = int(scale)
+    sh = Sheet(paper, scale, ((x0 + x1) / 2, (y0 + y1) / 2), area)
+
+    sh.add(f'<rect class="paper" x="0" y="0" width="{_fmt(W)}" height="{_fmt(H)}"/>')
+    sh.add(f'<rect class="frame" x="{MARGIN}" y="{MARGIN}" width="{_fmt(W - 2 * MARGIN)}" height="{_fmt(H - 2 * MARGIN)}"/>')
+    _rooms(sh, lv)
+    _furniture(sh, lv)
+    _stairs(sh, lv)
+    _walls(sh, lv)
+    _openings(sh, lv)
+    _roof(sh, model, lv)
+    _labels(sh, lv)
+    _dims(sh, lv)
+    _north(sh, W)
+    _scale_bar(sh, H)
+    _title(sh, model, d, lv, W, H, version)
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" class="torins-drawing" width="{_fmt(W)}mm" height="{_fmt(H)}mm" '
+        f'viewBox="0 0 {_fmt(W)} {_fmt(H)}" data-drawing={quoteattr(d["id"])}>'
+        f'<style>{STYLE}</style><g font-family="Inter, Arial, Helvetica, sans-serif">' + _inline("".join(sh.out)) + "</g></svg>"
+    )
+    info = {"id": d["id"], "scale": scale, "paper": paper, "width_mm": W, "height_mm": H, "mm_per_m": sh.k, "origin_mm": [sh.ox, sh.oy]}
+    return svg, info
+
+
+def _rooms(sh: Sheet, lv: dict) -> None:
+    sh.add('<g class="layer-rooms">')
+    for r in lv.get("rooms", []):
+        cls = "room outdoor" if r.get("outdoor") else "room"
+        sh.add(f'<polygon class="{cls}" points="{sh.pts(r["polygon"])}"{_attrs(r["id"], "room")}/>')
+    sh.add("</g>")
+
+
+def _walls(sh: Sheet, lv: dict) -> None:
+    walls = lv.get("walls", [])
+    adj = geometry.wall_end_adjustments(walls)
+    z = lv["elevation"] + CUT
+    cut_all: list[np.ndarray] = []
+    sh.add('<g class="layer-walls">')
+    for w in walls:
+        mesh = geometry.wall_mesh(w, lv, adj[w["id"]])
+        polys = _slice(mesh, z)
+        if polys:
+            cut_all += polys
+            sh.add(f'<path class="cut" fill-rule="evenodd" d="{sh.path(polys)}"{_attrs(w["id"], "wall")}/>')
+        else:  # a low wall (parapet) or one that starts above the cut
+            fp = geometry.wall_footprint(w, adj[w["id"]])
+            cls = "beyond" if (w.get("base") or 0) > CUT else "visible"
+            sh.add(f'<polygon class="{cls}" points="{sh.pts(fp)}"{_attrs(w["id"], "wall")}/>')
+    union = _union(cut_all)
+    if union:
+        sh.add(f'<path class="cut-outline" d="{sh.path(union)}" pointer-events="none"/>')
+    sh.add("</g>")
+
+
+def _openings(sh: Sheet, lv: dict) -> None:
+    walls = {w["id"]: w for w in lv.get("walls", [])}
+    sh.add('<g class="layer-openings">')
+    for o in lv.get("openings", []):
+        w = walls.get(o["wall_id"])
+        if not w:
+            continue
+        s, e = np.asarray(w["start"], float), np.asarray(w["end"], float)
+        L = float(np.linalg.norm(e - s))
+        if L < 1e-6:
+            continue
+        dvec = (e - s) / L
+        n = np.array([-dvec[1], dvec[0]])
+        t = w["thickness"]
+        a = s + dvec * (o["offset"] - o["width"] / 2)
+        b = a + dvec * o["width"]
+        sill = o.get("sill_height", 0.0) or 0.0
+        cut_through = sill < CUT < sill + o["height"]
+        g = [f"<g{_attrs(o['id'], o['type'])}>"]
+        # a transparent hit area over the opening, so a click finds it
+        hit = [a - n * t / 2, b - n * t / 2, b + n * t / 2, a + n * t / 2]
+        g.append(f'<polygon class="opening-gap" fill-opacity="0" points="{sh.pts(hit)}"/>')
+        if o["type"] == "door":
+            leaf_w = o["width"]
+            side = n if o.get("swing", "left") == "left" else -n
+            if o.get("hinge", "start") == "start":
+                hinge, along = a, dvec
+            else:
+                hinge, along = b, -dvec
+            hinge = hinge + side * t / 2
+            th = math.radians(o.get("open_angle_deg", 90.0))
+            tip = hinge + (along * math.cos(th) + side * math.sin(th)) * leaf_w
+            closed = hinge + along * leaf_w
+            g.append(f'<polyline class="visible" points="{sh.pts([hinge, tip])}"/>')
+            (ax, ay), (bx, by) = sh.P(*closed), sh.P(*tip)
+            r = leaf_w * sh.k
+            # paper y points down: the sweep flips with the turn direction in model space
+            cross = along[0] * side[1] - along[1] * side[0]
+            sweep = 0 if cross > 0 else 1
+            large = 1 if th > math.pi else 0
+            g.append(f'<path class="thin" d="M{_fmt(ax)},{_fmt(ay)} A{_fmt(r)},{_fmt(r)} 0 {large} {sweep} {_fmt(bx)},{_fmt(by)}"/>')
+        elif cut_through:  # a window in the cut: frame lines at the faces, glass in the middle
+            for off in (-t / 2, t / 2):
+                g.append(f'<polyline class="thin" points="{sh.pts([a + n * off, b + n * off])}"/>')
+            for off in (-0.02, 0.02):
+                g.append(f'<polyline class="glass" points="{sh.pts([a + n * off, b + n * off])}"/>')
+        else:  # above the cut (or a low opening below it): dashed
+            g.append(f'<polygon class="beyond" points="{sh.pts(hit)}"/>')
+        g.append("</g>")
+        sh.add("".join(g))
+    sh.add("</g>")
+
+
+def _stairs(sh: Sheet, lv: dict) -> None:
+    sh.add('<g class="layer-stairs">')
+    z_cut = lv["elevation"] + CUT
+    for st in lv.get("stairs", []):
+        try:
+            lay = stairs.layout(st, lv["elevation"])
+        except Exception:
+            continue
+        g = [f"<g{_attrs(st['id'], 'stair')}>"]
+        outline = [p for p in lay.left.pts] + [p for p in lay.right.pts[::-1]]
+        g.append(f'<polygon class="opening-gap" fill-opacity="0" points="{sh.pts(outline)}"/>')
+        g.append(f'<polyline class="visible" points="{sh.pts(lay.left.pts)}"/>')
+        g.append(f'<polyline class="visible" points="{sh.pts(lay.right.pts)}"/>')
+        cut_at = None
+        for tr in lay.treads:
+            cls = "visible" if tr.top <= z_cut else "beyond"
+            if tr.top > z_cut and cut_at is None:
+                cut_at = tr
+            g.append(f'<polygon class="{cls}" points="{sh.pts(tr.polygon)}"/>')
+        # walking line: a dot at the bottom, an arrow at the top
+        pts = lay.path.pts
+        g.append(f'<polyline class="thin" points="{sh.pts(pts)}"/>')
+        u, v = sh.P(*pts[0])
+        g.append(f'<circle class="arrow" cx="{_fmt(u)}" cy="{_fmt(v)}" r="0.7"/>')
+        g.append(_arrow_head(sh, pts[-2], pts[-1]))
+        if cut_at is not None:  # the cut line: a break across the stair where the plan cuts it
+            p0, p1 = cut_at.front
+            mid = (np.asarray(p0) + np.asarray(p1)) / 2
+            dvec = np.asarray(p1) - np.asarray(p0)
+            g.append(
+                f'<polyline class="visible" points="{sh.pts([np.asarray(p0) - dvec * 0.1, mid + 0.12 * np.array([-dvec[1], dvec[0]]), np.asarray(p1) + dvec * 0.1])}"/>'
+            )
+        g.append("</g>")
+        sh.add("".join(g))
+    sh.add("</g>")
+
+
+def _arrow_head(sh: Sheet, a, b, size: float = 1.6) -> str:
+    (ax, ay), (bx, by) = sh.P(*a), sh.P(*b)
+    d = np.array([bx - ax, by - ay])
+    L = float(np.linalg.norm(d))
+    if L < 1e-9:
+        return ""
+    d /= L
+    n = np.array([-d[1], d[0]])
+    tip = np.array([bx, by])
+    p1, p2 = tip - d * size + n * size * 0.4, tip - d * size - n * size * 0.4
+    return f'<polygon class="arrow" points="{_fmt(tip[0])},{_fmt(tip[1])} {_fmt(p1[0])},{_fmt(p1[1])} {_fmt(p2[0])},{_fmt(p2[1])}"/>'
+
+
+def _furniture(sh: Sheet, lv: dict) -> None:
+    sh.add('<g class="layer-furniture">')
+    for f in lv.get("furniture", []):
+        x, y = f["position"][0], f["position"][1]
+        w, dd = f["size"][0], f["size"][1]
+        a = math.radians(f.get("rotation_deg", 0.0))
+        c, s = math.cos(a), math.sin(a)
+        corners = [
+            (x + c * u - s * v, y + s * u + c * v) for u, v in ((-w / 2, -dd / 2), (w / 2, -dd / 2), (w / 2, dd / 2), (-w / 2, dd / 2))
+        ]
+        sh.add(f'<polygon class="thin" points="{sh.pts(corners)}"{_attrs(f["id"], "furniture")}/>')
+    sh.add("</g>")
+
+
+def _roof(sh: Sheet, model: dict, lv: dict) -> None:
+    sh.add('<g class="layer-roof">')
+    for rf in _roofs_over(model, lv):
+        try:
+            fs = R.faces(rf)
+        except Exception:
+            continue
+        outline = _union([np.asarray([p[:2] for p in f], float) for f in fs])
+        g = [f"<g{_attrs(rf['id'], 'roof')}>"]
+        g.append(f'<path class="beyond" d="{sh.path(outline)}"/>')
+        try:
+            for a3, b3 in R.ridges(rf):
+                g.append(f'<polyline class="beyond" points="{sh.pts([a3, b3])}"/>')
+        except Exception:
+            pass
+        g.append("</g>")
+        sh.add("".join(g))
+    sh.add("</g>")
+
+
+def _labels(sh: Sheet, lv: dict) -> None:
+    sh.add('<g class="layer-labels">')
+    for r in lv.get("rooms", []):
+        x, y = label_point(r["polygon"])
+        u, v = sh.P(x, y)
+        area = _area(r["polygon"])
+        sh.add(
+            f'<text class="label" x="{_fmt(u)}" y="{_fmt(v)}" data-area="{area:.2f}"{_attrs(r["id"], "room")}>'
+            f"<tspan>{escape(r.get('name') or r['id'])}</tspan>"
+            f'<tspan class="area" x="{_fmt(u)}" dy="3.2">{f"{area:.2f}".replace(".", ",")} m²</tspan></text>'
+        )
+    sh.add("</g>")
+
+
+def _dims(sh: Sheet, lv: dict) -> None:
+    """Overall dimensions below and left of the plan, with the outer wall corners as a chain."""
+    walls = lv.get("walls", [])
+    if not walls:
+        return
+    x0, y0, x1, y1 = _level_extent({}, lv)
+    pts = [p for w in walls for p in (w["start"], w["end"])]
+    t_max = max(w["thickness"] for w in walls)
+    xs = sorted({round(p[0], 3) for p in pts if abs(p[1] - y0) < t_max * 1.5})
+    ys = sorted({round(p[1], 3) for p in pts if abs(p[0] - x0) < t_max * 1.5})
+    sh.add('<g class="layer-dims">')
+    # below: the chain along the south side, then the overall length
+    _, v0 = sh.P(x0, y0)
+    for row, stops in ((v0 + 6, [x0, *xs, x1]), (v0 + 11, [x0, x1])):
+        stops = sorted(set(round(s, 3) for s in stops))
+        _dim_chain(sh, [(sh.P(s, y0)[0], row) for s in stops], stops, horizontal=True)
+    u0, _ = sh.P(x0, y0)
+    for col, stops in ((u0 - 6, [y0, *ys, y1]), (u0 - 11, [y0, y1])):
+        stops = sorted(set(round(s, 3) for s in stops))
+        _dim_chain(sh, [(col, sh.P(x0, s)[1]) for s in stops], stops, horizontal=False)
+    sh.add("</g>")
+
+
+def _dim_chain(sh: Sheet, marks: list[tuple[float, float]], values: list[float], horizontal: bool) -> None:
+    keep = [0]
+    for i in range(1, len(values)):  # stops closer than 0.3 m clutter the chain: keep the outer one
+        if values[i] - values[keep[-1]] >= 0.3 or i == len(values) - 1:
+            if i == len(values) - 1 and len(keep) > 1 and values[i] - values[keep[-1]] < 0.3:
+                keep.pop()
+            keep.append(i)
+    marks, values = [marks[i] for i in keep], [values[i] for i in keep]
+    if len(marks) < 2:
+        return
+    (a, b), (c, d) = marks[0], marks[-1]
+    sh.add(f'<line class="dim" x1="{_fmt(a)}" y1="{_fmt(b)}" x2="{_fmt(c)}" y2="{_fmt(d)}"/>')
+    for u, v in marks:  # oblique ticks (architectural style)
+        sh.add(f'<line class="dim" x1="{_fmt(u - 0.9)}" y1="{_fmt(v + 0.9)}" x2="{_fmt(u + 0.9)}" y2="{_fmt(v - 0.9)}"/>')
+    for (u1, v1), (u2, v2), s1, s2 in zip(marks, marks[1:], values, values[1:], strict=False):
+        length = abs(s2 - s1)
+        if length < 0.05:
+            continue
+        mu, mv = (u1 + u2) / 2, (v1 + v2) / 2
+        if horizontal:
+            sh.add(f'<text class="dim-text" x="{_fmt(mu)}" y="{_fmt(mv - 0.8)}">{_m(length)}</text>')
+        else:
+            sh.add(
+                f'<text class="dim-text" x="{_fmt(mu - 0.8)}" y="{_fmt(mv)}" transform="rotate(-90 {_fmt(mu - 0.8)} {_fmt(mv)})">{_m(length)}</text>'
+            )
+
+
+def _north(sh: Sheet, W: float) -> None:
+    cx, cy = W - MARGIN - 12, MARGIN + 14
+    sh.add(
+        f'<g class="layer-north"><circle class="thin" cx="{cx}" cy="{cy}" r="6"/>'
+        f'<polygon class="arrow" points="{cx},{cy - 7} {cx - 2.5},{cy + 4} {cx},{cy + 2} {cx + 2.5},{cy + 4}"/>'
+        f'<text class="dim-text" x="{cx}" y="{cy - 8.5}">N</text></g>'
+    )
+
+
+def _scale_bar(sh: Sheet, H: float) -> None:
+    x, y = MARGIN + 6, H - MARGIN - 6
+    step = 1.0 if sh.scale <= 100 else 2.0
+    n = 5
+    parts = [f'<g class="layer-scale"><text class="small" x="{x}" y="{_fmt(y - 2.5)}">0</text>']
+    for i in range(n):
+        u = x + i * step * sh.k
+        fill = "#000" if i % 2 == 0 else "#fff"
+        parts.append(
+            f'<rect x="{_fmt(u)}" y="{_fmt(y)}" width="{_fmt(step * sh.k)}" height="1.2" fill="{fill}" stroke="#000" stroke-width="0.15"/>'
+        )
+    parts.append(
+        f'<text class="small" x="{_fmt(x + n * step * sh.k)}" y="{_fmt(y - 2.5)}" text-anchor="middle">{_fmt(n * step)} m</text></g>'
+    )
+    sh.add("".join(parts))
+
+
+def _title(sh: Sheet, model: dict, d: dict, lv: dict, W: float, H: float, version: str) -> None:
+    x, y = W - MARGIN - TITLE_W, H - MARGIN - TITLE_H
+    today = _dt.date.today().isoformat()
+    rows = [
+        f'<rect class="frame" x="{_fmt(x)}" y="{_fmt(y)}" width="{TITLE_W}" height="{TITLE_H}"/>',
+        f'<line class="thin" x1="{_fmt(x)}" y1="{_fmt(y + 9)}" x2="{_fmt(x + TITLE_W)}" y2="{_fmt(y + 9)}"/>',
+        f'<text class="title-big" x="{_fmt(x + 3)}" y="{_fmt(y + 6.5)}">{escape(model.get("name") or "House")}</text>',
+        f'<text class="title-text" x="{_fmt(x + 3)}" y="{_fmt(y + 14)}">{escape(d.get("title") or d["id"])}</text>',
+        f'<text class="small" x="{_fmt(x + 3)}" y="{_fmt(y + 19)}">Floor at {lv["elevation"]:+.2f} m · cut at +{CUT:.2f} m above it</text>',
+        f'<text class="small" x="{_fmt(x + 3)}" y="{_fmt(y + 23.5)}">Scale 1:{sh.scale} · {sh.paper} · {today}'
+        + (f" · version {escape(version)}" if version else "")
+        + "</text>",
+    ]
+    sh.add('<g class="layer-title">' + "".join(rows) + "</g>")
+
+
+# ------------------------------------------------------------------------------ underlay (compare with the scan)
+
+
+def underlay(pj: Project, info: dict, level_id: str) -> dict | None:
+    """Where the standard sheet of this level's floor plan lies on the paper: the image and its
+    rectangle in paper mm, for the compare view. None when the level has no standard sheet."""
+    from torins_core import extract
+
+    try:
+        ws = extract.Sources(pj)
+    except Exception:
+        return None
+    for pid, p in ws.state.get("pages", {}).items():
+        std = p.get("std")
+        if p.get("level") != level_id or not std:
+            continue
+        img = pj.root / std["file"]
+        if not img.exists():
+            continue
+        k, (ox, oy) = info["mm_per_m"], info["origin_mm"]
+        ppm = std["px_per_m"]
+        left_m = -std["origin_px"][0] / ppm
+        top_m = std["origin_px"][1] / ppm
+        return {
+            "page": pid,
+            "image": str(img),
+            "x": ox + left_m * k,
+            "y": oy - top_m * k,
+            "width": std["size"][0] / ppm * k,
+            "height": std["size"][1] / ppm * k,
+        }
+    return None
+
+
+# ------------------------------------------------------------------------------ keep, export
+
+
+def _version(pj: Project) -> str:
+    try:
+        return pj.log(1)[0]["sha"][:7]
+    except Exception:
+        return ""
+
+
+def render_id(pj: Project, drawing_id: str) -> tuple[str, dict]:
+    model = _model(pj)
+    d = find(pj, drawing_id, model)
+    svg, info = render(model, d, _version(pj))
+    if d["type"] == "plan":
+        info["underlay"] = underlay(pj, info, d["level"])
+    return svg, info
+
+
+def keep(pj: Project, drawing_id: str, title: str = "") -> dict:
+    svg, info = render_id(pj, drawing_id)
+    stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    rel = f"{SAVED}/{drawing_id}-{stamp}.svg"
+    (pj.root / SAVED).mkdir(parents=True, exist_ok=True)
+    (pj.root / rel).write_text(svg, encoding="utf-8")
+    data = load_defs(pj)
+    d = find(pj, drawing_id)
+    entry = {
+        "id": f"kept-{drawing_id}-{stamp}",
+        "of": drawing_id,
+        "title": title or f"{d.get('title') or drawing_id} ({stamp[:8]})",
+        "file": rel,
+        "at": stamp,
+    }
+    data["saved"].append(entry)
+    _save_defs(pj, data, f"Keep a copy of {d.get('title') or drawing_id}", [rel])
+    return entry
+
+
+def saved_svg(pj: Project, kept_id: str) -> str:
+    for s in load_defs(pj)["saved"]:
+        if s["id"] == kept_id:
+            return (pj.root / s["file"]).read_text(encoding="utf-8")
+    raise ToolError(f"no kept copy {kept_id!r}")
+
+
+def svg_of(pj: Project, any_id: str) -> str:
+    return saved_svg(pj, any_id) if any_id.startswith("kept-") else render_id(pj, any_id)[0]
+
+
+def to_pdf(svgs: list[str]) -> bytes:
+    """Vector PDF, one page per sheet."""
+    import pymupdf
+
+    out = pymupdf.open()
+    for svg in svgs:
+        src = pymupdf.open(stream=svg.encode("utf-8"), filetype="svg")
+        out.insert_pdf(pymupdf.open("pdf", src.convert_to_pdf()))
+    return out.tobytes()
+
+
+def to_png(svg: str, max_size: int = 1600) -> bytes:
+    import pymupdf
+
+    doc = pymupdf.open(stream=svg.encode("utf-8"), filetype="svg")
+    page = doc[0]
+    zoom = max_size / max(page.rect.width, page.rect.height)
+    return page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).tobytes("png")
+
+
+def export(pj: Project, ids: list[str], dest: str | Path, fmt: str = "pdf") -> list[Path]:
+    """Write drawings to dest: a PDF (all sheets in one file) or one SVG per sheet. dest is a file
+    for one PDF, else a folder."""
+    dest = Path(dest).expanduser()
+    if not ids:
+        ids = [d["id"] for d in definitions(pj)]
+    svgs = [svg_of(pj, i) for i in ids]
+    if fmt == "pdf":
+        if dest.is_dir():
+            dest = dest / f"{_safe(pj.name)} drawings.pdf"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(to_pdf(svgs))
+        return [dest]
+    if fmt != "svg":
+        raise ToolError("format is pdf or svg")
+    dest.mkdir(parents=True, exist_ok=True)
+    out = []
+    for i, svg in zip(ids, svgs, strict=True):
+        p = dest / f"{_safe(i)}.svg"
+        p.write_text(svg, encoding="utf-8")
+        out.append(p)
+    return out
+
+
+def _safe(name: str) -> str:
+    return re.sub(r'[\\/:*?"<>|]+', "_", name).strip() or "house"
+
+
+# ------------------------------------------------------------------------------ agent tools
+
+
+def list_drawings(pj: Project) -> ToolResult:
+    """The technical drawings of the house: a floor plan per level by default (cut 1.0 m above the
+    floor, with doors, windows, stairs, rooms with areas, overall dimensions), plus kept copies.
+    view_drawing shows one; add_drawing adds or changes a definition."""
+    model = _model(pj)
+    lines = [
+        f"{d['id']}: {d.get('title')} ({d['type']}, level {d.get('level')}, scale {d.get('scale', 'auto')}, {d.get('paper', 'A3')})"
+        for d in definitions(pj, model)
+    ]
+    kept = load_defs(pj)["saved"]
+    if kept:
+        lines.append("Kept copies (frozen, do not follow the model):")
+        lines += [f"{s['id']}: {s['title']}" for s in kept]
+    return ToolResult("\n".join(lines) or "No levels with walls yet, so no drawings.")
+
+
+def view_drawing(pj: Project, drawing_id: str, max_size: int = 1600) -> ToolResult:
+    """Look at a drawing (a plan from list_drawings, or a kept copy) as an image. Use it to check
+    the model the way a plan reader would: wall joints, door swings, room areas, dimensions."""
+    if not 400 <= max_size <= 3000:
+        raise ToolError("max_size is 400 to 3000")
+    svg = svg_of(pj, drawing_id)
+    import cv2
+
+    from torins_core import extract
+
+    img = cv2.imdecode(np.frombuffer(to_png(svg, max_size), np.uint8), cv2.IMREAD_COLOR)
+    path = extract.Sources(pj).view(f"{drawing_id}_drawing", img)
+    info = "" if drawing_id.startswith("kept-") else json.dumps({k: v for k, v in render_id(pj, drawing_id)[1].items() if k != "underlay"})
+    return ToolResult(f"{drawing_id} {info}".strip(), images=[path])
+
+
+def add_drawing(pj: Project, level_id: str, title: str = "", scale: str = "auto", paper: str = "A3") -> ToolResult:
+    """Add or change the floor plan of a level: title, scale (auto | 50 | 100 | 200; auto takes the
+    largest that fits), paper (A4 | A3, landscape). Sections and elevations come later."""
+    model = _model(pj)
+    if not any(lv["id"] == level_id for lv in model["levels"]):
+        raise ToolError(f"no level {level_id!r}")
+    if str(scale) != "auto" and int(scale) not in SCALES:
+        raise ToolError(f"scale is auto or one of {SCALES}")
+    if paper not in PAPERS:
+        raise ToolError(f"paper is one of {', '.join(PAPERS)}")
+    data = load_defs(pj)
+    did = f"plan-{level_id}"
+    lv = next(x for x in model["levels"] if x["id"] == level_id)
+    d = {
+        "id": did,
+        "type": "plan",
+        "level": level_id,
+        "scale": scale if scale == "auto" else int(scale),
+        "paper": paper,
+        "title": title or f"Floor plan {lv.get('name') or level_id}",
+    }
+    data["drawings"] = [x for x in data["drawings"] if x["id"] != did] + [d]
+    _save_defs(pj, data, f"Drawing {d['title']}")
+    return ToolResult(f"{did}: {d['title']}, scale {d['scale']}, {paper}")
+
+
+def keep_drawing(pj: Project, drawing_id: str, title: str = "") -> ToolResult:
+    """Freeze a copy of a drawing as it is now (e.g. "before the renovation"); it stays as it is
+    when the model changes."""
+    e = keep(pj, drawing_id, title)
+    return ToolResult(f"kept as {e['id']}: {e['title']}")
+
+
+DRAWING_TOOLS = {f.__name__: f for f in (list_drawings, view_drawing, add_drawing, keep_drawing)}
