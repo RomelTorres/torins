@@ -294,6 +294,13 @@ export class Viewer {
     this.highlight.visible = !!this.selected;
   }
 
+  /** The camera in plan metres (z up), for a final render of this view. */
+  get planCamera(): { position: number[]; target: number[]; fov_deg: number } {
+    const p = this.camera.position, d = this.camera.getWorldDirection(new THREE.Vector3());
+    const t = this.walking ? p.clone().add(d) : this.orbit.target;
+    return { position: [p.x, -p.z, p.y], target: [t.x, -t.z, t.y], fov_deg: this.camera.fov };
+  }
+
   /** The picture as PNG bytes (the path-traced one in photo mode). */
   async picture(): Promise<Blob> {
     if (!this.tracer) this.composer.render();
@@ -404,18 +411,21 @@ export class Viewer {
       placed.add(scaled);
       placed.position.set(f.position[0], elev + f.position[2], -f.position[1]);
       placed.rotation.y = THREE.MathUtils.degToRad(f.rotation_deg ?? 0);
+      // the model takes the plain shape's place and identity (selection, outline, focus); the shape
+      // stays, hidden, so the path tracer never sees a mesh without geometry
+      const parent = node.parent ?? root;
+      parent.updateWorldMatrix(true, false);
       placed.updateMatrixWorld(true);
-      node.updateWorldMatrix(true, false);
-      placed.applyMatrix4(node.matrixWorld.clone().invert());
-      // the plain shape goes (its geometry, not its node: hiding the node would hide the model too)
-      node.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        mesh.geometry.dispose();
-        mesh.geometry = new THREE.BufferGeometry();
-      });
-      node.add(placed);
-      node.userData.hg_model = f.asset;
+      placed.applyMatrix4(parent.matrixWorld.clone().invert());
+      placed.userData = { ...node.userData, hg_model: f.asset };
+      placed.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = o.receiveShadow = true; });
+      parent.add(placed);
+      node.visible = false;
+      node.userData = { replaced_by: f.asset };
+      if (this.selected === node) {
+        this.selected = placed;
+        this.outline(placed);
+      }
     }
     if (this.tracer) void this.photoScene();
   }

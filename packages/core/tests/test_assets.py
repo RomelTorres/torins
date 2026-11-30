@@ -170,3 +170,27 @@ def test_gltf_size_and_use_model(offline, tmp_path, monkeypatch):
     (tmp_path / "in").mkdir()
     import_zip(z, tmp_path / "in")
     assert assets.model_local("polyhaven:test_chair") is not None
+
+
+def test_blender_job_without_blender(offline, tmp_path):
+    from torins_core import blender
+
+    fake_material(offline / "starter", "polyhaven:white_plaster_02", "Plaster", bgr=(128, 128, 128))
+    fake_model(offline / "cache", "polyhaven:test_chair")
+    m = json.loads(EX.read_text(encoding="utf-8"))
+    m.setdefault("materials", {})["render"] = {
+        "name": "Render",
+        "base_color": "#f2efe8",
+        "texture": "polyhaven:white_plaster_02",
+        "match_color": True,
+    }
+    pj = Project.create(tmp_path / "T.house", m)
+    run_tool(MATERIAL_TOOLS, pj, "use_model", {"furniture_id": "sofa", "model": "polyhaven:test_chair"})
+    cam_in = {"position": [3.0, 5.0, 1.6], "target": [4.0, 6.0, 1.2], "fov_deg": 60}
+    j = blender.job(pj, cam_in, 640, 400, 16, tmp_path / "out.png")
+    assert Path(j["glb"]).exists() and j["exposure"] > 0  # inside the living room: exposed like a photo indoors
+    tex = j["materials"]["render"]["tex"]
+    assert tex["factor"][0] > 1.5 and Path(tex["color"]).exists()  # grey scan brought up to the off-white
+    assert [f["id"] for f in j["furniture"]] == ["sofa"] and j["furniture"][0]["size"] == [0.5, 0.4, 0.8]
+    j = blender.job(pj, {"position": [-9.0, -11.0, 9.0], "target": [5.0, 4.0, 1.5], "fov_deg": 40}, 640, 400, 16, tmp_path / "o.png")
+    assert j["exposure"] == 0

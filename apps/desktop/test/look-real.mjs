@@ -61,6 +61,14 @@ try {
     await page.waitForFunction((n) => (window.__viewer.photoSamples ?? 0) >= n, Number(process.env.PHOTO || 64), { timeout: 600000, polling: 1000 });
     console.log("photo:", await page.evaluate(() => window.__viewer.photoSamples), "passes in", Date.now() - p0, "ms");
     await page.locator(".viewport").screenshot({ path: join(out, `${prefix}-photo.png`) });
+    // a final render in Blender of the same view, where Blender is installed
+    if (process.env.FINAL === "1" && (await page.locator('[data-testid="final-render"]').count())) {
+      const f0 = Date.now();
+      await page.locator('[data-testid="final-render"]').click();
+      await page.waitForSelector(".toast", { hasText: "renders folder", timeout: 900000 }).catch(() => {});
+      await page.waitForFunction(() => /renders folder/.test(document.body.innerText) || /could not render/.test(document.body.innerText), null, { timeout: 900000 });
+      console.log("final render in", Date.now() - f0, "ms:", (await page.locator(".toast").allInnerTexts()).join(" | ").slice(0, 300));
+    }
     await page.locator('[data-testid="tool-photo"]').click();
   }
   // inside: the largest room on the lowest level with rooms, eye height, looking across it

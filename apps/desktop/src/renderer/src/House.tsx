@@ -31,6 +31,17 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
   const [credits, setCredits] = useState<string[]>([]);
   const assetFailShown = useRef(false);
   const [photo, setPhoto] = useState<number | null>(null); // samples so far while in photo mode
+  const [blenderOk, setBlenderOk] = useState(false);
+  const [rendering, setRendering] = useState<number | null>(null); // a final render's percent
+  useEffect(() => { void api.rpc("render.blender", {}).then((b) => setBlenderOk(!!b), () => {}); }, []);
+  const finalRender = () => {
+    const v = viewer.current, el = host.current;
+    if (!v || !el) return;
+    const k = 1920 / Math.max(el.clientWidth, 1);
+    setRendering(0);
+    api.rpc("render.still", { camera: v.planCamera, width: 1920, height: Math.round(el.clientHeight * k / 2) * 2, samples: 256 })
+      .catch((e) => { setRendering(null); failed(String(e)); });
+  };
   useEffect(() => {
     if (photo === null) return;
     const id = setInterval(() => setPhoto(viewer.current?.photoOn ? viewer.current.photoSamples : null), 500);
@@ -162,6 +173,17 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
         } else if (note.method === "sources.changed") {
           setSourcesBump((b) => b + 1);
           void refreshLog();
+        } else if (note.method === "render.progress") {
+          const p = note.params as { pct: number; text: string };
+          setRendering(p.pct);
+          setStatus({ tone: "busy", text: t("render.progress", { pct: p.pct }) });
+        } else if (note.method === "render.done") {
+          const p = note.params as { ok: boolean; file?: string; error?: string };
+          setRendering(null);
+          if (p.ok && p.file) {
+            saved(t("render.done"));
+            toast({ text: t("render.done"), tone: "ok", ms: 15000, action: { label: t("share.reveal"), run: () => void api.library.reveal(p.file!) } });
+          } else failed(p.error ?? "render failed");
         } else if (note.method === "assets.ready") {
           const p = note.params as { id: string; kind: string; ok: boolean; error?: string };
           if (p.ok) viewer.current?.assetReady(p.id, p.kind);
@@ -395,6 +417,11 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
                   <div className="hint photo-bar" data-testid="photo-bar" data-samples={photo}>
                     <span>{photo < 1 ? t("photo.preparing") : t("photo.samples", { n: photo })}</span>
                     <Button size="small" icon={Download} onClick={() => void savePicture()} testid="photo-save">{t("photo.save")}</Button>
+                    {blenderOk && (
+                      <Button size="small" onClick={finalRender} disabled={rendering !== null} tip={t("render.tip")} testid="final-render">
+                        {rendering === null ? t("render.final") : t("render.progress", { pct: rendering })}
+                      </Button>
+                    )}
                   </div>
                 )}
                 <div className="view-tools" data-testid="view-tools">

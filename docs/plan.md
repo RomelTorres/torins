@@ -295,7 +295,20 @@ wrongly and said so: "wall thickness differs per axis ... the scan stretch may b
 Still open for S4: one outsider trying it. Found for later: a per-axis scale that differs by
 more than a few percent should be flagged by the scale tool itself, not left to the agent.
 
-Next up (decided 2026-11-30): the studio track S0–S4 (section 8), before M6. M5's two open items
+M6 status (2026-11-30): (a)–(d) done and (e) half done. Built in: 27 scanned materials and 3 skies
+(51 MB, fetched by `scripts/fetch_starter.py`, not in git). The live view uses real maps at true
+size, an HDRI sky, AgX and GTAO. Agents get `search_materials` / `use_material` /
+`search_furniture` / `use_model`, and the inspector gets real wall and floor finishes. Photo mode
+path-traces in the viewer (about 5 passes/s on an integrated Intel GPU, clean around 200). Furniture
+uses Poly Haven glTF models (real size measured from the geometry). Share carries the downloaded
+materials and models. Blender (found like the agents, 4.x or newer): "Final render" in photo mode
+makes a Cycles still of the same view (1920 px, 256 samples in about 40 s on the laptop GPU); indoor views get +2.5 EV, as
+a photographer would. Still open in M6: baked lightmaps (walking views closer to photo mode), KTX2
+compression of the starter set, packaging `resources/assets` into the installers, and the in-depth
+test on the reference house. Known e2e flake: once in about four runs the selection jumped from the
+west wall to the roof after the slider undo; not explained yet.
+
+Earlier (decided 2026-11-30): the studio track S0–S4 (section 8), before M6. M5's two open items
 (a full re-extraction by an agent in the app, a second house) run alongside it, since S2 and S3
 make exactly that work easier.
 

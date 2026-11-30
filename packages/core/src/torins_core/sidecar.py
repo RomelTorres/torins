@@ -31,7 +31,7 @@ import traceback
 from pathlib import Path
 
 from torins_core import __version__ as core_version
-from torins_core import agents, assets, bridge, drawings, extract, geometry, glb, guide, imports, library, stairs
+from torins_core import agents, assets, blender, bridge, drawings, extract, geometry, glb, guide, imports, library, stairs
 from torins_core.diff import changed_ids
 from torins_core.edit import EDIT_TOOLS, _find, run_edit_tool
 from torins_core.material_tools import MATERIAL_TOOLS
@@ -409,6 +409,29 @@ class Sidecar:
             "paint_base": assets.local(assets.PAINT_BASE),
             "skies": list(assets.STARTER_SKIES),
         }
+
+    # ------------------------------------------------------------------ final renders (optional Blender)
+    def rpc_render_blender(self, refresh: bool = False) -> dict | None:
+        return blender.find(refresh)
+
+    def rpc_render_still(self, camera: dict, width: int = 1920, height: int = 1080, samples: int = 256) -> dict:
+        """Start a Cycles still in the background: render.progress notes, then render.done."""
+        if getattr(self, "_rendering", False):
+            raise RpcError("a render is already running", -32602)
+        pj = self._project()
+        self._rendering = True
+
+        def run() -> None:
+            try:
+                out = blender.still(pj, camera, width, height, samples, lambda pct, text: self.notify("render.progress", {"pct": pct, "text": text}))
+                self.notify("render.done", {"ok": True, "file": str(out)})
+            except Exception as e:
+                self.notify("render.done", {"ok": False, "error": str(e)})
+            finally:
+                self._rendering = False
+
+        threading.Thread(target=run, daemon=True).start()
+        return {"started": True}
 
     def rpc_assets_dirs(self) -> dict:
         s = assets.starter_dir()
