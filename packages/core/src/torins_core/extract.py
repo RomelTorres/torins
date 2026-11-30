@@ -2021,6 +2021,92 @@ def locate_on_photo(pj: Project, photo: str, points_px: list[list[float]], plane
     return ToolResult("\n".join(out))
 
 
+def rectify_facade(pj: Project, photo: str, wall_id: str, px_per_m: int = 100, margin: float = 1.0, top: float | None = None) -> ToolResult:
+    """A wall straightened out of a calibrated photo: the photo warped onto the wall's outer face,
+    as an orthographic view at px_per_m pixels per metre, with a grid in metres (horizontal: from
+    the wall's left end as seen from outside; vertical: heights above ±0). Read opening edges,
+    sills, heads, eaves and gable tops off it in metres, without a section drawing. Only what lies
+    in the wall's plane is true to scale: things in front of it (a canopy, a tree) are smeared.
+    margin: metres shown beyond the wall's ends; top: the highest point shown (default: the
+    wall's top plus 2 m, for the roof above it)."""
+    from torins_core.edit import _find
+
+    if not 20 <= px_per_m <= 200:
+        raise ToolError("px_per_m is 20 to 200")
+    ws = Sources(pj)
+    cam = _need_camera(ws, photo)
+    model = pj.house().model_dump(mode="json")
+    coll, w, lv = _find(model, wall_id)
+    if coll != "walls":
+        raise ToolError(f"{wall_id} is not a wall")
+    a, b = np.asarray(w["start"], float), np.asarray(w["end"], float)
+    L = float(np.linalg.norm(b - a))
+    d2 = (b - a) / L
+    n = np.array([-d2[1], d2[0], 0.0])
+    mid = np.array([*(a + b) / 2, 0.0])
+    if n @ (np.asarray(cam["position"]) - mid) < 0:
+        n = -n  # the face the camera sees
+    right = np.cross([0.0, 0.0, 1.0], n)  # screen right for a viewer looking at that face
+    d3 = np.array([d2[0], d2[1], 0.0])
+    left_end = a if right @ d3 > 0 else b
+    z0 = min(lv["elevation"], float(model.get("ground_elevation") or 0.0)) - 0.3
+    z_top = lv["elevation"] + (w.get("height") or lv["wall_height"])
+    z1 = float(top) if top is not None else z_top + 2.0
+    if z1 <= z0 + 0.5:
+        raise ToolError("top must lie above the wall's foot")
+    W = int(round((L + 2 * margin) * px_per_m))
+    H = int(round((z1 - z0) * px_per_m))
+    if W * H > 40_000_000:
+        raise ToolError("that is too large; lower px_per_m")
+    us = (np.arange(W) + 0.5) / px_per_m - margin  # metres from the left end
+    zs = z1 - (np.arange(H) + 0.5) / px_per_m
+    U, Z = np.meshgrid(us, zs)
+    origin = np.array([left_end[0], left_end[1], 0.0]) + n * w["thickness"] / 2
+    pts = origin + U[..., None] * right + Z[..., None] * np.array([0.0, 0.0, 1.0])
+    uv, depth = _project(cam, pts.reshape(-1, 3))
+    mx = uv[:, 0].reshape(H, W).astype(np.float32)
+    my = uv[:, 1].reshape(H, W).astype(np.float32)
+    bad = (depth.reshape(H, W) <= 0) | ~np.isfinite(mx) | ~np.isfinite(my)
+    mx[bad], my[bad] = -1, -1
+    img = ws.photo_image(photo)
+    out = cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(90, 90, 90))
+    rel = f"extraction/facades/{photo}_{wall_id}.png"
+    (pj.root / rel).parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(pj.root / rel), out)
+    ph = ws.state["photos"][photo]
+    ph.setdefault("facades", {})[wall_id] = {"file": rel, "px_per_m": px_per_m, "left_m": -margin, "top_z": z1, "size": [W, H]}
+    ws.save(f"Facade of {wall_id} from {photo}", baseline=True)
+    # the view for the agent: a grid in metres, the wall's ends and its top
+    vis = out.copy()
+    step = 0.5 if px_per_m >= 60 else 1.0
+    for k in range(int(math.ceil((-margin) / step)), int((L + margin) / step) + 1):
+        x = int(round((k * step + margin) * px_per_m))
+        major = abs(k * step - round(k * step)) < 1e-6
+        cv2.line(vis, (x, 0), (x, H - 1), (255, 140, 0), 2 if major else 1)
+        if major:
+            cv2.putText(vis, f"{k * step:g}", (x + 3, H - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 140, 0), 2)
+    for k in range(int(math.ceil(z0 / step)), int(z1 / step) + 1):
+        y = int(round((z1 - k * step) * px_per_m))
+        major = abs(k * step - round(k * step)) < 1e-6
+        cv2.line(vis, (0, y), (W - 1, y), (255, 140, 0), 2 if major else 1)
+        if major:
+            cv2.putText(vis, f"z {k * step:+g}", (4, y - 4), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 140, 0), 2)
+    for x_m in (0.0, L):
+        x = int(round((x_m + margin) * px_per_m))
+        cv2.line(vis, (x, 0), (x, H - 1), (0, 0, 255), 2)
+    yt = int(round((z1 - z_top) * px_per_m))
+    cv2.line(vis, (0, yt), (W - 1, yt), (0, 0, 255), 1)
+    view = ws.view(f"{photo}_{wall_id}_facade", _fit(vis, 1600)[0] if max(W, H) > 1600 else vis, jpeg=True)
+    side = "start" if left_end is a else "end"
+    text = (
+        f"{wall_id} seen in {photo}, straightened: {W}x{H} px at {px_per_m} px/m ({rel}). Pixel (x, y) is "
+        f"{1 / px_per_m:g} m: along the wall = x/{px_per_m} - {margin:g} m from its left end (its {side}), "
+        f"height z = {z1:.2f} - y/{px_per_m} m. Red: the wall's ends and its modelled top (z {z_top:.2f}). "
+        "Only things in the wall's plane are to scale."
+    )
+    return ToolResult(text, images=[view])
+
+
 def triangulate(pj: Project, photo_a: str, px_a: list[float], photo_b: str, px_b: list[float]) -> ToolResult:
     """The 3D point seen at px_a in one calibrated photo and px_b in another (the closest point of
     the two rays), and how far apart the rays pass (a large gap = not the same point, or a poor
@@ -2112,5 +2198,6 @@ EXTRACT_TOOLS = {
         project_model,
         locate_on_photo,
         triangulate,
+        rectify_facade,
     )
 }

@@ -236,7 +236,10 @@ net room areas (polygon less walls; on the reference EG they match the printed a
 `geometry.build` now keeps on each part (walls trimmed by the roof, slabs, roof slabs), what lies
 beyond clipped at the plane and painted like an elevation; section A across the main roof through
 the stair by default, its cut line on the plans (a click opens it). Floors are thin in sections:
-the model has no slab thickness. Still open in S3c: facades rectified from photos.
+the model has no slab thickness. Facades done: `rectify_facade` warps a calibrated photo onto a
+wall's outer face (orthographic, px per metre, a grid in metres along the wall and in height), so an
+agent reads sills, heads, eaves and gable tops in metres; on the reference west gable the brick
+courses come out level. S3c is complete; next S4.
 
 Next up (decided 2026-11-30): the studio track S0–S4 (section 8), before M6. M5's two open items
 (a full re-extraction by an agent in the app, a second house) run alongside it, since S2 and S3

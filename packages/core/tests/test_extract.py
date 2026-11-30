@@ -155,3 +155,40 @@ def test_free_heights_are_solved(pj, tmp_path):
     run(pj, "write_model", model=m, message="levels without wall_height")
     assert run(pj, "project_model", photo="ph0").images
     assert "misses" not in run(pj, "locate_on_photo", photo="ph0", points_px=[uv[0].tolist()], plane="model").text
+
+
+def test_rectify_facade_puts_wall_points_at_their_metres(pj, tmp_path):
+    lv = pj.load()["levels"][0]
+    w = max(lv["walls"], key=lambda w: math.dist(w["start"], w["end"]))
+    a, b = np.array(w["start"], float), np.array(w["end"], float)
+    L = float(np.linalg.norm(b - a))
+    d = (b - a) / L
+    n = np.array([-d[1], d[0]])
+    mid = (a + b) / 2
+    # a camera 9 m in front of the wall's middle, at eye height, looking at it
+    pos = np.array([*(mid + n * 9.0), 1.6])
+    xyz = corners(pj)
+    if np.mean([(p[:2] - mid) @ n for p in xyz]) > 0:  # the camera must be outside
+        pos = np.array([*(mid - n * 9.0), 1.6])
+    target = np.array([*mid, 1.3])
+    fwd = (target - pos) / np.linalg.norm(target - pos)
+    right = np.cross(fwd, [0, 0, 1.0])
+    right /= np.linalg.norm(right)
+    R = np.stack([right, np.cross(fwd, right), fwd])
+    rv, _ = cv2.Rodrigues(R)
+    W, H, f = 1600, 1200, 1100.0
+    cam = camera_dict(f, W / 2, H / 2, rv.ravel(), -R @ pos, W, H, 0)
+    face = np.array([*(mid + (pos[:2] - mid) / np.linalg.norm(pos[:2] - mid) * w["thickness"] / 2), 1.3])
+    dot, _ = _project(cam, face[None])
+    img = np.full((H, W, 3), 100, np.uint8)
+    cv2.circle(img, tuple(int(round(v)) for v in dot[0]), 6, (255, 255, 255), -1)
+    cv2.imwrite(str(tmp_path / "front.jpg"), img)
+    run(pj, "add_sources", paths=[str(tmp_path / "front.jpg")])
+    uv, _ = _project(cam, xyz)
+    run(pj, "calibrate_photo", photo="ph0", points=[[*q, *p] for q, p in zip(uv.tolist(), xyz.tolist(), strict=True)])
+    r = run(pj, "rectify_facade", photo="ph0", wall_id=w["id"], px_per_m=100, margin=1.0, top=4.0)
+    out = cv2.imread(str(pj.root / Sources(pj).photo("ph0")["facades"][w["id"]]["file"]))
+    ys, xs = np.where(out[..., 0] > 200)
+    along, z = xs.mean() / 100 - 1.0, 4.0 - ys.mean() / 100
+    assert along == pytest.approx(L / 2, abs=0.03), r.text
+    assert z == pytest.approx(1.3, abs=0.03), r.text
