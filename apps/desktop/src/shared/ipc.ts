@@ -69,8 +69,10 @@ export interface AppState {
 /** A technical drawing made from the model (a floor plan per level by default). */
 export interface DrawingDef {
   id: string;
-  type: "plan";
+  type: "plan" | "elevation";
   level?: string;
+  /** the side an elevation shows */
+  facing?: "N" | "E" | "S" | "W";
   scale: number | "auto";
   paper: "A4" | "A3";
   title: string;

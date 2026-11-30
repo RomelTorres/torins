@@ -91,6 +91,14 @@ ATTRS = {
     "title-big": {"font-size": "5", "font-weight": "600"},
     "small": {"font-size": "2.2", "fill": "#444"},
     "arrow": {"fill": "#000"},
+    "unsure": {"fill": "#b8742f"},
+    "unsure-mark": {"fill": "none", "stroke": "#c05a00", "stroke-width": "0.35", "stroke-dasharray": "1 0.6"},
+    "face": {"fill": "#fff", "stroke": "#000", "stroke-width": "0.18", "stroke-linejoin": "round"},
+    "face-glass": {"fill": "#dfe8ee"},
+    "face-roof": {"fill": "#f1e4d9"},
+    "face-dark": {"fill": "#e6e6e6"},
+    "ground": {"fill": "none", "stroke": "#000", "stroke-width": "0.7"},
+    "below": {"fill": "#fff"},
 }
 _CLASS = re.compile(r'class="([a-z -]+)"')
 
@@ -109,7 +117,7 @@ def _inline(svg_body: str) -> str:
 
 
 def _defaults(model: dict) -> list[dict]:
-    return [
+    plans = [
         {
             "id": f"plan-{lv['id']}",
             "type": "plan",
@@ -121,6 +129,11 @@ def _defaults(model: dict) -> list[dict]:
         for lv in model["levels"]
         if lv.get("walls")
     ]
+    elevations = [
+        {"id": f"elev-{f}", "type": "elevation", "facing": f, "scale": "auto", "paper": "A3", "title": f"{FACING_NAMES[f]} elevation"}
+        for f in "SENW"
+    ]
+    return plans + (elevations if plans else [])
 
 
 def load_defs(pj: Project) -> dict:
@@ -142,12 +155,13 @@ def definitions(pj: Project, model: dict | None = None) -> list[dict]:
     """The drawings of the house: the stored ones, plus a default plan for every level that has none."""
     model = model or _model(pj)
     stored = load_defs(pj)["drawings"]
-    have = {(d["type"], d.get("level")) for d in stored}
+    have = {(d["type"], d.get("level") or d.get("facing")) for d in stored}
     levels = {lv["id"] for lv in model["levels"]}
     out = [d for d in stored if d["type"] != "plan" or d.get("level") in levels]
-    out += [d for d in _defaults(model) if (d["type"], d["level"]) not in have]
+    out += [d for d in _defaults(model) if (d["type"], d.get("level") or d.get("facing")) not in have]
     order = {lv["id"]: i for i, lv in enumerate(sorted(model["levels"], key=lambda lv: lv["elevation"]))}
-    return sorted(out, key=lambda d: (d["type"] != "plan", order.get(d.get("level"), 99), d["id"]))
+    face_order = {f: i for i, f in enumerate("SENW")}
+    return sorted(out, key=lambda d: (d["type"] != "plan", order.get(d.get("level"), 99), face_order.get(d.get("facing"), 9), d["id"]))
 
 
 def _model(pj: Project) -> dict:
@@ -308,8 +322,10 @@ def _roofs_over(model: dict, lv: dict) -> list[dict]:
 
 def render(model: dict, d: dict, version: str = "") -> tuple[str, dict]:
     """The SVG of one drawing definition and facts about it (scale, paper, the mm<->m transform)."""
+    if d["type"] == "elevation":
+        return render_elevation(model, d, version)
     if d["type"] != "plan":
-        raise ToolError(f"{d['type']} drawings come later; plans work now")
+        raise ToolError(f"{d['type']} drawings are not made yet; plans and elevations are")
     lv = next((x for x in model["levels"] if x["id"] == d.get("level")), None)
     if lv is None:
         raise ToolError(f"drawing {d['id']}: no level {d.get('level')!r}")
@@ -343,7 +359,8 @@ def render(model: dict, d: dict, version: str = "") -> tuple[str, dict]:
     _dims(sh, lv)
     _north(sh, W)
     _scale_bar(sh, H)
-    _title(sh, model, d, lv, W, H, version)
+    _title(sh, model, d, f"Floor at {lv['elevation']:+.2f} m · cut at +{CUT:.2f} m above it", W, H, version)
+    _legend(sh, model, {lv["id"]}, W, H)
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" class="torins-drawing" width="{_fmt(W)}mm" height="{_fmt(H)}mm" '
         f'viewBox="0 0 {_fmt(W)} {_fmt(H)}" data-drawing={quoteattr(d["id"])}>'
@@ -372,7 +389,8 @@ def _walls(sh: Sheet, lv: dict) -> None:
         polys = _slice(mesh, z)
         if polys:
             cut_all += polys
-            sh.add(f'<path class="cut" fill-rule="evenodd" d="{sh.path(polys)}"{_attrs(w["id"], "wall")}/>')
+            cls = "cut unsure" if _unsure(w) else "cut"
+            sh.add(f'<path class="{cls}" fill-rule="evenodd" d="{sh.path(polys)}"{_attrs(w["id"], "wall")}/>')
         else:  # a low wall (parapet) or one that starts above the cut
             fp = geometry.wall_footprint(w, adj[w["id"]])
             cls = "beyond" if (w.get("base") or 0) > CUT else "visible"
@@ -405,6 +423,8 @@ def _openings(sh: Sheet, lv: dict) -> None:
         # a transparent hit area over the opening, so a click finds it
         hit = [a - n * t / 2, b - n * t / 2, b + n * t / 2, a + n * t / 2]
         g.append(f'<polygon class="opening-gap" fill-opacity="0" points="{sh.pts(hit)}"/>')
+        if _unsure(o):
+            g.append(f'<polygon class="unsure-mark" points="{sh.pts(hit)}"/>')
         if o["type"] == "door":
             leaf_w = o["width"]
             side = n if o.get("swing", "left") == "left" else -n
@@ -640,7 +660,7 @@ def _scale_bar(sh: Sheet, H: float) -> None:
     sh.add("".join(parts))
 
 
-def _title(sh: Sheet, model: dict, d: dict, lv: dict, W: float, H: float, version: str) -> None:
+def _title(sh: Sheet, model: dict, d: dict, subtitle: str, W: float, H: float, version: str) -> None:
     x, y = W - MARGIN - TITLE_W, H - MARGIN - TITLE_H
     today = _dt.date.today().isoformat()
     rows = [
@@ -648,7 +668,7 @@ def _title(sh: Sheet, model: dict, d: dict, lv: dict, W: float, H: float, versio
         f'<line class="thin" x1="{_fmt(x)}" y1="{_fmt(y + 9)}" x2="{_fmt(x + TITLE_W)}" y2="{_fmt(y + 9)}"/>',
         f'<text class="title-big" x="{_fmt(x + 3)}" y="{_fmt(y + 6.5)}">{escape(model.get("name") or "House")}</text>',
         f'<text class="title-text" x="{_fmt(x + 3)}" y="{_fmt(y + 14)}">{escape(d.get("title") or d["id"])}</text>',
-        f'<text class="small" x="{_fmt(x + 3)}" y="{_fmt(y + 19)}">Floor at {lv["elevation"]:+.2f} m · cut at +{CUT:.2f} m above it</text>',
+        f'<text class="small" x="{_fmt(x + 3)}" y="{_fmt(y + 19)}">{escape(subtitle)}</text>',
         f'<text class="small" x="{_fmt(x + 3)}" y="{_fmt(y + 23.5)}">Scale 1:{sh.scale} · {sh.paper} · {today}'
         + (f" · version {escape(version)}" if version else "")
         + "</text>",
@@ -793,11 +813,13 @@ def _safe(name: str) -> str:
 
 def list_drawings(pj: Project) -> ToolResult:
     """The technical drawings of the house: a floor plan per level by default (cut 1.0 m above the
-    floor, with doors, windows, stairs, rooms with areas, overall dimensions), plus kept copies.
+    floor, with doors, windows, stairs, rooms with net areas, dimensions) and four elevations (each
+    side seen from outside), plus kept copies. Parts the model marks as assumed or unsure are
+    drawn dashed in orange.
     view_drawing shows one; add_drawing adds or changes a definition."""
     model = _model(pj)
     lines = [
-        f"{d['id']}: {d.get('title')} ({d['type']}, level {d.get('level')}, scale {d.get('scale', 'auto')}, {d.get('paper', 'A3')})"
+        f"{d['id']}: {d.get('title')} ({d['type']}, {'level ' + str(d.get('level')) if d['type'] == 'plan' else 'facing ' + str(d.get('facing'))}, scale {d.get('scale', 'auto')}, {d.get('paper', 'A3')})"
         for d in definitions(pj, model)
     ]
     kept = load_defs(pj)["saved"]
@@ -823,30 +845,47 @@ def view_drawing(pj: Project, drawing_id: str, max_size: int = 1600) -> ToolResu
     return ToolResult(f"{drawing_id} {info}".strip(), images=[path])
 
 
-def add_drawing(pj: Project, level_id: str, title: str = "", scale: str = "auto", paper: str = "A3") -> ToolResult:
-    """Add or change the floor plan of a level: title, scale (auto | 50 | 100 | 200; auto takes the
-    largest that fits), paper (A4 | A3, landscape). Sections and elevations come later."""
+def add_drawing(pj: Project, level_id: str = "", facing: str = "", title: str = "", scale: str = "auto", paper: str = "A3") -> ToolResult:
+    """Add or change a drawing: the floor plan of a level (level_id), or the elevation of one side
+    of the house (facing N | E | S | W: that facade seen from outside, hidden lines removed, the
+    ground and floor heights marked). title; scale auto | 50 | 100 | 200 (auto takes the largest
+    that fits); paper A4 | A3, landscape. A plan per level and four elevations exist by default."""
     model = _model(pj)
-    if not any(lv["id"] == level_id for lv in model["levels"]):
-        raise ToolError(f"no level {level_id!r}")
-    if str(scale) != "auto" and int(scale) not in SCALES:
+    if bool(level_id) == bool(facing):
+        raise ToolError("give either level_id (a floor plan) or facing (an elevation)")
+    if str(scale) != "auto" and (not str(scale).isdigit() or int(scale) not in SCALES):
         raise ToolError(f"scale is auto or one of {SCALES}")
     if paper not in PAPERS:
         raise ToolError(f"paper is one of {', '.join(PAPERS)}")
+    sc = scale if str(scale) == "auto" else int(scale)
+    if level_id:
+        lv = next((x for x in model["levels"] if x["id"] == level_id), None)
+        if lv is None:
+            raise ToolError(f"no level {level_id!r}")
+        d = {
+            "id": f"plan-{level_id}",
+            "type": "plan",
+            "level": level_id,
+            "scale": sc,
+            "paper": paper,
+            "title": title or f"Floor plan {lv.get('name') or level_id}",
+        }
+    else:
+        f = facing.upper()
+        if f not in FACINGS:
+            raise ToolError("facing is N, E, S or W")
+        d = {
+            "id": f"elev-{f}",
+            "type": "elevation",
+            "facing": f,
+            "scale": sc,
+            "paper": paper,
+            "title": title or f"{FACING_NAMES[f]} elevation",
+        }
     data = load_defs(pj)
-    did = f"plan-{level_id}"
-    lv = next(x for x in model["levels"] if x["id"] == level_id)
-    d = {
-        "id": did,
-        "type": "plan",
-        "level": level_id,
-        "scale": scale if scale == "auto" else int(scale),
-        "paper": paper,
-        "title": title or f"Floor plan {lv.get('name') or level_id}",
-    }
-    data["drawings"] = [x for x in data["drawings"] if x["id"] != did] + [d]
+    data["drawings"] = [x for x in data["drawings"] if x["id"] != d["id"]] + [d]
     _save_defs(pj, data, f"Drawing {d['title']}")
-    return ToolResult(f"{did}: {d['title']}, scale {d['scale']}, {paper}")
+    return ToolResult(f"{d['id']}: {d['title']}, scale {d['scale']}, {paper}")
 
 
 def keep_drawing(pj: Project, drawing_id: str, title: str = "") -> ToolResult:
@@ -857,3 +896,182 @@ def keep_drawing(pj: Project, drawing_id: str, title: str = "") -> ToolResult:
 
 
 DRAWING_TOOLS = {f.__name__: f for f in (list_drawings, view_drawing, add_drawing, keep_drawing)}
+
+
+# ------------------------------------------------------------------------------ how sure
+
+
+def _unsure(el: dict) -> bool:
+    """Assumed, or read with low confidence: drawn in a second colour so a reader checks it."""
+    src = el.get("source") or {}
+    return src.get("kind") == "assumed" or (src.get("confidence") is not None and src["confidence"] < 0.5)
+
+
+def _unsure_ids(model: dict, levels: set[str] | None = None) -> set[str]:
+    out = set()
+    for lv in model["levels"]:
+        if levels is not None and lv["id"] not in levels:
+            continue
+        for key in ("walls", "openings", "rooms", "stairs"):
+            out |= {e["id"] for e in lv.get(key, []) if _unsure(e)}
+    out |= {r["id"] for r in model.get("roofs", []) if _unsure(r)}
+    return out
+
+
+def _legend(sh: Sheet, model: dict, levels: set[str] | None, W: float, H: float) -> None:
+    n = len(_unsure_ids(model, levels))
+    if not n:
+        return
+    x, y = W - MARGIN - TITLE_W, H - MARGIN - TITLE_H - 7
+    sh.add(
+        f'<g class="layer-legend"><rect class="unsure-mark" x="{_fmt(x)}" y="{_fmt(y)}" width="6" height="3"/>'
+        f'<text class="small" x="{_fmt(x + 8)}" y="{_fmt(y + 2.6)}">Assumed or unsure ({n}): check on site</text></g>'
+    )
+
+
+# ------------------------------------------------------------------------------ elevations
+
+FACINGS = {  # the facade seen, the viewer in front of it: (screen right, depth into the picture)
+    "S": ((1.0, 0.0), (0.0, 1.0)),
+    "N": ((-1.0, 0.0), (0.0, -1.0)),
+    "E": ((0.0, 1.0), (-1.0, 0.0)),
+    "W": ((0.0, -1.0), (1.0, 0.0)),
+}
+FACING_NAMES = {"N": "North", "E": "East", "S": "South", "W": "West"}
+SKIP_PARTS = {"ground", "ceiling", "furniture", "stair"}
+FILL_BY_MATERIAL = {"glass": "face-glass", "roof_tile": "face-roof", "roof_flat": "face-dark", "concrete": "face-dark"}
+
+
+def _tri_area(t) -> float:
+    return ((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[2][0] - t[0][0]) * (t[1][1] - t[0][1])) / 2
+
+
+def _faces_toward(parts, right, depth, unsure: set[str]):
+    """The faces of every part that look at the viewer, merged per plane: (depth, polygons in
+    (u, z), fill class, element id, kind, unsure)."""
+    r = np.array([right[0], right[1], 0.0])
+    dv = np.array([depth[0], depth[1], 0.0])
+    out = []
+    for part in parts:
+        if part.kind in SKIP_PARTS:
+            continue
+        for mat, arrs in part.groups.items():
+            tris = np.concatenate(arrs) if arrs else np.zeros((0, 3, 3))
+            if not len(tris):
+                continue
+            n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+            ln = np.linalg.norm(n, axis=1)
+            ok = ln > 1e-10
+            tris, n = tris[ok], n[ok] / ln[ok, None]
+            facing = n @ dv < -1e-3
+            tris, n = tris[facing], n[facing]
+            if not len(tris):
+                continue
+            off = np.einsum("ij,ij->i", n, tris[:, 0])
+            key = np.round(np.column_stack([n * 20, off * 50]))  # same plane, same key
+            uv = np.stack([tris @ r, tris[..., 2]], axis=-1)  # (m, 3, 2)
+            dep = (tris @ dv).mean(axis=1)
+            _, inv = np.unique(key, axis=0, return_inverse=True)
+            inv = inv.ravel()
+            for g in range(int(inv.max()) + 1):
+                sel = inv == g
+                polys = [_ccw(t) for t in uv[sel] if abs(_tri_area(t)) > 1e-8]
+                if not polys:
+                    continue
+                try:
+                    cs = mf.CrossSection(polys, mf.FillRule.Positive)
+                    merged = [np.asarray(q, float) for q in cs.to_polygons() if len(q) >= 3]
+                except Exception:
+                    merged = [np.asarray(q, float) for q in polys]
+                if merged:
+                    out.append((float(dep[sel].mean()), merged, FILL_BY_MATERIAL.get(mat, ""), part.id, part.kind, part.id in unsure))
+    return out
+
+
+def render_elevation(model: dict, d: dict, version: str = "") -> tuple[str, dict]:
+    facing = (d.get("facing") or "S").upper()
+    if facing not in FACINGS:
+        raise ToolError("facing is N, E, S or W")
+    right, depth = FACINGS[facing]
+    faces = _faces_toward(geometry.build(model), right, depth, _unsure_ids(model))
+    if not faces:
+        raise ToolError("nothing to draw yet: the model has no walls")
+    ground = float(model.get("ground_elevation") or 0.0)
+    # what lies below the ground (a basement, foundations) is not seen: clip every face to it
+    us = [p[0] for f in faces for q in f[1] for p in q]
+    above = mf.CrossSection.square((max(us) - min(us) + 4, 1000.0)).translate((min(us) - 2, ground))
+    clipped = []
+    for f in faces:
+        try:
+            cs = mf.CrossSection([_ccw(q) for q in f[1]], mf.FillRule.Positive) ^ above
+            polys = [np.asarray(q, float) for q in cs.to_polygons() if len(q) >= 3]
+        except Exception:
+            polys = f[1]
+        if polys:
+            clipped.append((f[0], polys, *f[2:]))
+    faces = clipped
+    us = [p[0] for f in faces for q in f[1] for p in q]
+    zs = [p[1] for f in faces for q in f[1] for p in q]
+    u0, u1, z0, z1 = min(us), max(us), max(min(zs), ground - 0.3), max(zs)
+    paper = d.get("paper") or "A3"
+    if paper not in PAPERS:
+        raise ToolError(f"paper is one of {', '.join(PAPERS)}")
+    W, H = PAPERS[paper]
+    area = (MARGIN + DIM_SPACE, MARGIN + 6, W - MARGIN - 30, H - MARGIN - TITLE_H - 10)
+    aw, ah = area[2] - area[0], area[3] - area[1]
+    scale = d.get("scale", "auto")
+    if scale in (None, "auto"):
+        scale = next((s_ for s_ in SCALES if (u1 - u0) * 1000 / s_ <= aw and (z1 - z0) * 1000 / s_ <= ah), SCALES[-1])
+    scale = int(scale)
+    sh = Sheet(paper, scale, ((u0 + u1) / 2, (z0 + z1) / 2), area)
+    sh.add(f'<rect class="paper" x="0" y="0" width="{_fmt(W)}" height="{_fmt(H)}"/>')
+    sh.add(f'<rect class="frame" x="{MARGIN}" y="{MARGIN}" width="{_fmt(W - 2 * MARGIN)}" height="{_fmt(H - 2 * MARGIN)}"/>')
+    sh.add('<g class="layer-facade">')
+    for _dep, polys, cls, el_id, kind, unsure in sorted(faces, key=lambda f: -f[0]):  # far first
+        c = " ".join(x for x in ("face", cls, "unsure-mark" if unsure else "") if x)
+        sh.add(f'<path class="{c}" fill-rule="evenodd" d="{sh.path(polys)}"{_attrs(el_id, kind)}/>')
+    sh.add("</g>")
+    # the ground: what lies below it (a basement) is hidden; a heavy line on top
+    (a, gy), (b, _) = sh.P(u0 - 1.5, ground), sh.P(u1 + 1.5, ground)
+    sh.add(f'<line class="ground" x1="{_fmt(a)}" y1="{_fmt(gy)}" x2="{_fmt(b)}" y2="{_fmt(gy)}"/>')
+    _level_marks(sh, model, u1, z1, ground)
+    _scale_bar(sh, H)
+    title = d.get("title") or f"{FACING_NAMES[facing]} elevation"
+    _title(sh, model, {**d, "title": title}, f"The {FACING_NAMES[facing].lower()} side, seen from outside", W, H, version)
+    _legend(sh, model, None, W, H)
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" class="torins-drawing" width="{_fmt(W)}mm" height="{_fmt(H)}mm" '
+        f'viewBox="0 0 {_fmt(W)} {_fmt(H)}" data-drawing={quoteattr(d["id"])}>'
+        f'<style>{STYLE}</style><g font-family="Inter, Arial, Helvetica, sans-serif">' + _inline("".join(sh.out)) + "</g></svg>"
+    )
+    info = {
+        "id": d["id"],
+        "scale": scale,
+        "paper": paper,
+        "width_mm": W,
+        "height_mm": H,
+        "mm_per_m": sh.k,
+        "origin_mm": [sh.ox, sh.oy],
+        "facing": facing,
+    }
+    return svg, info
+
+
+def _level_marks(sh: Sheet, model: dict, u_right: float, z_top: float, ground: float) -> None:
+    """Height marks right of the facade: each floor with walls, the ground and the highest point."""
+    marks = [(ground, "Ground")] if all(abs(lv["elevation"] - ground) > 0.05 for lv in model["levels"]) else []
+    seen = set()
+    for lv in sorted(model["levels"], key=lambda x: x["elevation"]):
+        if lv.get("walls") and lv["elevation"] >= ground - 0.05 and round(lv["elevation"], 2) not in seen:
+            seen.add(round(lv["elevation"], 2))
+            marks.append((lv["elevation"], lv.get("name") or lv["id"]))
+    marks.append((z_top, "Top"))
+    x = sh.P(u_right, 0)[0] + 6
+    sh.add('<g class="layer-dims">')
+    for z, name in marks:
+        _, y = sh.P(0, z)
+        sh.add(f'<line class="thin" x1="{_fmt(x - 3)}" y1="{_fmt(y)}" x2="{_fmt(x + 18)}" y2="{_fmt(y)}"/>')
+        sh.add(f'<polygon class="arrow" points="{_fmt(x)},{_fmt(y)} {_fmt(x - 1.2)},{_fmt(y - 1.8)} {_fmt(x + 1.2)},{_fmt(y - 1.8)}"/>')
+        label = "±0,00" if abs(z) < 0.005 else f"{z:+.2f}".replace(".", ",")
+        sh.add(f'<text class="small" x="{_fmt(x + 2)}" y="{_fmt(y - 0.8)}">{label} {escape(name)}</text>')
+    sh.add("</g>")

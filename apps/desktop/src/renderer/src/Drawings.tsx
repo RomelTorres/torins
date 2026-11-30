@@ -73,13 +73,15 @@ export function Drawings(props: {
     <div className="drawings" data-testid="drawings">
       <nav className="sources-list">
         {error && <p className="err">{error}</p>}
-        {!!list?.drawings.length && <h3>{t("drawings.plans")}</h3>}
-        {list?.drawings.map((d) => (
+        {(["plan", "elevation"] as const).map((type) => {
+          const ds = list?.drawings.filter((d) => d.type === type) ?? [];
+          return ds.length ? [<h3 key={type}>{t(type === "plan" ? "drawings.plans" : "drawings.elevations")}</h3>, ...ds.map((d) => (
           <button key={d.id} className={`source-item ${cur === d.id ? "on" : ""}`} onClick={() => setCur(d.id)} data-testid="drawing-item" data-id={d.id}>
             <span>{d.title}</span>
             <Badge>{d.scale === "auto" ? t("drawings.auto") : `1:${d.scale}`}</Badge>
           </button>
-        ))}
+        ))] : null;
+        })}
         {!!list?.saved.length && <h3>{t("drawings.keptCopies")}</h3>}
         {list?.saved.map((d) => (
           <button key={d.id} className={`source-item ${cur === d.id ? "on" : ""}`} onClick={() => setCur(d.id)} data-testid="drawing-item" data-id={d.id}>

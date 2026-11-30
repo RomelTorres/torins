@@ -30,6 +30,8 @@ def run(pj, name, **args):
 def test_default_plan_per_level_with_every_element(pj):
     model = pj.house().model_dump(mode="json")
     defs = D.definitions(pj)
+    assert [d["facing"] for d in defs if d["type"] == "elevation"] == list("SENW")
+    defs = [d for d in defs if d["type"] == "plan"]
     assert [d["level"] for d in defs] == [lv["id"] for lv in sorted(model["levels"], key=lambda x: x["elevation"]) if lv.get("walls")]
     lv = model["levels"][0]
     t = time.perf_counter()
@@ -108,3 +110,47 @@ def test_errors(pj):
     assert r.is_error and "list_drawings" in r.text
     r = run_tool(DRAWING_TOOLS, pj, "add_drawing", {"level_id": pj.load()["levels"][0]["id"], "scale": "75"})
     assert r.is_error
+
+
+def test_elevations_hide_what_is_behind_and_below(pj):
+    model = pj.house().model_dump(mode="json")
+    t = time.perf_counter()
+    svg, info = D.render_id(pj, "elev-S")
+    assert time.perf_counter() - t < 1.0
+    root = ET.fromstring(svg)
+    ids = {e.get("data-id") for e in root.iter() if e.get("data-id")}
+    lv = model["levels"][0]
+    south = [
+        w
+        for w in lv["walls"]
+        if abs(w["start"][1] - w["end"][1]) < 1e-6 and w["start"][1] == min(p[1] for x in lv["walls"] for p in (x["start"], x["end"]))
+    ]
+    assert south and {w["id"] for w in south} <= ids
+    # the openings in the south walls are seen; nothing reaches below the ground line
+    assert {o["id"] for o in lv.get("openings", []) if o["wall_id"] in {w["id"] for w in south}} <= ids
+    ground_y = info["origin_mm"][1] - (model.get("ground_elevation") or 0) * info["mm_per_m"]
+    ys = [
+        float(y)
+        for e in root.iter(f"{NS}path")
+        if "face" in (e.get("class") or "")
+        for _x, y in re.findall(r"[ML]([-\d.]+),([-\d.]+)", e.get("d"))
+    ]
+    assert ys and max(ys) <= ground_y + 0.01
+
+
+def test_unsure_elements_are_marked(pj):
+    m = pj.load()
+    w = m["levels"][0]["walls"][0]
+    w["source"] = {"kind": "assumed", "note": "not on the plan"}
+    pj.save(m, "assume a wall")
+    svg, _ = D.render_id(pj, D.definitions(pj)[0]["id"])
+    assert "Assumed or unsure (1)" in svg
+    el = next(e for e in ET.fromstring(svg).iter() if e.get("data-id") == w["id"])
+    assert "unsure" in el.get("class")
+
+
+def test_add_elevation(pj):
+    run(pj, "add_drawing", facing="w", scale="100", title="Street side")
+    assert D.find(pj, "elev-W")["scale"] == 100 and "Street side" in D.svg_of(pj, "elev-W")
+    assert run_tool(DRAWING_TOOLS, pj, "add_drawing", {"facing": "X"}).is_error
+    assert run_tool(DRAWING_TOOLS, pj, "add_drawing", {}).is_error

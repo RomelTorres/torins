@@ -228,7 +228,11 @@ scale bar, title block; style inlined so MuPDF renders it), the Drawings view (l
 compare with the scan, keep a copy, export PDF / SVG), agent tools `list_drawings`, `view_drawing`,
 `add_drawing`, `keep_drawing`. On the reference house the generated EG plan lies on the scan. Found
 with it: room polygons run to wall centres, so model areas are 10–50 % above the printed net areas.
-Next: S3c (sections, elevations, "how sure", facades from photos).
+S3c in progress: elevations done (each side seen from outside: the model's faces that look at the
+viewer, merged per plane and painted far to near, clipped at the ground; level marks; a default
+for N/E/S/W), "how sure" done (assumed or low-confidence elements dashed orange, with a legend),
+net room areas (polygon less walls; on the reference EG they match the printed areas within
+0.1 m²). Still open in S3c: sections, facades rectified from photos.
 
 Next up (decided 2026-11-30): the studio track S0–S4 (section 8), before M6. M5's two open items
 (a full re-extraction by an agent in the app, a second house) run alongside it, since S2 and S3
