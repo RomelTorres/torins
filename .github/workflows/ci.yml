@@ -4,10 +4,6 @@ on:
     branches: [main]
   pull_request:
 
-permissions:
-  contents: write  # temporary: for the e2e log diagnosis step
-  issues: write
-
 jobs:
   test:
     strategy:
@@ -55,39 +51,7 @@ jobs:
           ELECTRON_DISABLE_SANDBOX: "1"  # CI runners can't set up Chromium's setuid sandbox
         run: |
           (cd ../../packages/core && uv sync --locked)
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            ldd node_modules/electron/dist/electron 2>&1 | grep "not found" || echo "electron: all libs present"
-            xvfb-run -a node test/e2e.mjs "" test-results > /tmp/e2e.log 2>&1
-          else
-            node test/e2e.mjs "" test-results > /tmp/e2e.log 2>&1
-          fi
-          rc=$?
-          tail -n 200 /tmp/e2e.log
-          exit $rc
-      - name: Publish e2e log as issue (temporary diagnosis)
-        if: always() && runner.os == 'Linux'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          set -e
-          python3 - <<'PY' > /tmp/payload.json
-          import json, os
-          try:
-              log = open("/tmp/e2e.log", "rb").read().decode("utf-8", "replace")
-          except FileNotFoundError:
-              log = "e2e.log missing"
-          skip = ("dbus/", "GL Driver Message", "GpuControl", "viz_main_impl")
-          lines = [l for l in log.splitlines() if not any(n in l for n in skip)]
-          body = "\n".join(lines)[-55000:]
-          print(json.dumps({"title": f"ci-diag: e2e log (ubuntu, run {os.environ['RUN_ID']})", "body": "```\n" + body + "\n```"}))
-          PY
-          curl -s -o /tmp/issue.json -w "http=%{http_code}\n" -X POST \
-            -H "Authorization: token $GITHUB_TOKEN" -H "Content-Type: application/json" \
-            -d @/tmp/payload.json \
-            "https://api.github.com/repos/RomelTorres/torins/issues"
-          head -c 400 /tmp/issue.json
-          grep -q '"number"' /tmp/issue.json || { echo "ISSUE POST FAILED"; exit 1; }
+          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a node test/e2e.mjs "" test-results; else node test/e2e.mjs "" test-results; fi
 
       - uses: actions/upload-artifact@v4
         if: always()

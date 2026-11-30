@@ -28,8 +28,11 @@ app.process().stderr.on("data", (d) => process.stderr.write(d));
 try {
   const page = await app.firstWindow();
   const errors = [];
+  // Virtual-GPU environments (CI runners) log shader *validation* noise with an empty
+  // Program Info Log; the programs still work. Real compile errors carry a non-empty log.
+  const glNoise = (t) => /VALIDATE_STATUS false/.test(t) && /Program Info Log:\s*$/.test(t);
   page.on("pageerror", (e) => errors.push(String(e)));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  page.on("console", (m) => m.type() === "error" && !glNoise(m.text()) && errors.push(m.text()));
   await page.waitForSelector(".chip.ok", { timeout: 90000 });
   await page.waitForFunction(() => { let n = 0; window.__viewer?.scene.traverse((o) => { if (o.isMesh) n++; }); return n > 10; }, null, { timeout: 30000 });
   await page.waitForTimeout(800);
