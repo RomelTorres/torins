@@ -106,18 +106,22 @@ def build_material(mat, spec: dict) -> None:
     links.new(by_id(mul.outputs, "Result_Color"), inp(bsdf, "Base Color"))
 
 
-def place_model(item: dict) -> None:
+def place_model(item: dict, keep_shape: bool = False) -> list:
     """A furniture model in place of its plain shape: footprint centred, standing on the floor,
-    squeezed to the furniture's size and turned (glTF's front, -y after import, is rotation 0)."""
+    squeezed to the furniture's size and turned (glTF's front, -y after import, is rotation 0).
+    keep_shape hides the plain shape instead of removing it. Returns the model's objects."""
     old = bpy.data.objects.get(f"furniture:{item['id']}")
     if old is not None:
-        bpy.data.objects.remove(old, do_unlink=True)
+        if keep_shape:
+            old.hide_render = True
+        else:
+            bpy.data.objects.remove(old, do_unlink=True)
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=item["gltf"])
     new = [o for o in bpy.data.objects if o not in before]
     meshes = [o for o in new if o.type == "MESH"]
     if not meshes:
-        return
+        return new
     bpy.context.view_layer.update()
     pts = [o.matrix_world @ Vector(c) for o in meshes for c in o.bound_box]
     lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
@@ -134,6 +138,7 @@ def place_model(item: dict) -> None:
     for o in new:
         if o.parent is None or o.parent not in new:
             o.matrix_world = m @ o.matrix_world
+    return new
 
 
 def gpu() -> str:
@@ -155,17 +160,23 @@ def gpu() -> str:
     return "CPU"
 
 
-def main() -> None:
-    job = json.load(open(sys.argv[sys.argv.index("--") + 1], encoding="utf-8"))
+def load_job() -> dict:
+    return json.load(open(sys.argv[sys.argv.index("--") + 1], encoding="utf-8"))
+
+
+def setup(job: dict, keep_shapes: bool = False) -> dict:
+    """The house with its real materials, furniture models, sky and sun. Returns the parts the bake
+    switches on and off: {"sun", "background", "models"}."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     say("progress", 2, "loading the house")
     bpy.ops.import_scene.gltf(filepath=job["glb"])
     for mat in bpy.data.materials:
         if mat.name.startswith("hg:") and mat.name[3:] in job["materials"]:
             build_material(mat, job["materials"][mat.name[3:]])
+    models = []
     for item in job.get("furniture", []):
         try:
-            place_model(item)
+            models += place_model(item, keep_shapes)
         except Exception as e:  # a model that does not load leaves its plain shape out, not the picture
             say("warn", f"furniture {item['id']}: {e}")
     scene = bpy.context.scene
@@ -187,6 +198,25 @@ def main() -> None:
     so = bpy.data.objects.new("Sun", sun)
     scene.collection.objects.link(so)
     so.rotation_euler = (-Vector(job["sun_dir"])).to_track_quat("-Z", "Y").to_euler()
+    return {"sun": so, "background": bg, "models": models}
+
+
+def cycles(scene, samples: int) -> str:
+    try:
+        scene.render.engine = "CYCLES"
+    except TypeError as e:
+        raise SystemExit(f"no Cycles in this Blender: {e}") from e
+    dev = gpu()
+    scene.cycles.device = "CPU" if dev == "CPU" else "GPU"
+    scene.cycles.samples = int(samples)
+    scene.cycles.max_bounces = 8
+    return dev
+
+
+def main() -> None:
+    job = load_job()
+    setup(job)
+    scene = bpy.context.scene
     # camera
     cam = bpy.data.cameras.new("Camera")
     cam.sensor_fit = "VERTICAL"
@@ -198,14 +228,7 @@ def main() -> None:
     co.location = pos
     co.rotation_euler = (tgt - pos).to_track_quat("-Z", "Y").to_euler()
     scene.camera = co
-    # Cycles
-    try:
-        scene.render.engine = "CYCLES"
-    except TypeError as e:
-        raise SystemExit(f"no Cycles in this Blender: {e}") from e
-    dev = gpu()
-    scene.cycles.device = "CPU" if dev == "CPU" else "GPU"
-    scene.cycles.samples = int(job["samples"])
+    dev = cycles(scene, job["samples"])
     scene.cycles.use_denoising = True
     scene.render.resolution_x, scene.render.resolution_y = job["width"], job["height"]
     scene.render.resolution_percentage = 100
@@ -216,10 +239,10 @@ def main() -> None:
     except TypeError:
         pass
     scene.view_settings.exposure = float(job.get("exposure", 0))
-    scene.cycles.max_bounces = 8
     say("progress", 10, f"rendering on {dev}")
     bpy.ops.render.render(write_still=True)
     say("done", job["out"])
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -423,7 +423,9 @@ class Sidecar:
 
         def run() -> None:
             try:
-                out = blender.still(pj, camera, width, height, samples, lambda pct, text: self.notify("render.progress", {"pct": pct, "text": text}))
+                out = blender.still(
+                    pj, camera, width, height, samples, lambda pct, text: self.notify("render.progress", {"pct": pct, "text": text})
+                )
                 self.notify("render.done", {"ok": True, "file": str(out)})
             except Exception as e:
                 self.notify("render.done", {"ok": False, "error": str(e)})
@@ -432,6 +434,28 @@ class Sidecar:
 
         threading.Thread(target=run, daemon=True).start()
         return {"started": True}
+
+    def rpc_render_bake(self, size: int = 2048, samples: int = 256) -> dict:
+        """Bake the lighting in the background: render.progress notes, then bake.done."""
+        if getattr(self, "_rendering", False):
+            raise RpcError("a render is already running", -32602)
+        pj = self._project()
+        self._rendering = True
+
+        def run() -> None:
+            try:
+                out = blender.bake(pj, size, samples, lambda pct, text: self.notify("render.progress", {"pct": pct, "text": text}))
+                self.notify("bake.done", {"ok": True, **out})
+            except Exception as e:
+                self.notify("bake.done", {"ok": False, "error": str(e)})
+            finally:
+                self._rendering = False
+
+        threading.Thread(target=run, daemon=True).start()
+        return {"started": True}
+
+    def rpc_bake_current(self) -> dict | None:
+        return blender.current_bake(self._project())
 
     def rpc_assets_dirs(self) -> dict:
         s = assets.starter_dir()

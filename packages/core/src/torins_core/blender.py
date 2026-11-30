@@ -21,6 +21,7 @@ from torins_core.project import Project
 from torins_core.tools import ToolError
 
 SCRIPT = Path(__file__).with_name("blender_still.py")
+BAKE_SCRIPT = Path(__file__).with_name("blender_bake.py")
 SUN_DIR = (-12.0, -18.0, 25.0)  # the live view's sun (towards it), in plan coordinates
 
 _found: dict | None = None
@@ -193,4 +194,73 @@ def still(
     if p.returncode != 0 or not out.exists():
         raise ToolError("Blender could not render: " + " | ".join(t for t in tail if t)[-600:])
     progress(100, "done")
+    return out
+
+
+# ------------------------------------------------------------------------------ baked lighting
+
+
+def model_hash(pj: Project) -> str:
+    import hashlib
+
+    return hashlib.sha1(pj.path.read_bytes()).hexdigest()[:16]
+
+
+def bake_dir(pj: Project) -> Path:
+    return pj.cache / "bake"
+
+
+def current_bake(pj: Project) -> dict | None:
+    """The baked lighting for the house as it is now (a bake goes stale with any change)."""
+    d = bake_dir(pj) / model_hash(pj)
+    glb_, lm = d / "house.glb", d / "lightmap.hdr"
+    return {"glb": str(glb_), "lightmap": str(lm), "hash": d.name} if glb_.exists() and lm.exists() else None
+
+
+def _run(script: Path, jf: Path, progress: Callable[[int, str], None]) -> list[str]:
+    b = find()
+    if not b:
+        raise ToolError("Blender is not installed (or not found): this needs Blender 4 or newer")
+    cmd = [b["path"], "-b", "--factory-startup", "--python-exit-code", "1", "-P", str(script), "--", str(jf)]
+    tail: list[str] = []
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace") as p:
+        assert p.stdout is not None
+        for line in p.stdout:
+            tail = (tail + [line.rstrip()])[-30:]
+            if line.startswith("TORINS progress"):
+                _, _, pct, text = line.rstrip().split(" ", 3)
+                progress(int(pct), text)
+    if p.returncode != 0:
+        raise ToolError("Blender failed: " + " | ".join(t for t in tail if t)[-600:])
+    return tail
+
+
+def bake(pj: Project, size: int = 2048, samples: int = 256, progress: Callable[[int, str], None] = lambda pct, text: None) -> dict:
+    """Bake the lighting of the house as it is now (sky light and the sun's bounce) for the live view."""
+    h = model_hash(pj)
+    work = bake_dir(pj)
+    d = work / f".{h}.part"
+    shutil.rmtree(d, ignore_errors=True)
+    d.mkdir(parents=True)
+    progress(1, "preparing")
+    j = job(pj, {"position": [0, 0, 10], "target": [0, 0, 0], "fov_deg": 50}, 64, 64, samples, d / "unused.png")
+    j["bake"] = {"glb": str(d / "house.glb"), "lightmap": str(d / "lightmap.hdr"), "size": int(size)}
+    jf = d / "job.json"
+    jf.write_text(json.dumps(j, indent=1), encoding="utf-8")
+    try:
+        _run(BAKE_SCRIPT, jf, progress)
+        if not (d / "house.glb").exists() or not (d / "lightmap.hdr").exists():
+            raise ToolError("Blender finished without writing the bake")
+        if model_hash(pj) != h:
+            raise ToolError("the house changed while baking; bake again")
+        for old in work.iterdir():  # one bake is kept: the current one
+            if old.name != d.name:
+                shutil.rmtree(old, ignore_errors=True)
+        final = work / h
+        d.rename(final)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    progress(100, "done")
+    out = current_bake(pj)
+    assert out
     return out
