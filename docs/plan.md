@@ -103,9 +103,13 @@ what the protocol carries, and Claude Code needs a separate adapter for it.
 1. **Agent terminals (main path, as in SOMA).** xterm.js + node-pty run the user's own CLI agent
    in the house folder, with the `torins` MCP server registered and the shared instructions.
    - Verified: Claude Code, OpenCode. Configured but untested: Codex, Gemini CLI.
-   - **Ask box** under the 3D view: types the request into the active agent with the selection
-     attached (`[Selected: wall w3, face in Living room] ...`); starts the default agent if none
-     is open. Voice (M7) feeds the same box.
+   - **Send to agent** (as in SOMA): puts `[Selected: wall w3, face in Living room]` into the
+     active agent's input (no Enter); the user finishes the request in the terminal. Starts the
+     default agent if none is open. (An extra Ask box was tried and dropped: two inputs confused.)
+   - **Mark-up** (as in SOMA): draw on the frozen view; the snapshot and the elements under the
+     marks go to `.torins/markups/N`, `[Markup N: …]` into the input, and `get_markup(N)` returns
+     image + element list (the list also serves models without vision).
+   - Voice (M7) will type into the same terminal input.
    - **`say` tool**: the agent's one-sentence summary, shown in the window (read aloud in M7).
      This replaces scraping replies out of a terminal UI.
    - **Resume**: "↻ Agent" continues the last conversation in this house.
@@ -198,7 +202,7 @@ Each milestone ends with something usable and a test that proves it.
 | M0 | Repo bootstrap: monorepo (`apps/desktop`, `packages/core`), schema v2 ported, JSON Schema to TS types, CI (lint, tests). | Example and the reference house (private, real) validate in both Python and TS. |
 | M1 | Project and viewer: open or create `.house`, core builds GLB (manifold3d), viewer with orbit/walk/select, git history, undo. | The reference house opens; dragging a wall height slider rebuilds in < 300 ms. |
 | M2 | MCP server + app bridge + terminal agents: `get_selection`/`show`/edit tools; xterm + pty panel running Claude Code or OpenCode in the project. | In the terminal, "paint this wall green" with a wall selected works in Claude Code *and* OpenCode. |
-| M3 | Terminal workflow: Ask box with the selection attached, `say` tool, resume, change highlights and camera glide, Codex/Gemini configs (untested), per-house agent settings. | "paint this wall terracotta" through the Ask box works in Claude Code and OpenCode, with the `say` summary shown (e2e with `TORINS_E2E_AGENT`). |
+| M3 | Terminal workflow: Send to agent (selection), mark-up + `get_markup`, `say` tool, resume, change highlights and camera glide, Codex/Gemini configs (untested), per-house agent settings. | "paint what I marked terracotta" with a selection and a mark-up works in Claude Code (OpenCode verified with the selection), with the `say` summary shown (e2e with `TORINS_E2E_AGENT`). |
 | M4 | Parametric roofs and stairs + surfaces model; migrate the reference house. | Its roof and stairs defined by parameters; stairs pass rise/run/headroom checks; walking upstairs feels right. |
 | M5 | Extraction studio: import plans/photos, agent-driven extraction with live overlays, manual correction on the overlay, photo calibration (solvePnP) and projection. | The reference house re-extracted from scratch in the app, roof heights within ±0.15 m of the photo fit; a second, different house extracted. |
 | M6 | Realism (a core goal; see 3.8): PBR library, real assets, viewer IBL + SSAO + baked lightmaps, path-traced "photo mode" in the viewer, Blender Cycles stills. | "Add a beautiful oak desk" places a real model; walking views look close to the Cycles renders; photo mode next to a real photo is convincing. |

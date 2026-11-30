@@ -12,3 +12,4 @@ private/
 *.house/
 .DS_Store
 test-results/
+test-results*/
