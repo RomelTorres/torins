@@ -65,6 +65,8 @@ def test_net_area_is_inside_the_walls():
     }
     room = {"id": "r", "polygon": [[0, 0], [4, 0], [4, 3], [0, 3]]}
     assert D.net_area(room, D.wall_section(lv)) == pytest.approx(3.8 * 2.8, abs=1e-6)
+    room["polygon"].reverse()  # drawn clockwise: the same area
+    assert D.net_area(room, D.wall_section(lv)) == pytest.approx(3.8 * 2.8, abs=1e-6)
 
 
 def test_paper_mapping_and_label_point():

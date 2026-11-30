@@ -520,10 +520,17 @@ def _roof(sh: Sheet, model: dict, lv: dict) -> None:
     sh.add("</g>")
 
 
+def _ccw(poly) -> list[list[float]]:
+    pts = [[float(p[0]), float(p[1])] for p in poly]
+    if sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1], strict=True)) < 0:
+        pts.reverse()
+    return pts
+
+
 def net_area(room: dict, walls: mf.CrossSection | None) -> float:
     """The floor area inside the walls, as plans print it (room polygons usually run to the wall
     centres): the polygon minus the wall footprints."""
-    poly = mf.CrossSection([[[float(p[0]), float(p[1])] for p in room["polygon"]]])
+    poly = mf.CrossSection([_ccw(room["polygon"])])  # clockwise would be empty under manifold's fill rule
     try:
         return float((poly - walls).area()) if walls is not None else float(poly.area())
     except Exception:
@@ -536,7 +543,7 @@ def wall_section(lv: dict) -> mf.CrossSection | None:
         return None
     adj = geometry.wall_end_adjustments(walls)
     try:
-        parts = [mf.CrossSection([[[float(p[0]), float(p[1])] for p in geometry.wall_footprint(w, adj[w["id"]])]]) for w in walls]
+        parts = [mf.CrossSection([_ccw(geometry.wall_footprint(w, adj[w["id"]]))]) for w in walls]
         return mf.CrossSection.batch_boolean(parts, mf.OpType.Add)
     except Exception:
         return None
