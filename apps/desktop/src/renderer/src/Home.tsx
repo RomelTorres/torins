@@ -6,6 +6,7 @@ import { useApp } from "./App";
 import { ago, t } from "./strings";
 import { Button, Confirm, EmptyState, IconButton, Menu, Prompt, toast } from "./ui";
 import { clean } from "./util";
+import { FirstRun } from "./FirstRun";
 
 const api = window.torins;
 
@@ -98,11 +99,8 @@ export function Home(props: { onOpened: (p: ProjectInfo) => void }) {
 
       <main className="home-main">
         {cards === null ? null : !cards.length ? (
-          <div className="home-hero">
-            <EmptyState icon={HouseIcon} title={t("home.empty.title")} text={t("home.empty.text")} testid="home-empty">
-              <Button variant="primary" size="large" icon={Plus} onClick={() => setNaming(true)}>{t("home.new")}</Button>
-              <Button size="large" icon={Sparkles} disabled={busy} onClick={() => void open(() => api.library.create("Sample house", { sample: true }))} testid="sample-house">{t("home.sample")}</Button>
-            </EmptyState>
+          <div className="home-hero" data-testid="home-empty">
+            <FirstRun onOpened={props.onOpened} onSample={() => void open(() => api.library.create("Sample house", { sample: true }))} onEmpty={() => setNaming(true)} />
           </div>
         ) : (
           <>

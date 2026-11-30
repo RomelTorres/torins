@@ -249,7 +249,12 @@ on the selection, the open page, photo or drawing, and the current step. Rooms t
 rooms, a click selects and shows. S4b done: the inspector has number fields beside the sliders,
 paint swatches (the clicked face, both sides, or a room's walls; the house's own materials in a
 second row), a room name field, hinge side / opening direction for doors, Delete with a confirm;
-every change made in the app is announced in a toast with Undo. Next: S4c (first run on Home).
+every change made in the app is announced in a toast with Undo. S4c done: while the library is
+empty, Home shows three steps (plans and photos, by drop or dialog; the assistant: the detected
+ones, links for the missing; "Build my house" with a name from the first file). It creates the
+house, adds the files and puts the build request into the chosen agent's input; the user presses
+Enter. Still to do for S4's acceptance: a scripted run of that flow with OpenCode, and one
+outsider trying it.
 
 Next up (decided 2026-11-30): the studio track S0–S4 (section 8), before M6. M5's two open items
 (a full re-extraction by an agent in the app, a second house) run alongside it, since S2 and S3

@@ -9,6 +9,9 @@ import { Button } from "./ui";
 
 const api = window.torins;
 
+/** A request to put into the agent's input once the house opens (first run: "Build my house"). */
+export const pending: { ask: string | null } = { ask: null };
+
 export function useNext(bump: number): NextSteps | null {
   const [next, setNext] = useState<NextSteps | null>(null);
   useEffect(() => {

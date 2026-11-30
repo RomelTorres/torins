@@ -59,6 +59,8 @@ export function AgentDock(props: {
   onHeightDone: (px: number) => void;
   /** suggestions: a click writes the request into the agent's input */
   chips?: { id: string; label: string; text: string }[];
+  /** put this into the default agent's input as soon as the agents are known (once) */
+  autoAsk?: string | null;
 }) {
   const { app, setApp } = useApp();
   const [collapsed, setCollapsed] = useState(false);
@@ -206,6 +208,12 @@ export function AgentDock(props: {
     }
   }
   props.control.current = { insert };
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!props.autoAsk || asked.current || !agents.length || !settings) return;
+    asked.current = true;
+    if (agents.some((a) => a.ready)) void insert(props.autoAsk);
+  }, [agents, settings]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function change(changes: Partial<AgentSettings>) {
     try {

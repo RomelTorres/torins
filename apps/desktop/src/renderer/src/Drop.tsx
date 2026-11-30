@@ -16,6 +16,10 @@ export const SHOW_SOURCES = "torins:show-sources";
 const stem = (path: string) => (path.split(/[\\/]/).filter(Boolean).pop() ?? path).replace(/\.[^.]*$/, "");
 
 /** Add plans and photos to the open house, with progress in a toast. */
+/** While the first-run steps are shown, dropped plans and photos go to them instead of a new house. */
+let firstRunDrop: ((paths: string[]) => void) | null = null;
+export const setFirstRunDrop = (f: ((paths: string[]) => void) | null) => void (firstRunDrop = f);
+
 export async function addSources(paths: string[]): Promise<string> {
   let close = toast({ text: t("sources.adding"), tone: "info", ms: 600000 });
   const off = api.onNote((n) => {
@@ -49,6 +53,7 @@ export async function routeDrop(
     return;
   }
   if (!sources.length) return;
+  if (!project && firstRunDrop) return firstRunDrop(sources);
   if (!project) {
     const first = items.find((i) => i.as !== "unsupported")!;
     open(await api.library.create(stem(first.path)));

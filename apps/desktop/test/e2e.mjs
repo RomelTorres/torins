@@ -57,6 +57,14 @@ const launch = async (args = []) => {
     const page = await home.firstWindow();
     await page.waitForSelector(tid("home-empty"), { timeout: 90000 });
     await shot(page, "0-home-empty");
+    // First run: a drop goes to the first step and the name follows the file; nothing is created yet
+    const firstFile = join(profile, "Our house.png");
+    await snap(page, firstFile);
+    await page.evaluate((p) => window.__torinsDrop([p]), firstFile);
+    await page.waitForSelector(`${tid("first-files")} .first-files li`, { timeout: 10000 });
+    if ((await page.locator(tid("first-name")).inputValue()) !== "Our house") fail("the first-run name should come from the file");
+    if (!(await page.locator(tid("first-agent-option")).count())) fail("the first run should list the assistants");
+    await shot(page, "0-first-run");
     const create = async (name) => {
       await page.locator(tid("new-house")).click();
       await page.locator(tid("prompt-input")).fill(name);

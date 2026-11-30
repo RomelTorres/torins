@@ -14,7 +14,7 @@ import { clean } from "./util";
 import { Viewer, type Pick } from "./viewer/Viewer";
 import { Drawings } from "./Drawings";
 import { SHOW_SOURCES, addSources } from "./Drop";
-import { NextStepsList, RoomList, suggestions, useNext } from "./Guide";
+import { NextStepsList, RoomList, pending, suggestions, useNext } from "./Guide";
 
 const api = window.torins;
 
@@ -44,6 +44,7 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
   const [drawing, setDrawing] = useState<string | null>(null);
   const [source, setSource] = useState<{ kind: "page" | "photo"; id: string } | null>(null);
   const next = useNext(sourcesBump);
+  const [autoAsk] = useState(() => { const a = pending.ask; pending.ask = null; return a; });
   const version = useRef(project.version);
   const dock = useRef<DockControl | null>(null);
   const saidTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -384,7 +385,7 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
             )}
             {invalid && <div className="banner err" data-testid="invalid">{t("invalid.title")}{app.details && <><br /><small>{invalid}</small></>}</div>}
           </div>
-          <AgentDock project={project.root} control={dock} height={panels.dock} chips={chips}
+          <AgentDock project={project.root} control={dock} height={panels.dock} chips={chips} autoAsk={autoAsk}
             onHeight={(dockH) => setPanels((p) => ({ ...p, dock: dockH }))} onHeightDone={(dockH) => setApp({ panels: { ...panels, dock: dockH } })} />
         </div>
 
