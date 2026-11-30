@@ -79,6 +79,7 @@ export interface RpcMethods {
     { png_base64: string; marks: (Selection & { shape: string })[]; note?: string },
     { number: number; image: string; elements: { kind: string; id: string; room?: string; face_room?: string; hits: number }[] },
   ];
+  "stair.checks": [{ stair_id: string }, { code: string; ok: boolean; message: string }[]];
   "settings.get": [Record<string, never>, AgentSettings];
   "settings.set": [{ changes: Partial<AgentSettings> }, AgentSettings];
   "agents.prepare": [{ agent: string; resume?: boolean }, { command: string; args: string[]; cwd: string; env: Record<string, string> }];

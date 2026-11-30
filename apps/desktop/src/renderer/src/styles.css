@@ -89,3 +89,7 @@ h2 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing
 .markup-hint { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 6px 12px; border-radius: 8px; background: #000a; color: #fff; pointer-events: none; }
 .markup-bar button { white-space: nowrap; }
 .markup-bar button.on { background: transparent; }
+.checks { list-style: none; padding: 0; margin: 10px 0 0; font-size: 12.5px; }
+.checks li { padding: 2px 0; }
+.checks li.ok { color: var(--muted); }
+.checks li.bad { color: var(--err); }

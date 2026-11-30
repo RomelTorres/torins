@@ -174,9 +174,9 @@ export interface Room {
   source?: Provenance | null;
 }
 /**
- * A stair from a level's floor up by ``rise``, following a centre-line path.
- *
- * Treads are spaced evenly along the path. A curved or bent path gives winders.
+ * A stair from a level's floor up by ``rise``, along its walking line ``path`` (centre line,
+ * bottom to top). The path covers one going per riser and ends one going onto the upper floor.
+ * At path corners the treads turn as winders or with a landing (``turn``). See stairs.py.
  *
  * This interface was referenced by `House`'s JSON-Schema
  * via the `definition` "Stair".
@@ -184,7 +184,7 @@ export interface Room {
 export interface Stair {
   id: string;
   /**
-   * Centre line, bottom to top, in plan metres
+   * Walking line (centre), bottom to top, plan metres; ends one going onto the upper floor
    *
    * @minItems 2
    */
@@ -203,10 +203,19 @@ export interface Stair {
    */
   steps: number;
   /**
+   * Side stringers (open stairs)
+   */
+  stringers?: boolean;
+  /**
    * open = floating treads; solid = blocks to the floor
    */
   style?: "solid" | "open";
   tread_material?: string;
+  tread_thickness?: number;
+  /**
+   * At path corners: winders (treads fan around the corner) or a square landing
+   */
+  turn?: "winders" | "landing";
   width?: number;
 }
 /**

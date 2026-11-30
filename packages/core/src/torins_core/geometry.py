@@ -475,46 +475,119 @@ def furniture_part(f, lv) -> Part:
 # --------------------------------------------------------------------------- stairs
 
 
-def _polyline_at(path, s):
-    for a, b in zip(path, path[1:], strict=False):
-        seg = float(np.linalg.norm(b - a))
-        if s <= seg or b is path[-1]:
-            d = unit(b - a)
-            return a + d * min(s, seg), d
-        s -= seg
-    return path[-1], unit(path[-1] - path[-2])
+def _clean_poly(poly) -> list[np.ndarray]:
+    out: list[np.ndarray] = []
+    for q in poly:
+        q = v2(q)
+        if not out or np.linalg.norm(q - out[-1]) > 1e-3:
+            out.append(q)
+    if len(out) > 1 and np.linalg.norm(out[0] - out[-1]) < 1e-3:
+        out.pop()
+    return out
+
+
+def _side_profile(side, at: list[float], z: list[float]) -> list[np.ndarray]:
+    """3D points along a stair side: the nosing positions ``at`` with heights ``z``, plus the
+    side's corner vertices in between (heights interpolated)."""
+    pts = []
+    for k in range(len(at)):
+        if k:
+            for vtx, c in zip(side.pts[1:-1], side.cum[1:-1], strict=False):
+                if at[k - 1] + 1e-6 < c < at[k] - 1e-6:
+                    t = (c - at[k - 1]) / (at[k] - at[k - 1])
+                    pts.append(np.array([vtx[0], vtx[1], z[k - 1] + (z[k] - z[k - 1]) * t]))
+        p = side.at(at[k])
+        pts.append(np.array([p[0], p[1], z[k]]))
+    return pts
+
+
+def _rail_line(lay, sgn: int, z0: float, n: int, inset: float = 0.06, step: float = 0.04):
+    """Handrail segments along one side, rounded around the corners (radius ~ half the width) and
+    rising with the walking line, so it climbs evenly even where winders bunch up at a newel.
+    Yields (a3, b3, baluster_at_a)."""
+    path = lay.path
+    d_side = lay.width / 2 - inset
+    r = max(lay.width / 2, d_side + 0.05)
+    corners = [path.cum[k] for k in range(1, len(path.pts) - 1)]
+    dirs = [unit(b - a) for a, b in zip(path.pts, path.pts[1:], strict=False)]
+    last = lay.stations[n - 1]
+
+    def normal(sv: float) -> np.ndarray:
+        j = next((j for j in range(len(path.seg)) if sv <= path.cum[j + 1] + 1e-12), len(path.seg) - 1)
+        d = dirs[j]
+        for k, c in enumerate(corners):
+            if abs(sv - c) < r:
+                t = (sv - (c - r)) / (2 * r)
+                t = t * t * (3 - 2 * t)
+                d = unit(dirs[k] * (1 - t) + dirs[k + 1] * t)
+        return np.array([-d[1], d[0]]) * sgn
+
+    def z(sv: float) -> float:
+        return z0 + min(sv / lay.going + 1, n) * lay.riser + 0.9 if lay.going > 0 else z0
+
+    pts = []
+    sv = 0.0
+    while sv < last + 1e-9:
+        p = path.at(sv) + normal(sv) * d_side
+        pts.append(np.array([p[0], p[1], z(min(sv, last))]))
+        sv += step
+    since = 1.0
+    for a3, b3 in zip(pts, pts[1:], strict=False):
+        since += float(np.linalg.norm(b3[:2] - a3[:2]))
+        post = since >= 0.12
+        if post:
+            since = 0.0
+        yield a3, b3, post
+    if pts:  # end post
+        yield pts[-1], pts[-1] + np.array([0, 0, 1e-3]), True
 
 
 def stair_parts(st, lv) -> list[Part]:
-    path = [v2(p) for p in st["path"]]
-    length = sum(float(np.linalg.norm(b - a)) for a, b in zip(path, path[1:], strict=False))
-    n = st["steps"]
-    rise = st["rise"] / n
-    run = length / n
-    w = st.get("width", 0.9)
+    """Treads (straight, winders, landings), stringers and railings from the stair's parameters."""
+    from torins_core.stairs import layout
+
     z0 = lv["elevation"]
+    lay = layout(st, z0)
+    n = int(st["steps"])
+    h = lay.riser
     open_ = st.get("style", "open") == "open"
-    tread = st.get("tread_material") or "floor_oak"
-    sides = {"left": [1], "right": [-1], "both": [1, -1]}.get(st.get("railing", "right"), [])
+    tread_mat = st.get("tread_material") or "floor_oak"
+    th = float(st.get("tread_thickness", 0.05))
     steps = Part("stair", st["id"], lv["id"])
+    for t in lay.treads:
+        poly = _clean_poly(t.polygon)
+        if len(poly) < 3 or abs(signed_area(poly)) < 1e-4:
+            continue
+        steps.add(tread_mat, prism(poly, (t.top - th) if open_ else z0, t.top).soup())
+
+    # Side profiles: nosing heights from the first nosing (floor) to the top floor.
+    stations = range(n)  # nosing k at station k: front of tread k (k = n-1: the top floor edge)
+    zs = [z0 + min(k + 1, n) * h for k in stations]
+    sides = {"left": (lay.left, lay.left_at[:n], 1), "right": (lay.right, lay.right_at[:n], -1)}
+    if open_ and st.get("stringers", True):
+        for side, at, sgn in sides.values():
+            top = _side_profile(side, at, [z + 0.04 for z in zs])
+            for a, b in zip(top, top[1:], strict=False):
+                d = b[:2] - a[:2]
+                if np.linalg.norm(d) < 1e-4:
+                    continue
+                nrm = np.array([-d[1], d[0]]) / np.linalg.norm(d) * sgn  # outwards
+                depth = 0.28
+                ab, bb = max(a[2] - depth, z0), max(b[2] - depth, z0)
+                quad = [np.array([a[0], a[1], ab]), np.array([b[0], b[1], bb]), b, a]
+                steps.add(tread_mat, sweep(quad, (nrm[0] * 0.045, nrm[1] * 0.045, 0)).soup())
+
     rail = Part("railing", st["id"], lv["id"])
-    rail_pts: dict[int, list] = {sd: [] for sd in sides}
-    ov = 0.03 if open_ else 0.0
-    for i in range(n - 1):  # the last riser lands on the upper floor
-        c, d = _polyline_at(path, i * run + run / 2)
-        nrm = np.array([-d[1], d[0]])
-        corner = c - d * (run / 2 + ov) - nrm * (w / 2)
-        top = z0 + (i + 1) * rise
-        steps.add(tread, box(corner, d, nrm, run + 2 * ov, w, (top - 0.05) if open_ else z0, top).soup())
-        for sd in sides:
-            p = c + nrm * sd * (w / 2 - 0.04)
-            rail.add("steel", box(p - d * 0.01 - nrm * 0.01, d, nrm, 0.02, 0.02, top, top + 0.9).soup())
-            rail_pts[sd].append(np.array([p[0], p[1], top + 0.9]))
-    for pts3 in rail_pts.values():
-        for a3, b3 in zip(pts3, pts3[1:], strict=False):
+    which = {"left": [1], "right": [-1], "both": [1, -1]}.get(st.get("railing", "right"), [])
+    for sgn in which:
+        for a3, b3, post in _rail_line(lay, sgn, z0, n):
             m = beam(a3, b3, 0.045)
             if m:
                 rail.add("steel", m.soup())
+            if post:  # balusters about every 12 cm (the usual maximum gap)
+                m = beam(np.array([a3[0], a3[1], a3[2] - 0.86]), a3, 0.02)
+                if m:
+                    rail.add("steel", m.soup())
     return [steps] + ([rail] if rail.groups else [])
 
 

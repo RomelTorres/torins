@@ -189,19 +189,26 @@ class Panel(_Model):
 
 
 class Stair(_Model):
-    """A stair from a level's floor up by ``rise``, following a centre-line path.
-
-    Treads are spaced evenly along the path. A curved or bent path gives winders."""
+    """A stair from a level's floor up by ``rise``, along its walking line ``path`` (centre line,
+    bottom to top). The path covers one going per riser and ends one going onto the upper floor.
+    At path corners the treads turn as winders or with a landing (``turn``). See stairs.py."""
 
     id: Id
     source: Provenance | None = Field(None, description="Provenance of this element")
-    path: list[Point] = Field(..., min_length=2, description="Centre line, bottom to top, in plan metres")
+    path: list[Point] = Field(
+        ..., min_length=2, description="Walking line (centre), bottom to top, plan metres; ends one going onto the upper floor"
+    )
     width: float = Field(0.9, gt=0.3, le=3.0)
     rise: float = Field(..., gt=0, description="Height from this level's floor to the top floor")
     steps: int = Field(..., ge=2, le=40, description="Number of risers")
     tread_material: Id = "floor_oak"
     style: Literal["solid", "open"] = Field("open", description="open = floating treads; solid = blocks to the floor")
     railing: Literal["none", "left", "right", "both"] = "right"
+    turn: Literal["winders", "landing"] = Field(
+        "winders", description="At path corners: winders (treads fan around the corner) or a square landing"
+    )
+    stringers: bool = Field(True, description="Side stringers (open stairs)")
+    tread_thickness: float = Field(0.05, gt=0.01, le=0.3)
 
 
 class Camera(_Model):

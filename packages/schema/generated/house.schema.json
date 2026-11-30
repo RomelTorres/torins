@@ -906,7 +906,7 @@
     },
     "Stair": {
       "additionalProperties": false,
-      "description": "A stair from a level's floor up by ``rise``, following a centre-line path.\n\nTreads are spaced evenly along the path. A curved or bent path gives winders.",
+      "description": "A stair from a level's floor up by ``rise``, along its walking line ``path`` (centre line,\nbottom to top). The path covers one going per riser and ends one going onto the upper floor.\nAt path corners the treads turn as winders or with a landing (``turn``). See stairs.py.",
       "properties": {
         "id": {
           "minLength": 1,
@@ -915,7 +915,7 @@
           "type": "string"
         },
         "path": {
-          "description": "Centre line, bottom to top, in plan metres",
+          "description": "Walking line (centre), bottom to top, plan metres; ends one going onto the upper floor",
           "items": {
             "maxItems": 2,
             "minItems": 2,
@@ -969,6 +969,12 @@
           "title": "Steps",
           "type": "integer"
         },
+        "stringers": {
+          "default": true,
+          "description": "Side stringers (open stairs)",
+          "title": "Stringers",
+          "type": "boolean"
+        },
         "style": {
           "default": "open",
           "description": "open = floating treads; solid = blocks to the floor",
@@ -984,6 +990,23 @@
           "minLength": 1,
           "pattern": "^[A-Za-z0-9_\\-]+$",
           "title": "Tread Material",
+          "type": "string"
+        },
+        "tread_thickness": {
+          "default": 0.05,
+          "exclusiveMinimum": 0.01,
+          "maximum": 0.3,
+          "title": "Tread Thickness",
+          "type": "number"
+        },
+        "turn": {
+          "default": "winders",
+          "description": "At path corners: winders (treads fan around the corner) or a square landing",
+          "enum": [
+            "winders",
+            "landing"
+          ],
+          "title": "Turn",
           "type": "string"
         },
         "width": {

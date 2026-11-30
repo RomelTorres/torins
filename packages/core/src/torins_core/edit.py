@@ -10,6 +10,9 @@ from __future__ import annotations
 import json
 import math
 
+import numpy as np
+
+from torins_core import stairs
 from torins_core.project import Project, ProjectError
 from torins_core.schema import DEFAULT_MATERIALS
 from torins_core.tools import ToolError, ToolResult, run_tool
@@ -192,6 +195,8 @@ def describe(pj: Project, element_id: str) -> ToolResult:
             if r == e["id"]
         ]
         out["area_m2"], out["centroid"] = _area_centroid(e["polygon"])
+    if coll == "stairs":
+        out["checks"] = stairs.checks(e, lv, m)
     return ToolResult(json.dumps(out, separators=(",", ":")))
 
 
@@ -402,9 +407,63 @@ def redo(pj: Project) -> ToolResult:
         raise ToolError(str(e)) from e
 
 
+def _stair(m: dict, stair_id: str):
+    coll, st, lv = _find(m, stair_id)
+    if coll != "stairs":
+        raise ToolError(f"{stair_id} is a {coll[:-1] if coll.endswith('s') else coll}, not a stair")
+    return st, lv
+
+
+def _upper(m: dict, st: dict, lv: dict) -> dict | None:
+    top = lv.get("elevation", 0.0) + st["rise"]
+    return next((u for u in m["levels"] if abs(u.get("elevation", 0.0) - top) < 0.1), None)
+
+
+def check_stair(pj: Project, stair_id: str) -> ToolResult:
+    """Check a stair against the usual rules for homes: riser 14–21 cm, going 21–37 cm,
+    2·riser + going 59–65 cm, winders ≥ 10 cm at the narrow end, 2.00 m headroom under the floor
+    above. Use after adding or changing a stair; fit_stair_well fixes headroom problems."""
+    m = pj.load()
+    st, lv = _stair(m, stair_id)
+    return ToolResult(stairs.checks_text(st, lv, m))
+
+
+def fit_stair_well(pj: Project, stair_id: str, headroom: float = 2.0) -> ToolResult:
+    """Cut the opening the floor above needs over a stair (where there would be less than
+    ``headroom`` metres), replacing the old opening over that stair. Call after adding a stair or
+    changing its path, width, rise or steps."""
+    m = pj.load()
+    st, lv = _stair(m, stair_id)
+    up = _upper(m, st, lv)
+    if up is None:
+        raise ToolError(f"no level at {lv.get('elevation', 0) + st['rise']:.2f} m for {stair_id} to arrive at")
+    w = stairs.well(st, lv, headroom)
+    if not w:
+        return ToolResult(f"{stair_id} needs no opening in {up['id']} (enough headroom everywhere)")
+    lay = stairs.layout(st, lv.get("elevation", 0.0))
+    probe = [tuple(np.mean(t.polygon, axis=0)) for t in lay.treads]
+    keep = [o for o in up.get("floor_openings", []) if not any(_inside(p, o) for p in probe)]
+    up["floor_openings"] = keep + [w]
+    _save(pj, m, f"stair well for {stair_id} in {up['id']}")
+    return ToolResult(f"opening in {up['id']} over {stair_id} fitted ({len(w)} corners); " + stairs.checks_text(st, lv, m).splitlines()[-1])
+
+
 EDIT_TOOLS = {
     f.__name__: f
-    for f in (summary, describe, upsert_material, paint_room, set_wall_finish, add_furniture, update_element, remove_element, undo, redo)
+    for f in (
+        summary,
+        describe,
+        upsert_material,
+        paint_room,
+        set_wall_finish,
+        add_furniture,
+        update_element,
+        remove_element,
+        check_stair,
+        fit_stair_well,
+        undo,
+        redo,
+    )
 }
 
 

@@ -31,7 +31,7 @@ import traceback
 from pathlib import Path
 
 from torins_core import __version__ as core_version
-from torins_core import agents, bridge, geometry, glb
+from torins_core import agents, bridge, geometry, glb, stairs
 from torins_core.diff import changed_ids
 from torins_core.edit import EDIT_TOOLS, _find, run_edit_tool
 from torins_core.project import Project, ProjectError
@@ -264,6 +264,16 @@ class Sidecar:
 
     def rpc_agents_prepare(self, agent: str, resume: bool = False) -> dict:
         return agents.launch_dict(agents.prepare(agent, self._project().root, resume))
+
+    def rpc_stair_checks(self, stair_id: str) -> list[dict]:
+        m = self.model or self._project().house().model_dump(mode="json")
+        try:
+            coll, st, lv = _find(m, stair_id)
+        except ToolError as e:
+            raise RpcError(str(e), -32602) from e
+        if coll != "stairs":
+            raise RpcError(f"{stair_id} is not a stair", -32602)
+        return stairs.checks(st, lv, m)
 
     def rpc_settings_get(self) -> dict:
         return agents.load_settings(self._project().root)

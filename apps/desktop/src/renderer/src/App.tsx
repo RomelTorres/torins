@@ -334,8 +334,24 @@ function Inspector(props: {
           onInput={(v) => props.onPreview(sel.id, { [f.key]: v })}
           onCommit={(v) => props.onCommit(sel.id, { [f.key]: v })} />
       ))}
+      {sel.kind === "stair" && <StairChecks id={sel.id} house={house} />}
       {!fields.length && el && <p className="muted">Send it to an agent to change it.</p>}
     </div>
+  );
+}
+
+function StairChecks(props: { id: string; house: House }) {
+  const [checks, setChecks] = useState<{ code: string; ok: boolean; message: string }[] | null>(null);
+  useEffect(() => {
+    void api.rpc("stair.checks", { stair_id: props.id }).then(setChecks, () => setChecks(null));
+  }, [props.id, props.house]);
+  if (!checks) return null;
+  return (
+    <ul className="checks" title="Rules of thumb for homes (DIN 18065 / building codes)">
+      {checks.map((c) => (
+        <li key={c.code} className={c.ok ? "ok" : "bad"}>{c.ok ? "✓" : "✗"} {c.message}</li>
+      ))}
+    </ul>
   );
 }
 

@@ -60,6 +60,7 @@ export class Viewer {
   private keys = new Set<string>();
   private feetY = 0;
   private fallV = 0;
+  private eyeY: number | null = null; // smoothed eye height: steps feel like steps, not jumps
   private clock = new THREE.Clock();
   private downAt: [number, number] | null = null;
   private ro: ResizeObserver;
@@ -380,6 +381,7 @@ export class Viewer {
       this.feetY = lvl.elevation ?? 0;
       this.camera.position.set(cx, this.feetY + EYE, -cy);
     }
+    this.eyeY = null;
     this.camera.rotation.set(0, 0, 0);
     this.orbit.enabled = false;
     this.walking = true;
@@ -453,7 +455,10 @@ export class Viewer {
         if (this.feetY === hit.point.y) this.fallV = 0;
       }
     }
-    this.camera.position.y = this.feetY + EYE;
+    const want = this.feetY + EYE;
+    if (this.eyeY === null || Math.abs(want - this.eyeY) > 1.2) this.eyeY = want; // teleport / level change
+    else this.eyeY += (want - this.eyeY) * Math.min(1, dt * 12);
+    this.camera.position.y = this.eyeY;
   }
 
   private frame(): void {

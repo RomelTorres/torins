@@ -30,6 +30,11 @@ export interface FieldSpec {
 
 /** Fields the inspector offers per element kind (the selection kind from the viewer). */
 export const FIELDS: Record<string, FieldSpec[]> = {
+  stair: [
+    { key: "width", label: "Width", min: 0.6, max: 1.6, step: 0.05, unit: "m" },
+    { key: "steps", label: "Risers", min: 6, max: 24, step: 1, unit: "" },
+    { key: "tread_thickness", label: "Tread", min: 0.03, max: 0.12, step: 0.01, unit: "m" },
+  ],
   wall: [
     { key: "height", label: "Height", min: 0.5, max: 9, step: 0.05, unit: "m" },
     { key: "thickness", label: "Thickness", min: 0.05, max: 0.6, step: 0.01, unit: "m" },
