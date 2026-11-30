@@ -1,0 +1,13 @@
+{
+  "name": "torins",
+  "private": true,
+  "license": "MIT",
+  "workspaces": ["packages/schema"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "gen": "npm run gen -w @torins/schema",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  }
+}

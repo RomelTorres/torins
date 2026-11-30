@@ -1,0 +1,415 @@
+{
+  "schema_version": 1,
+  "name": "Simple bungalow",
+  "meta": {
+    "source": "hand-written Phase 0 fixture",
+    "notes": [
+      "12 x 8 m, open living/kitchen, bedroom, bathroom"
+    ]
+  },
+  "materials": {
+    "paint_sage": {
+      "name": "Sage paint",
+      "base_color": "#9caf88",
+      "roughness": 0.6
+    }
+  },
+  "levels": [
+    {
+      "id": "L0",
+      "name": "Ground floor",
+      "elevation": 0.0,
+      "wall_height": 2.7,
+      "walls": [
+        {
+          "id": "w1a",
+          "start": [
+            0,
+            0
+          ],
+          "end": [
+            7,
+            0
+          ],
+          "thickness": 0.3,
+          "finish": {
+            "left": "paint_white",
+            "right": "plaster_exterior"
+          }
+        },
+        {
+          "id": "w1b",
+          "start": [
+            7,
+            0
+          ],
+          "end": [
+            12,
+            0
+          ],
+          "thickness": 0.3,
+          "finish": {
+            "left": "tile_white",
+            "right": "plaster_exterior"
+          }
+        },
+        {
+          "id": "w2a",
+          "start": [
+            12,
+            0
+          ],
+          "end": [
+            12,
+            3.5
+          ],
+          "thickness": 0.3,
+          "finish": {
+            "left": "tile_white",
+            "right": "plaster_exterior"
+          },
+          "height": 6.0
+        },
+        {
+          "id": "w2b",
+          "start": [
+            12,
+            3.5
+          ],
+          "end": [
+            12,
+            8
+          ],
+          "thickness": 0.3,
+          "finish": {
+            "left": "paint_white",
+            "right": "plaster_exterior"
+          },
+          "height": 6.0
+        },
+        {
+          "id": "w3",
+          "start": [
+            12,
+            8
+          ],
+          "end": [
+            0,
+            8
+          ],
+          "thickness": 0.3,
+          "finish": {
+            "left": "paint_white",
+            "right": "plaster_exterior"
+          }
+        },
+        {
+          "id": "w4",
+          "start": [
+            0,
+            8
+          ],
+          "end": [
+            0,
+            0
+          ],
+          "thickness": 0.3,
+          "finish": {
+            "left": "paint_sage",
+            "right": "plaster_exterior"
+          },
+          "height": 6.0
+        },
+        {
+          "id": "w5a",
+          "start": [
+            7,
+            0
+          ],
+          "end": [
+            7,
+            3.5
+          ],
+          "thickness": 0.12,
+          "finish": {
+            "left": "paint_white",
+            "right": "tile_white"
+          }
+        },
+        {
+          "id": "w5b",
+          "start": [
+            7,
+            3.5
+          ],
+          "end": [
+            7,
+            8
+          ],
+          "thickness": 0.12,
+          "finish": {
+            "left": "paint_white",
+            "right": "paint_white"
+          }
+        },
+        {
+          "id": "w6",
+          "start": [
+            7,
+            3.5
+          ],
+          "end": [
+            12,
+            3.5
+          ],
+          "thickness": 0.12,
+          "finish": {
+            "left": "paint_white",
+            "right": "tile_white"
+          }
+        }
+      ],
+      "openings": [
+        {
+          "id": "front_door",
+          "wall_id": "w1a",
+          "type": "door",
+          "offset": 2.0,
+          "width": 1.0,
+          "height": 2.1,
+          "swing": "left"
+        },
+        {
+          "id": "win_living_s",
+          "wall_id": "w1a",
+          "type": "window",
+          "offset": 5.0,
+          "width": 1.8,
+          "height": 1.4,
+          "sill_height": 0.9
+        },
+        {
+          "id": "win_bath",
+          "wall_id": "w1b",
+          "type": "window",
+          "offset": 2.5,
+          "width": 0.8,
+          "height": 0.6,
+          "sill_height": 1.5
+        },
+        {
+          "id": "win_bed_e",
+          "wall_id": "w2b",
+          "type": "window",
+          "offset": 2.25,
+          "width": 1.6,
+          "height": 1.3,
+          "sill_height": 0.9
+        },
+        {
+          "id": "win_bed_n",
+          "wall_id": "w3",
+          "type": "window",
+          "offset": 2.5,
+          "width": 1.4,
+          "height": 1.3,
+          "sill_height": 0.9
+        },
+        {
+          "id": "win_living_n",
+          "wall_id": "w3",
+          "type": "window",
+          "offset": 9.0,
+          "width": 2.4,
+          "height": 2.0,
+          "sill_height": 0.4
+        },
+        {
+          "id": "win_kitchen",
+          "wall_id": "w4",
+          "type": "window",
+          "offset": 2.0,
+          "width": 1.2,
+          "height": 1.1,
+          "sill_height": 1.0
+        },
+        {
+          "id": "door_bath",
+          "wall_id": "w5a",
+          "type": "door",
+          "offset": 2.4,
+          "width": 0.8,
+          "height": 2.1,
+          "swing": "right"
+        },
+        {
+          "id": "door_bed",
+          "wall_id": "w5b",
+          "type": "door",
+          "offset": 1.5,
+          "width": 0.9,
+          "height": 2.1,
+          "swing": "right",
+          "hinge": "end"
+        }
+      ],
+      "rooms": [
+        {
+          "id": "living",
+          "name": "Living / kitchen",
+          "polygon": [
+            [
+              0,
+              0
+            ],
+            [
+              7,
+              0
+            ],
+            [
+              7,
+              8
+            ],
+            [
+              0,
+              8
+            ]
+          ]
+        },
+        {
+          "id": "bath",
+          "name": "Bathroom",
+          "polygon": [
+            [
+              7,
+              0
+            ],
+            [
+              12,
+              0
+            ],
+            [
+              12,
+              3.5
+            ],
+            [
+              7,
+              3.5
+            ]
+          ],
+          "floor_material": "tile_white"
+        },
+        {
+          "id": "bed",
+          "name": "Bedroom",
+          "polygon": [
+            [
+              7,
+              3.5
+            ],
+            [
+              12,
+              3.5
+            ],
+            [
+              12,
+              8
+            ],
+            [
+              7,
+              8
+            ]
+          ]
+        }
+      ],
+      "furniture": [
+        {
+          "id": "sofa",
+          "room_id": "living",
+          "description": "three-seat grey sofa",
+          "position": [
+            3.0,
+            5.6,
+            0
+          ],
+          "rotation_deg": 0,
+          "size": [
+            2.2,
+            0.9,
+            0.85
+          ]
+        },
+        {
+          "id": "bed1",
+          "room_id": "bed",
+          "description": "double bed",
+          "position": [
+            9.5,
+            6.8,
+            0
+          ],
+          "rotation_deg": 0,
+          "size": [
+            1.6,
+            2.0,
+            0.55
+          ]
+        }
+      ]
+    }
+  ],
+  "roofs": [
+    {
+      "id": "roof_south",
+      "thickness": 0.25,
+      "points": [
+        [
+          -0.4,
+          -0.7933941090877615,
+          2.604684241967393
+        ],
+        [
+          12.4,
+          -0.7933941090877615,
+          2.604684241967393
+        ],
+        [
+          12.4,
+          3.8566058909122383,
+          5.860649294642544
+        ],
+        [
+          -0.4,
+          3.8566058909122383,
+          5.860649294642544
+        ]
+      ]
+    },
+    {
+      "id": "roof_north",
+      "thickness": 0.25,
+      "points": [
+        [
+          -0.4,
+          8.793394109087762,
+          2.604684241967393
+        ],
+        [
+          12.4,
+          8.793394109087762,
+          2.604684241967393
+        ],
+        [
+          12.4,
+          4.143394109087762,
+          5.860649294642544
+        ],
+        [
+          -0.4,
+          4.143394109087762,
+          5.860649294642544
+        ]
+      ]
+    }
+  ]
+}

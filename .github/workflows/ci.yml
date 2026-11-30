@@ -1,0 +1,45 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Core (Python)
+        working-directory: packages/core
+        run: |
+          uv sync --locked
+          uv run ruff check .
+          uv run ruff format --check .
+          uv run pytest -q
+
+      - name: Fixtures are current
+        run: |
+          uv run --project packages/core python spec/make_fixtures.py
+          git diff --exit-code spec/
+
+      - name: Schema (TypeScript)
+        run: |
+          npm ci
+          npm run gen
+          git diff --exit-code packages/schema/src/house.ts
+          npm run typecheck
+          npm run build
+          npm test

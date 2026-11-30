@@ -1,0 +1,1205 @@
+{
+  "$defs": {
+    "Camera": {
+      "additionalProperties": false,
+      "description": "A named viewpoint, e.g. matching a photo of the real house.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "lens_mm": {
+          "default": 24.0,
+          "description": "Focal length on a 36 mm sensor (phone main camera ~ 26)",
+          "exclusiveMinimum": 1,
+          "title": "Lens Mm",
+          "type": "number"
+        },
+        "position": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Position",
+          "type": "array"
+        },
+        "target": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Target",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "position",
+        "target"
+      ],
+      "title": "Camera",
+      "type": "object"
+    },
+    "FurnitureItem": {
+      "additionalProperties": false,
+      "properties": {
+        "asset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Asset reference (e.g. polyhaven:<id>); None = placeholder box",
+          "title": "Asset"
+        },
+        "description": {
+          "description": "Free text, e.g. 'beautiful oak desk'",
+          "title": "Description",
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "default": "box",
+          "description": "Parametric shape built to `size`",
+          "enum": [
+            "box",
+            "desk",
+            "table",
+            "chair",
+            "bed",
+            "sofa",
+            "wardrobe",
+            "shelf",
+            "cabinet"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "material": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_\\-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Material"
+        },
+        "position": {
+          "description": "Centre of the footprint (x, y) and height above the floor (z)",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Position",
+          "type": "array"
+        },
+        "room_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_\\-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Room Id"
+        },
+        "rotation_deg": {
+          "default": 0.0,
+          "description": "0 = front faces -y (south); 90 = front faces +x (east)",
+          "title": "Rotation Deg",
+          "type": "number"
+        },
+        "secondary_material": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_\\-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Upholstery, mattress, handles ...",
+          "title": "Secondary Material"
+        },
+        "size": {
+          "description": "Bounding box w, d, h in metres",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Size",
+          "type": "array"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Provenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Provenance of this element"
+        }
+      },
+      "required": [
+        "id",
+        "description",
+        "position",
+        "size"
+      ],
+      "title": "FurnitureItem",
+      "type": "object"
+    },
+    "Level": {
+      "additionalProperties": false,
+      "properties": {
+        "elevation": {
+          "default": 0.0,
+          "title": "Elevation",
+          "type": "number"
+        },
+        "floor_openings": {
+          "default": [],
+          "description": "Holes in this level's floors (stair wells); also cut from the ceilings below",
+          "items": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "title": "Floor Openings",
+          "type": "array"
+        },
+        "furniture": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/FurnitureItem"
+          },
+          "title": "Furniture",
+          "type": "array"
+        },
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "title": "Name",
+          "type": "string"
+        },
+        "openings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Opening"
+          },
+          "title": "Openings",
+          "type": "array"
+        },
+        "rooms": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Room"
+          },
+          "title": "Rooms",
+          "type": "array"
+        },
+        "stairs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Stair"
+          },
+          "title": "Stairs",
+          "type": "array"
+        },
+        "wall_height": {
+          "default": 2.7,
+          "exclusiveMinimum": 0,
+          "title": "Wall Height",
+          "type": "number"
+        },
+        "walls": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Wall"
+          },
+          "title": "Walls",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "Level",
+      "type": "object"
+    },
+    "Material": {
+      "additionalProperties": false,
+      "properties": {
+        "base_color": {
+          "default": "#ffffff",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Base Color",
+          "type": "string"
+        },
+        "metallic": {
+          "default": 0.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Metallic",
+          "type": "number"
+        },
+        "mortar_color": {
+          "default": "#b8b2a6",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Mortar Color",
+          "type": "string"
+        },
+        "mortar_m": {
+          "default": 0.01,
+          "description": "Joint width in m",
+          "minimum": 0,
+          "title": "Mortar M",
+          "type": "number"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "pattern": {
+          "default": "none",
+          "description": "Procedural pattern in world metres (no image files needed)",
+          "enum": [
+            "none",
+            "brick",
+            "tile",
+            "planks"
+          ],
+          "title": "Pattern",
+          "type": "string"
+        },
+        "pattern_size": {
+          "default": [
+            0.24,
+            0.0715
+          ],
+          "description": "Unit width, height in m (brick 0.24 x 0.0715 = NF)",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Pattern Size",
+          "type": "array"
+        },
+        "roughness": {
+          "default": 0.5,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Roughness",
+          "type": "number"
+        },
+        "secondary_color": {
+          "anyOf": [
+            {
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Second colour that units vary towards",
+          "title": "Secondary Color"
+        },
+        "texture": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Texture"
+        },
+        "texture_scale_m": {
+          "default": 1.0,
+          "exclusiveMinimum": 0,
+          "title": "Texture Scale M",
+          "type": "number"
+        },
+        "transmission": {
+          "default": 0.0,
+          "description": "1 = glass",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Transmission",
+          "type": "number"
+        }
+      },
+      "title": "Material",
+      "type": "object"
+    },
+    "Meta": {
+      "additionalProperties": false,
+      "properties": {
+        "notes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "px_per_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Plan scale used during extraction",
+          "title": "Px Per M"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where this model came from (pdf path, page, ...)",
+          "title": "Source"
+        }
+      },
+      "title": "Meta",
+      "type": "object"
+    },
+    "Opening": {
+      "additionalProperties": false,
+      "properties": {
+        "frame_material": {
+          "default": "frame_white",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Frame Material",
+          "type": "string"
+        },
+        "height": {
+          "exclusiveMinimum": 0,
+          "title": "Height",
+          "type": "number"
+        },
+        "hinge": {
+          "default": "start",
+          "enum": [
+            "start",
+            "end"
+          ],
+          "title": "Hinge",
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "leaf_material": {
+          "default": "door_wood",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Leaf Material",
+          "type": "string"
+        },
+        "offset": {
+          "description": "Distance from wall start to the opening's centre",
+          "title": "Offset",
+          "type": "number"
+        },
+        "open_angle_deg": {
+          "default": 90.0,
+          "maximum": 180,
+          "minimum": 0,
+          "title": "Open Angle Deg",
+          "type": "number"
+        },
+        "sill_height": {
+          "default": 0.0,
+          "description": "0 for doors",
+          "minimum": 0,
+          "title": "Sill Height",
+          "type": "number"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Provenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Provenance of this element"
+        },
+        "swing": {
+          "default": "left",
+          "enum": [
+            "left",
+            "right"
+          ],
+          "title": "Swing",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "door",
+            "window",
+            "opening"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "wall_id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Wall Id",
+          "type": "string"
+        },
+        "width": {
+          "exclusiveMinimum": 0,
+          "title": "Width",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "wall_id",
+        "type",
+        "offset",
+        "width",
+        "height"
+      ],
+      "title": "Opening",
+      "type": "object"
+    },
+    "Panel": {
+      "additionalProperties": false,
+      "description": "A planar solid in any orientation: dormer cheeks, canopies, fascia, anything walls can't express.\n\n``points`` is one face; the solid extends ``thickness`` behind it (against the face normal,\nwhich follows the right-hand rule on the point order).",
+      "properties": {
+        "back_material": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_\\-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Back Material"
+        },
+        "edge_material": {
+          "default": "wall_edge",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Edge Material",
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "material": {
+          "default": "brick_red",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Material",
+          "type": "string"
+        },
+        "points": {
+          "items": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "minItems": 3,
+          "title": "Points",
+          "type": "array"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Provenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Provenance of this element"
+        },
+        "thickness": {
+          "default": 0.1,
+          "exclusiveMinimum": 0,
+          "maximum": 2.0,
+          "title": "Thickness",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "points"
+      ],
+      "title": "Panel",
+      "type": "object"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "description": "Where an element came from, so the UI can show it and people can check it.",
+      "properties": {
+        "confidence": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        },
+        "kind": {
+          "enum": [
+            "plan",
+            "photo",
+            "assumed",
+            "user",
+            "agent"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "e.g. 'd0p10 px[1062,1623]' or 'photo 0' or a chat message id",
+          "title": "Ref"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    },
+    "Roof": {
+      "additionalProperties": false,
+      "description": "One planar roof face, given by its top surface as a 3D polygon (absolute z).\n\nA gable roof is two faces and a valley is two faces that meet. Walls and\nceilings that reach above the roof's underside are trimmed to it, so gable\nwalls can simply be modelled taller than the roof.",
+      "properties": {
+        "edge_material": {
+          "default": "frame_white",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Edge Material",
+          "type": "string"
+        },
+        "holes": {
+          "default": [],
+          "description": "Plan-view polygons cut out of this face (dormers, skylights, chimneys)",
+          "items": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "title": "Holes",
+          "type": "array"
+        },
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "material": {
+          "default": "roof_tile",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Material",
+          "type": "string"
+        },
+        "points": {
+          "items": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "minItems": 3,
+          "title": "Points",
+          "type": "array"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Provenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Provenance of this element"
+        },
+        "thickness": {
+          "default": 0.3,
+          "exclusiveMinimum": 0,
+          "maximum": 1.0,
+          "title": "Thickness",
+          "type": "number"
+        },
+        "trims": {
+          "default": true,
+          "description": "Cut walls and ceilings that poke above the underside",
+          "title": "Trims",
+          "type": "boolean"
+        },
+        "underside_material": {
+          "default": "wood_panel",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Underside Material",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "points"
+      ],
+      "title": "Roof",
+      "type": "object"
+    },
+    "Room": {
+      "additionalProperties": false,
+      "properties": {
+        "ceiling_material": {
+          "default": "paint_white",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Ceiling Material",
+          "type": "string"
+        },
+        "floor_material": {
+          "default": "floor_oak",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Floor Material",
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "outdoor": {
+          "default": false,
+          "description": "Balcony/terrace: floor only, no ceiling or lamp",
+          "title": "Outdoor",
+          "type": "boolean"
+        },
+        "polygon": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "minItems": 3,
+          "title": "Polygon",
+          "type": "array"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Provenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Provenance of this element"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "polygon"
+      ],
+      "title": "Room",
+      "type": "object"
+    },
+    "Stair": {
+      "additionalProperties": false,
+      "description": "A stair from a level's floor up by ``rise``, following a centre-line path.\n\nTreads are spaced evenly along the path. A curved or bent path gives winders.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "path": {
+          "description": "Centre line, bottom to top, in plan metres",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "minItems": 2,
+          "title": "Path",
+          "type": "array"
+        },
+        "railing": {
+          "default": "right",
+          "enum": [
+            "none",
+            "left",
+            "right",
+            "both"
+          ],
+          "title": "Railing",
+          "type": "string"
+        },
+        "rise": {
+          "description": "Height from this level's floor to the top floor",
+          "exclusiveMinimum": 0,
+          "title": "Rise",
+          "type": "number"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Provenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Provenance of this element"
+        },
+        "steps": {
+          "description": "Number of risers",
+          "maximum": 40,
+          "minimum": 2,
+          "title": "Steps",
+          "type": "integer"
+        },
+        "style": {
+          "default": "open",
+          "description": "open = floating treads; solid = blocks to the floor",
+          "enum": [
+            "solid",
+            "open"
+          ],
+          "title": "Style",
+          "type": "string"
+        },
+        "tread_material": {
+          "default": "floor_oak",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Tread Material",
+          "type": "string"
+        },
+        "width": {
+          "default": 0.9,
+          "exclusiveMinimum": 0.3,
+          "maximum": 3.0,
+          "title": "Width",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "path",
+        "rise",
+        "steps"
+      ],
+      "title": "Stair",
+      "type": "object"
+    },
+    "Wall": {
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "default": 0.0,
+          "description": "Bottom of the wall above the level floor (gable infill over a recess)",
+          "minimum": 0,
+          "title": "Base",
+          "type": "number"
+        },
+        "end": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "End",
+          "type": "array"
+        },
+        "finish": {
+          "$ref": "#/$defs/WallFinish",
+          "default": {
+            "left": "paint_white",
+            "right": "paint_white"
+          }
+        },
+        "height": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Top of the wall above the level floor; defaults to wall_height",
+          "title": "Height"
+        },
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Provenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Provenance of this element"
+        },
+        "start": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Start",
+          "type": "array"
+        },
+        "thickness": {
+          "default": 0.15,
+          "exclusiveMinimum": 0,
+          "maximum": 1.5,
+          "title": "Thickness",
+          "type": "number"
+        },
+        "trim_to_roof": {
+          "default": true,
+          "description": "False for things that go through the roof (chimneys, dormer fronts)",
+          "title": "Trim To Roof",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "start",
+        "end"
+      ],
+      "title": "Wall",
+      "type": "object"
+    },
+    "WallFinish": {
+      "additionalProperties": false,
+      "properties": {
+        "left": {
+          "default": "paint_white",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Left",
+          "type": "string"
+        },
+        "right": {
+          "default": "paint_white",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Right",
+          "type": "string"
+        }
+      },
+      "title": "WallFinish",
+      "type": "object"
+    }
+  },
+  "$id": "https://torins.dev/schema/house-v2.json",
+  "additionalProperties": false,
+  "properties": {
+    "cameras": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Camera"
+      },
+      "title": "Cameras",
+      "type": "array"
+    },
+    "ground_elevation": {
+      "default": 0.0,
+      "description": "Terrain height; levels below it are basements",
+      "title": "Ground Elevation",
+      "type": "number"
+    },
+    "levels": {
+      "items": {
+        "$ref": "#/$defs/Level"
+      },
+      "minItems": 1,
+      "title": "Levels",
+      "type": "array"
+    },
+    "materials": {
+      "patternProperties": {
+        "^[A-Za-z0-9_\\-]+$": {
+          "$ref": "#/$defs/Material"
+        }
+      },
+      "propertyNames": {
+        "minLength": 1
+      },
+      "title": "Materials",
+      "type": "object"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta",
+      "default": {
+        "notes": [],
+        "px_per_m": null,
+        "source": null
+      }
+    },
+    "name": {
+      "default": "House",
+      "title": "Name",
+      "type": "string"
+    },
+    "panels": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Panel"
+      },
+      "title": "Panels",
+      "type": "array"
+    },
+    "roofs": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Roof"
+      },
+      "title": "Roofs",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": 2,
+      "default": 2,
+      "title": "Schema Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "levels"
+  ],
+  "title": "House",
+  "type": "object"
+}

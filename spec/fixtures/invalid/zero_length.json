@@ -1,0 +1,140 @@
+{
+ "expect": [
+  "zero_length"
+ ],
+ "model": {
+  "schema_version": 2,
+  "name": "One room",
+  "levels": [
+   {
+    "id": "L0",
+    "name": "Ground",
+    "elevation": 0,
+    "wall_height": 2.6,
+    "walls": [
+     {
+      "id": "s",
+      "start": [
+       0,
+       0
+      ],
+      "end": [
+       5,
+       0
+      ],
+      "thickness": 0.3
+     },
+     {
+      "id": "e",
+      "start": [
+       5,
+       0
+      ],
+      "end": [
+       5,
+       4
+      ],
+      "thickness": 0.3
+     },
+     {
+      "id": "n",
+      "start": [
+       5,
+       4
+      ],
+      "end": [
+       0,
+       4
+      ],
+      "thickness": 0.3
+     },
+     {
+      "id": "w",
+      "start": [
+       0,
+       4
+      ],
+      "end": [
+       0,
+       0
+      ],
+      "thickness": 0.3
+     },
+     {
+      "id": "dot",
+      "start": [
+       1,
+       1
+      ],
+      "end": [
+       1,
+       1
+      ]
+     }
+    ],
+    "openings": [
+     {
+      "id": "door",
+      "wall_id": "s",
+      "type": "door",
+      "offset": 1.0,
+      "width": 0.9,
+      "height": 2.1
+     },
+     {
+      "id": "win",
+      "wall_id": "n",
+      "type": "window",
+      "offset": 2.5,
+      "width": 1.2,
+      "height": 1.2,
+      "sill_height": 0.9
+     }
+    ],
+    "rooms": [
+     {
+      "id": "room",
+      "name": "Room",
+      "polygon": [
+       [
+        0,
+        0
+       ],
+       [
+        5,
+        0
+       ],
+       [
+        5,
+        4
+       ],
+       [
+        0,
+        4
+       ]
+      ]
+     }
+    ],
+    "furniture": [
+     {
+      "id": "table",
+      "room_id": "room",
+      "kind": "table",
+      "description": "table",
+      "position": [
+       2.5,
+       2,
+       0
+      ],
+      "size": [
+       1.6,
+       0.9,
+       0.75
+      ],
+      "material": "floor_oak"
+     }
+    ]
+   }
+  ]
+ }
+}

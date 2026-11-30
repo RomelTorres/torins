@@ -1,0 +1,26 @@
+{
+  "name": "@torins/schema",
+  "version": "0.1.0",
+  "description": "Torins house model: generated TypeScript types and a validator that matches torins-core",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "files": ["dist", "generated"],
+  "scripts": {
+    "gen": "node scripts/gen-types.mjs",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "json-schema-to-typescript": "^15.0.4",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.5"
+  }
+}

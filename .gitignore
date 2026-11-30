@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+build/
+out/
+# Private houses (plans, photos, models) never go into the repo
+private/
+*.house/
+.DS_Store
