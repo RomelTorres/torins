@@ -11,7 +11,7 @@ import { clean } from "./util";
 
 const api = window.torins;
 const PX_PER_MM = 4; // the sheet's size on screen at zoom 1
-const LAYERS = ["dims", "labels", "furniture", "roof", "stairs"] as const;
+const LAYERS = ["dims", "labels", "furniture", "roof", "stairs", "sections"] as const;
 type Layer = (typeof LAYERS)[number];
 
 export function Drawings(props: {
@@ -73,9 +73,9 @@ export function Drawings(props: {
     <div className="drawings" data-testid="drawings">
       <nav className="sources-list">
         {error && <p className="err">{error}</p>}
-        {(["plan", "elevation"] as const).map((type) => {
+        {(["plan", "elevation", "section"] as const).map((type) => {
           const ds = list?.drawings.filter((d) => d.type === type) ?? [];
-          return ds.length ? [<h3 key={type}>{t(type === "plan" ? "drawings.plans" : "drawings.elevations")}</h3>, ...ds.map((d) => (
+          return ds.length ? [<h3 key={type}>{t(type === "plan" ? "drawings.plans" : type === "elevation" ? "drawings.elevations" : "drawings.sections")}</h3>, ...ds.map((d) => (
           <button key={d.id} className={`source-item ${cur === d.id ? "on" : ""}`} onClick={() => setCur(d.id)} data-testid="drawing-item" data-id={d.id}>
             <span>{d.title}</span>
             <Badge>{d.scale === "auto" ? t("drawings.auto") : `1:${d.scale}`}</Badge>
@@ -93,7 +93,7 @@ export function Drawings(props: {
         {list && !list.drawings.length && !list.saved.length ? (
           <EmptyState icon={Layers} title={t("drawings.empty.title")} text={t("drawings.empty.text")} testid="drawings-empty" />
         ) : sheet ? (
-          <SheetView key={cur} svg={sheet.svg} info={sheet.info} hidden={hidden} scan={scan} scanOpacity={scanOpacity} selected={props.selected} onPick={props.onPick}
+          <SheetView key={cur} svg={sheet.svg} info={sheet.info} hidden={hidden} scan={scan} scanOpacity={scanOpacity} selected={props.selected} onPick={props.onPick} onOpen={setCur}
             tools={
               <>
                 <Menu trigger={<Button icon={Layers} testid="drawing-layers">{t("drawings.layers")}</Button>}
@@ -135,6 +135,7 @@ function SheetView(p: {
   scanOpacity: number;
   selected: string | null;
   onPick: (id: string) => void;
+  onOpen: (drawingId: string) => void;
   tools: React.ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -163,8 +164,11 @@ function SheetView(p: {
           const d = down.current;
           down.current = null;
           if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
-          const id = d.target.closest("[data-id]")?.getAttribute("data-id");
-          if (id) p.onPick(id);
+          const el = d.target.closest("[data-id]");
+          const id = el?.getAttribute("data-id");
+          if (!id) return;
+          if (el!.getAttribute("data-kind") === "section") p.onOpen(id); // a cut line: open that section
+          else p.onPick(id);
         }}
         data-testid="drawing-canvas">
         <style>{selCss}</style>

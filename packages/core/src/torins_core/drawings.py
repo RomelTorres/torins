@@ -98,6 +98,10 @@ ATTRS = {
     "face-roof": {"fill": "#f1e4d9"},
     "face-dark": {"fill": "#e6e6e6"},
     "ground": {"fill": "none", "stroke": "#000", "stroke-width": "0.7"},
+    "thin-face": {"stroke-width": "0.13"},
+    "cut-outline-fill": {"stroke": "#000", "stroke-width": "0.35"},
+    "section-line": {"fill": "none", "stroke": "#000", "stroke-width": "0.35", "stroke-dasharray": "6 1.2 0.6 1.2"},
+    "section-name": {"font-size": "4", "font-weight": "600", "text-anchor": "middle"},
     "below": {"fill": "#fff"},
 }
 _CLASS = re.compile(r'class="([a-z -]+)"')
@@ -133,7 +137,8 @@ def _defaults(model: dict) -> list[dict]:
         {"id": f"elev-{f}", "type": "elevation", "facing": f, "scale": "auto", "paper": "A3", "title": f"{FACING_NAMES[f]} elevation"}
         for f in "SENW"
     ]
-    return plans + (elevations if plans else [])
+    sect = default_section(model) if plans else None
+    return plans + (elevations if plans else []) + ([sect] if sect else [])
 
 
 def load_defs(pj: Project) -> dict:
@@ -155,13 +160,16 @@ def definitions(pj: Project, model: dict | None = None) -> list[dict]:
     """The drawings of the house: the stored ones, plus a default plan for every level that has none."""
     model = model or _model(pj)
     stored = load_defs(pj)["drawings"]
-    have = {(d["type"], d.get("level") or d.get("facing")) for d in stored}
+    have = {(d["type"], d.get("level") or d.get("facing") or d.get("name")) for d in stored}
     levels = {lv["id"] for lv in model["levels"]}
     out = [d for d in stored if d["type"] != "plan" or d.get("level") in levels]
-    out += [d for d in _defaults(model) if (d["type"], d.get("level") or d.get("facing")) not in have]
+    out += [d for d in _defaults(model) if (d["type"], d.get("level") or d.get("facing") or d.get("name")) not in have]
     order = {lv["id"]: i for i, lv in enumerate(sorted(model["levels"], key=lambda lv: lv["elevation"]))}
     face_order = {f: i for i, f in enumerate("SENW")}
-    return sorted(out, key=lambda d: (d["type"] != "plan", order.get(d.get("level"), 99), face_order.get(d.get("facing"), 9), d["id"]))
+    type_order = {"plan": 0, "elevation": 1, "section": 2}
+    return sorted(
+        out, key=lambda d: (type_order.get(d["type"], 3), order.get(d.get("level"), 99), face_order.get(d.get("facing"), 9), d["id"])
+    )
 
 
 def _model(pj: Project) -> dict:
@@ -320,10 +328,12 @@ def _roofs_over(model: dict, lv: dict) -> list[dict]:
     return out
 
 
-def render(model: dict, d: dict, version: str = "") -> tuple[str, dict]:
+def render(model: dict, d: dict, version: str = "", sections: list[dict] | None = None) -> tuple[str, dict]:
     """The SVG of one drawing definition and facts about it (scale, paper, the mm<->m transform)."""
     if d["type"] == "elevation":
         return render_elevation(model, d, version)
+    if d["type"] == "section":
+        return render_section(model, d, version)
     if d["type"] != "plan":
         raise ToolError(f"{d['type']} drawings are not made yet; plans and elevations are")
     lv = next((x for x in model["levels"] if x["id"] == d.get("level")), None)
@@ -355,6 +365,7 @@ def render(model: dict, d: dict, version: str = "") -> tuple[str, dict]:
     _walls(sh, lv)
     _openings(sh, lv)
     _roof(sh, model, lv)
+    _section_lines(sh, sections or [], _level_extent(model, lv))
     _labels(sh, lv)
     _dims(sh, lv)
     _north(sh, W)
@@ -723,7 +734,8 @@ def _version(pj: Project) -> str:
 def render_id(pj: Project, drawing_id: str) -> tuple[str, dict]:
     model = _model(pj)
     d = find(pj, drawing_id, model)
-    svg, info = render(model, d, _version(pj))
+    sections = [x for x in definitions(pj, model) if x["type"] == "section"]
+    svg, info = render(model, d, _version(pj), sections)
     if d["type"] == "plan":
         info["underlay"] = underlay(pj, info, d["level"])
     return svg, info
@@ -819,8 +831,7 @@ def list_drawings(pj: Project) -> ToolResult:
     view_drawing shows one; add_drawing adds or changes a definition."""
     model = _model(pj)
     lines = [
-        f"{d['id']}: {d.get('title')} ({d['type']}, {'level ' + str(d.get('level')) if d['type'] == 'plan' else 'facing ' + str(d.get('facing'))}, scale {d.get('scale', 'auto')}, {d.get('paper', 'A3')})"
-        for d in definitions(pj, model)
+        f"{d['id']}: {d.get('title')} ({_where(d)}, scale {d.get('scale', 'auto')}, {d.get('paper', 'A3')})" for d in definitions(pj, model)
     ]
     kept = load_defs(pj)["saved"]
     if kept:
@@ -845,14 +856,28 @@ def view_drawing(pj: Project, drawing_id: str, max_size: int = 1600) -> ToolResu
     return ToolResult(f"{drawing_id} {info}".strip(), images=[path])
 
 
-def add_drawing(pj: Project, level_id: str = "", facing: str = "", title: str = "", scale: str = "auto", paper: str = "A3") -> ToolResult:
-    """Add or change a drawing: the floor plan of a level (level_id), or the elevation of one side
-    of the house (facing N | E | S | W: that facade seen from outside, hidden lines removed, the
-    ground and floor heights marked). title; scale auto | 50 | 100 | 200 (auto takes the largest
-    that fits); paper A4 | A3, landscape. A plan per level and four elevations exist by default."""
+def add_drawing(
+    pj: Project,
+    level_id: str = "",
+    facing: str = "",
+    look: str = "",
+    at: float = 0.0,
+    name: str = "",
+    title: str = "",
+    scale: str = "auto",
+    paper: str = "A3",
+) -> ToolResult:
+    """Add or change a drawing. Give one of:
+    - level_id: the floor plan of a level (cut 1.0 m above its floor);
+    - facing N | E | S | W: the elevation of that side, seen from outside;
+    - look N | E | S | W and at: a section, a vertical cut through the house; looking W or E the cut
+      is the plane x = at, looking N or S the plane y = at (metres). name is its letter (A, B ...);
+      the cut line shows on the plans.
+    title; scale auto | 50 | 100 | 200 (auto takes the largest that fits); paper A4 | A3, landscape.
+    By default there is a plan per level, four elevations and section A across the main roof."""
     model = _model(pj)
-    if bool(level_id) == bool(facing):
-        raise ToolError("give either level_id (a floor plan) or facing (an elevation)")
+    if sum(map(bool, (level_id, facing, look))) != 1:
+        raise ToolError("give one of level_id (a floor plan), facing (an elevation) or look with at (a section)")
     if str(scale) != "auto" and (not str(scale).isdigit() or int(scale) not in SCALES):
         raise ToolError(f"scale is auto or one of {SCALES}")
     if paper not in PAPERS:
@@ -869,6 +894,21 @@ def add_drawing(pj: Project, level_id: str = "", facing: str = "", title: str = 
             "scale": sc,
             "paper": paper,
             "title": title or f"Floor plan {lv.get('name') or level_id}",
+        }
+    elif look:
+        lk = look.upper()
+        if lk not in LOOKS:
+            raise ToolError("look is N, E, S or W")
+        nm = (name or "A").strip()[:3]
+        d = {
+            "id": f"sect-{nm}",
+            "type": "section",
+            "name": nm,
+            "look": lk,
+            "at": float(at),
+            "scale": sc,
+            "paper": paper,
+            "title": title or f"Section {nm}–{nm}",
         }
     else:
         f = facing.upper()
@@ -1075,3 +1115,203 @@ def _level_marks(sh: Sheet, model: dict, u_right: float, z_top: float, ground: f
         label = "±0,00" if abs(z) < 0.005 else f"{z:+.2f}".replace(".", ",")
         sh.add(f'<text class="small" x="{_fmt(x + 2)}" y="{_fmt(y - 0.8)}">{label} {escape(name)}</text>')
     sh.add("</g>")
+
+
+# ------------------------------------------------------------------------------ sections
+
+LOOKS = {"N": FACINGS["S"], "S": FACINGS["N"], "E": FACINGS["W"], "W": FACINGS["E"]}  # looking north sees south faces
+
+
+def _plane(look: str, at: float) -> tuple[tuple, tuple, float]:
+    right, dv = LOOKS[look]
+    return right, dv, (dv[0] + dv[1]) * at  # depth = dv . p; the plane is depth == c
+
+
+def default_section(model: dict) -> dict | None:
+    """A-A: across the main roof (so its profile shows), through the stair when there is one."""
+    xs = [p[0] for lv in model["levels"] for w in lv.get("walls", []) for p in (w["start"], w["end"])]
+    ys = [p[1] for lv in model["levels"] for w in lv.get("walls", []) for p in (w["start"], w["end"])]
+    if not xs:
+        return None
+    along_x = True
+    for rf in model.get("roofs", []):
+        try:
+            rid = R.ridges(rf)
+        except Exception:
+            rid = []
+        if rid:
+            (a, b) = rid[0]
+            along_x = abs(b[0] - a[0]) >= abs(b[1] - a[1])
+            break
+    look = "W" if along_x else "N"
+    stairs_ = [st for lv in model["levels"] for st in lv.get("stairs", [])]
+    if stairs_:
+        pts = stairs_[0]["path"]
+        at = sum(p[0 if along_x else 1] for p in pts) / len(pts)
+    else:
+        at = (min(xs) + max(xs)) / 2 if along_x else (min(ys) + max(ys)) / 2
+    return {
+        "id": "sect-A",
+        "type": "section",
+        "name": "A",
+        "look": look,
+        "at": round(at, 3),
+        "scale": "auto",
+        "paper": "A3",
+        "title": "Section A–A",
+    }
+
+
+def _clip_behind(tris: np.ndarray, dv3: np.ndarray, c: float) -> np.ndarray:
+    """Keep the parts of triangles that lie at depth >= c (behind the cut plane)."""
+    if not len(tris):
+        return tris
+    dep = tris @ dv3  # (m, 3)
+    keep = (dep >= c - 1e-9).all(axis=1)
+    part = ~keep & (dep >= c - 1e-9).any(axis=1)
+    out = [tris[keep]]
+    for t, dp in zip(tris[part], dep[part], strict=True):
+        poly = []
+        for i in range(3):
+            a, b, da, db = t[i], t[(i + 1) % 3], dp[i], dp[(i + 1) % 3]
+            if da >= c:
+                poly.append(a)
+            if (da >= c) != (db >= c):
+                poly.append(a + (b - a) * (c - da) / (db - da))
+        for k in range(1, len(poly) - 1):
+            out.append(np.array([[poly[0], poly[k], poly[k + 1]]]))
+    return np.concatenate(out) if out else tris[:0]
+
+
+def _cut_polys(part, right, dv, c) -> list[np.ndarray]:
+    """Where the cut plane goes through the part's solids, in (u, z)."""
+    # rows: screen right, up, towards the viewer (a proper rotation); the plane is w = 0
+    m = np.array([[right[0], right[1], 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [-dv[0], -dv[1], 0.0, c]])
+    out = []
+    for mesh in part.solids:
+        if not len(mesh.tris):
+            continue
+        d = mesh.verts[:, :2] @ np.asarray(dv)
+        if d.min() > c or d.max() < c:
+            continue
+        try:
+            cs = mesh.manifold().transform(m).slice(0.0)
+        except Exception:
+            continue
+        out += [np.asarray(q, float) for q in cs.to_polygons() if len(q) >= 3]
+    return out
+
+
+def render_section(model: dict, d: dict, version: str = "") -> tuple[str, dict]:
+    look = (d.get("look") or "W").upper()
+    if look not in LOOKS:
+        raise ToolError("look is N, E, S or W (the direction the viewer looks)")
+    at = float(d.get("at", 0.0))
+    right, dv, c = _plane(look, at)
+    dv3 = np.array([dv[0], dv[1], 0.0])
+    parts = [p for p in geometry.build(model) if p.kind not in ("ground", "furniture")]
+    beyond = []
+    for p in parts:
+        q = geometry.Part(p.kind, p.id, p.level, p.extras)
+        for mat, arrs in p.groups.items():
+            tris = _clip_behind(np.concatenate(arrs), dv3, c) if arrs else np.zeros((0, 3, 3))
+            if len(tris):
+                q.add(mat, tris)
+        beyond.append(q)
+    unsure = _unsure_ids(model)
+    faces = _faces_toward(beyond, right, dv, unsure)
+    cuts = [(p.id, p.kind, polys) for p in parts if (polys := _cut_polys(p, right, dv, c))]
+    if not faces and not cuts:
+        raise ToolError(f"the section at {at} m cuts nothing; list_drawings shows where it is")
+    ground = float(model.get("ground_elevation") or 0.0)
+    pts = [p for f in faces for q in f[1] for p in q] + [p for _, _, polys in cuts for q in polys for p in q]
+    us, zs = [p[0] for p in pts], [p[1] for p in pts]
+    u0, u1, z0, z1 = min(us), max(us), min(zs), max(zs)
+    paper = d.get("paper") or "A3"
+    if paper not in PAPERS:
+        raise ToolError(f"paper is one of {', '.join(PAPERS)}")
+    W, H = PAPERS[paper]
+    area = (MARGIN + DIM_SPACE, MARGIN + 6, W - MARGIN - 30, H - MARGIN - TITLE_H - 10)
+    aw, ah = area[2] - area[0], area[3] - area[1]
+    scale = d.get("scale", "auto")
+    if scale in (None, "auto"):
+        scale = next((s_ for s_ in SCALES if (u1 - u0) * 1000 / s_ <= aw and (z1 - z0) * 1000 / s_ <= ah), SCALES[-1])
+    scale = int(scale)
+    sh = Sheet(paper, scale, ((u0 + u1) / 2, (z0 + z1) / 2), area)
+    sh.add(f'<rect class="paper" x="0" y="0" width="{_fmt(W)}" height="{_fmt(H)}"/>')
+    sh.add(f'<rect class="frame" x="{MARGIN}" y="{MARGIN}" width="{_fmt(W - 2 * MARGIN)}" height="{_fmt(H - 2 * MARGIN)}"/>')
+    sh.add('<g class="layer-beyond">')
+    for _dep, polys, cls, el_id, kind, uns in sorted(faces, key=lambda f: -f[0]):
+        cl = " ".join(x for x in ("face", "thin-face", cls, "unsure-mark" if uns else "") if x)
+        sh.add(f'<path class="{cl}" fill-rule="evenodd" d="{sh.path(polys)}"{_attrs(el_id, kind)}/>')
+    sh.add("</g>")
+    (a, gy), (b, _) = sh.P(u0 - 1.5, ground), sh.P(u1 + 1.5, ground)
+    sh.add(f'<line class="ground" x1="{_fmt(a)}" y1="{_fmt(gy)}" x2="{_fmt(b)}" y2="{_fmt(gy)}"/>')
+    sh.add('<g class="layer-cut">')
+    for el_id, kind, polys in cuts:
+        cl = "cut unsure" if el_id in unsure else "cut"
+        sh.add(f'<path class="{cl} cut-outline-fill" fill-rule="evenodd" d="{sh.path(polys)}"{_attrs(el_id, kind)}/>')
+    sh.add("</g>")
+    _level_marks(sh, model, u1, z1, ground)
+    _scale_bar(sh, H)
+    name = d.get("name") or "A"
+    axis = "x" if look in "EW" else "y"
+    _title(
+        sh,
+        model,
+        {**d, "title": d.get("title") or f"Section {name}–{name}"},
+        f"Cut at {axis} = {at:.2f} m, looking {FACING_NAMES[look].lower()}",
+        W,
+        H,
+        version,
+    )
+    _legend(sh, model, None, W, H)
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" class="torins-drawing" width="{_fmt(W)}mm" height="{_fmt(H)}mm" '
+        f'viewBox="0 0 {_fmt(W)} {_fmt(H)}" data-drawing={quoteattr(d["id"])}>'
+        f'<style>{STYLE}</style><g font-family="Inter, Arial, Helvetica, sans-serif">' + _inline("".join(sh.out)) + "</g></svg>"
+    )
+    info = {
+        "id": d["id"],
+        "scale": scale,
+        "paper": paper,
+        "width_mm": W,
+        "height_mm": H,
+        "mm_per_m": sh.k,
+        "origin_mm": [sh.ox, sh.oy],
+        "look": look,
+        "at": at,
+    }
+    return svg, info
+
+
+def _section_lines(sh: Sheet, sections: list[dict], extent: tuple[float, float, float, float]) -> None:
+    """The cut line of each section across a plan: dash-dot, with arrows the way it looks and its letter."""
+    if not sections:
+        return
+    x0, y0, x1, y1 = extent
+    sh.add('<g class="layer-sections">')
+    for s_ in sections:
+        look, at, name = s_.get("look", "W"), float(s_.get("at", 0)), s_.get("name") or "A"
+        if look in "EW":
+            a, b = (at, y0 - 1.2), (at, y1 + 1.2)
+        else:
+            a, b = (x0 - 1.2, at), (x1 + 1.2, at)
+        sh.add(f'<polyline class="section-line" points="{sh.pts([a, b])}"{_attrs(s_["id"], "section")}/>')
+        dx, dy = {"N": (0, 1), "S": (0, -1), "E": (1, 0), "W": (-1, 0)}[look]
+        for end in (a, b):
+            tip = (end[0] + dx * 0.8, end[1] + dy * 0.8)
+            sh.add(_arrow_head(sh, end, tip, 2.0))
+            sh.add(f'<polyline class="visible" points="{sh.pts([end, tip])}"/>')
+            u, v = sh.P(end[0] - dy * 0.5 + dx * 0.4, end[1] + dx * 0.5 + dy * 0.4)
+            sh.add(f'<text class="section-name" x="{_fmt(u)}" y="{_fmt(v)}">{escape(name)}</text>')
+    sh.add("</g>")
+
+
+def _where(d: dict) -> str:
+    if d["type"] == "plan":
+        return f"plan of level {d.get('level')}"
+    if d["type"] == "elevation":
+        return f"elevation, facing {d.get('facing')}"
+    axis = "x" if d.get("look") in ("E", "W") else "y"
+    return f"section at {axis} = {d.get('at')} m, looking {d.get('look')}"

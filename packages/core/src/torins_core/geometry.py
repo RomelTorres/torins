@@ -40,6 +40,7 @@ class Part:
     level: str = ""
     extras: dict = field(default_factory=dict)
     groups: dict[str, list[np.ndarray]] = field(default_factory=dict)  # material -> [(m, 3, 3) triangles]
+    solids: list[Mesh] = field(default_factory=list)  # closed solids, for cuts (sections); walls, slabs, roofs
 
     @property
     def name(self) -> str:
@@ -712,6 +713,7 @@ def build(house: dict) -> list[Part]:
         for face in roof_faces(rf):
             frf = {**rf, "points": face}
             slab, cutter, n = roof_meshes(frf)
+            whole.solids.append(slab)
             for mat, tris in roof_part(frf, slab, n).groups.items():
                 for t in tris:
                     whole.add(mat, t)
@@ -734,16 +736,22 @@ def build(house: dict) -> list[Part]:
         return subtract(m, hits) if hits else m
 
     for w, lv, m in walls_m:
-        parts.append(wall_part(w, lv, trim(m) if w.get("trim_to_roof", True) else m))
+        tm = trim(m) if w.get("trim_to_roof", True) else m
+        wp = wall_part(w, lv, tm)
+        wp.solids.append(tm)
+        parts.append(wp)
     for r, lv, m in floors:
         soup = m.soup()
         nrm, cen = tri_frames(soup)
         p = Part("floor", r["id"], lv["id"], {"hg_room_name": r.get("name", "")})
         p.add(r.get("floor_material") or "floor_oak", soup[(nrm[:, 2] > 0.9) & (np.abs(cen[:, 2] - lv["elevation"]) < 1e-3)])
+        p.solids.append(m)
         parts.append(p)
     for r, lv, m in ceilings:
         p = Part("ceiling", r["id"], lv["id"])
-        p.add(r.get("ceiling_material") or "paint_white", trim(m).soup())
+        tm = trim(m)
+        p.add(r.get("ceiling_material") or "paint_white", tm.soup())
+        p.solids.append(tm)
         parts.append(p)
 
     # Ground, dug out over basement rooms and stairs going down into them.

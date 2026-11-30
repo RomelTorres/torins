@@ -184,4 +184,4 @@
 .drawing-host.with-scan .cut { fill-opacity: .55; }
 .drawing-host.with-scan .drawing-svg { z-index: 1; }
 .drawing-host.hide-dims .layer-dims, .drawing-host.hide-labels .layer-labels, .drawing-host.hide-furniture .layer-furniture,
-.drawing-host.hide-roof .layer-roof, .drawing-host.hide-stairs .layer-stairs { display: none; }
+.drawing-host.hide-roof .layer-roof, .drawing-host.hide-stairs .layer-stairs, .drawing-host.hide-sections .layer-sections { display: none; }

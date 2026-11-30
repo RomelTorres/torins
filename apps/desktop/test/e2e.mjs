@@ -250,6 +250,8 @@ try {
     await page.locator(`${tid("drawing-item")}[data-id="elev-S"]`).click(); // an elevation: the facade, seen from outside
     await page.waitForSelector('svg.torins-drawing[data-drawing="elev-S"] [data-kind="wall"]', { timeout: 15000 });
     await shot(page, "4c-elevation");
+    await page.locator(`${tid("drawing-item")}[data-id="sect-A"]`).click(); // a section through the house
+    await page.waitForSelector('svg.torins-drawing[data-drawing="sect-A"] path.cut', { timeout: 15000 });
     await page.locator(tid("drawing-keep")).click();
     await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="drawing-item"]')].some((e) => e.getAttribute("data-id")?.startsWith("kept-")), null, { timeout: 10000 });
     await page.locator(tid("view-3d")).click();

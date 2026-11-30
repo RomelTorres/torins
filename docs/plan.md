@@ -232,7 +232,11 @@ S3c in progress: elevations done (each side seen from outside: the model's faces
 viewer, merged per plane and painted far to near, clipped at the ground; level marks; a default
 for N/E/S/W), "how sure" done (assumed or low-confidence elements dashed orange, with a legend),
 net room areas (polygon less walls; on the reference EG they match the printed areas within
-0.1 m²). Still open in S3c: sections, facades rectified from photos.
+0.1 m²). Sections done: a vertical cut (look N/E/S/W, at a position), cut faces from the solids
+`geometry.build` now keeps on each part (walls trimmed by the roof, slabs, roof slabs), what lies
+beyond clipped at the plane and painted like an elevation; section A across the main roof through
+the stair by default, its cut line on the plans (a click opens it). Floors are thin in sections:
+the model has no slab thickness. Still open in S3c: facades rectified from photos.
 
 Next up (decided 2026-11-30): the studio track S0–S4 (section 8), before M6. M5's two open items
 (a full re-extraction by an agent in the app, a second house) run alongside it, since S2 and S3

@@ -69,10 +69,14 @@ export interface AppState {
 /** A technical drawing made from the model (a floor plan per level by default). */
 export interface DrawingDef {
   id: string;
-  type: "plan" | "elevation";
+  type: "plan" | "elevation" | "section";
   level?: string;
   /** the side an elevation shows */
   facing?: "N" | "E" | "S" | "W";
+  /** a section: the way it looks, and where the cut plane is (x = at looking E/W, y = at looking N/S) */
+  look?: "N" | "E" | "S" | "W";
+  at?: number;
+  name?: string;
   scale: number | "auto";
   paper: "A4" | "A3";
   title: string;

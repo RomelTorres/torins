@@ -154,3 +154,24 @@ def test_add_elevation(pj):
     assert D.find(pj, "elev-W")["scale"] == 100 and "Street side" in D.svg_of(pj, "elev-W")
     assert run_tool(DRAWING_TOOLS, pj, "add_drawing", {"facing": "X"}).is_error
     assert run_tool(DRAWING_TOOLS, pj, "add_drawing", {}).is_error
+
+
+def test_section_cuts_the_walls_and_shows_what_is_behind(pj):
+    d = D.find(pj, "sect-A")
+    svg, info = D.render_id(pj, "sect-A")
+    root = ET.fromstring(svg)
+    cut = {e.get("data-id") for e in root.iter(f"{NS}path") if "cut" in (e.get("class") or "").split()}
+    model = pj.house().model_dump(mode="json")
+    lv = model["levels"][0]
+    axis = 0 if d["look"] in "EW" else 1
+    crossing = {w["id"] for w in lv["walls"] if min(w["start"][axis], w["end"][axis]) < d["at"] < max(w["start"][axis], w["end"][axis])}
+    assert crossing and crossing <= cut
+    # the cut line is on the plans
+    assert 'data-kind="section"' in D.render_id(pj, D.definitions(pj)[0]["id"])[0]
+
+
+def test_add_section(pj):
+    assert not run_tool(DRAWING_TOOLS, pj, "add_drawing", {"look": "n", "at": 2.0, "name": "B"}).is_error
+    assert D.find(pj, "sect-B")["look"] == "N" and "Section B–B" in D.svg_of(pj, "sect-B")
+    assert "section at y = 2.0 m" in run(pj, "list_drawings").text
+    assert run_tool(DRAWING_TOOLS, pj, "add_drawing", {"look": "W", "facing": "S"}).is_error
