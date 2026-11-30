@@ -51,7 +51,27 @@ jobs:
           ELECTRON_DISABLE_SANDBOX: "1"  # CI runners can't set up Chromium's setuid sandbox
         run: |
           (cd ../../packages/core && uv sync --locked)
-          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a node test/e2e.mjs "" test-results; else node test/e2e.mjs "" test-results; fi
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            ldd node_modules/electron/dist/electron 2>&1 | grep "not found" || echo "electron: all libs present"
+            xvfb-run -a node test/e2e.mjs "" test-results > /tmp/e2e.log 2>&1
+          else
+            node test/e2e.mjs "" test-results > /tmp/e2e.log 2>&1
+          fi
+          rc=$?
+          tail -n 200 /tmp/e2e.log
+          exit $rc
+      - name: Publish e2e log (temporary diagnosis)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p ci-logs
+          cp /tmp/e2e.log ci-logs/e2e-${{ matrix.os }}.log
+          git config user.name "ci-diag"
+          git config user.email "ci-diag@users.noreply.github.com"
+          git add ci-logs
+          git commit -m "ci-diag: e2e log ${{ matrix.os }}"
+          git push origin HEAD:refs/heads/ci-diag-${{ matrix.os }} --force
 
       - uses: actions/upload-artifact@v4
         if: always()
