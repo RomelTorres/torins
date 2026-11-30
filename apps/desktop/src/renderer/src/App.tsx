@@ -3,7 +3,8 @@ import type { House } from "@torins/schema";
 import type { HistoryLog, ProjectInfo, Selection } from "../../shared/ipc";
 import { Viewer, type Pick } from "./viewer/Viewer";
 import { FIELDS, findElement, type FieldSpec } from "./model";
-import { AgentDock } from "./AgentDock";
+import { AgentDock, type DockControl } from "./AgentDock";
+import { Markup, type MarkPick } from "./Markup";
 
 const api = window.torins;
 
@@ -30,6 +31,8 @@ export function App() {
   const [roof, setRoof] = useState(true);
   const version = useRef(0);
   const [said, setSaid] = useState<string | null>(null);
+  const dock = useRef<DockControl | null>(null);
+  const [marking, setMarking] = useState(false);
   const saidTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // ---------------------------------------------------------------- viewer lifecycle
@@ -163,11 +166,30 @@ export function App() {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
         e.preventDefault();
         void redo();
-      } else if (e.key === "Escape" && mode.mode === "orbit") viewer.current?.clearSelection();
+      } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        sendSelection();
+      } else if (e.key === "Escape" && mode.mode === "orbit" && !marking) viewer.current?.clearSelection();
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   });
+
+  // ---------------------------------------------------------------- send to agent
+  const sendToAgent = async (text: string) => {
+    const name = await dock.current?.insert(text);
+    if (name) setStatus({ text: `Sent to ${name}: finish your request in its terminal`, tone: "ok" });
+  };
+  const sendSelection = () => {
+    const label = selectionLabel(sel);
+    if (label) void sendToAgent(`[Selected: ${label}]`);
+  };
+  const sendMarkup = async (png: string, marks: MarkPick[]) => {
+    const r = await api.rpc("markup.save", { png_base64: png, marks });
+    const els = r.elements.slice(0, 4).map((e) => `${e.kind.replace("_", " ")} ${e.id}`);
+    const more = r.elements.length > 4 ? ` +${r.elements.length - 4} more` : "";
+    await sendToAgent(`[Markup ${r.number}: marks on ${els.length ? els.join(", ") + more : "no element"}; get_markup(${r.number}) shows it]`);
+  };
 
   // ---------------------------------------------------------------- live editing from the inspector
   const inflight = useRef(false);
@@ -234,6 +256,9 @@ export function App() {
           <button className={roof ? "on" : ""} onClick={() => { setRoof(!roof); viewer.current?.setRoof(!roof); }} title="Show roof and ceilings">Roof</button>
         </div>
         <div className="group">
+          <button className={marking ? "on" : ""} onClick={() => { viewer.current?.stopWalk(); setMarking(!marking); }} title="Draw on the view and send it to the agent">✎ Mark up</button>
+        </div>
+        <div className="group">
           <button onClick={undo} disabled={!log?.can_undo} title="Undo (Ctrl+Z)">Undo</button>
           <button onClick={redo} disabled={!log?.can_redo} title="Redo (Ctrl+Shift+Z)">Redo</button>
           <button onClick={openProject} title="Open another house">Open…</button>
@@ -244,6 +269,7 @@ export function App() {
         <div className="viewport" ref={host} />
         {mode.mode === "walk" && <div className="crosshair" />}
         <div className={`chip ${status.tone}`}>{status.text}</div>
+        {marking && viewer.current && <Markup viewer={viewer.current} onSend={sendMarkup} onClose={() => setMarking(false)} />}
         {said && <div className="said" onClick={() => setSaid(null)} title="From your agent. Click to dismiss.">{said}</div>}
         {invalid && <div className="banner err">house.json was changed outside Torins and is invalid, so the view shows the last good version.<br /><small>{invalid}</small></div>}
         <div className="hint">
@@ -252,12 +278,17 @@ export function App() {
             : "Click anything to select it. Double-click a floor to walk there."}
         </div>
         </div>
-        <AgentDock project={project.root} selection={selectionLabel(sel)} />
+        <AgentDock project={project.root} control={dock} />
       </main>
       <aside className="side">
         <section>
           <h2>Selection</h2>
-          {sel && house ? <Inspector house={house} sel={sel} onPreview={preview} onCommit={commit} /> : <p className="muted">Nothing selected. Click a wall, floor, window or piece of furniture.</p>}
+          {sel && house ? (
+            <>
+              <Inspector house={house} sel={sel} onPreview={preview} onCommit={commit} />
+              <button className="primary send" onClick={sendSelection} title="Put this into the agent's input, then finish your request there (Ctrl+Enter)">Send to agent</button>
+            </>
+          ) : <p className="muted">Nothing selected. Click a wall, floor, window or piece of furniture.</p>}
         </section>
         <section className="grow">
           <h2>History</h2>
@@ -303,7 +334,7 @@ function Inspector(props: {
           onInput={(v) => props.onPreview(sel.id, { [f.key]: v })}
           onCommit={(v) => props.onCommit(sel.id, { [f.key]: v })} />
       ))}
-      {!fields.length && el && <p className="muted">Ask an agent below to change this.</p>}
+      {!fields.length && el && <p className="muted">Send it to an agent to change it.</p>}
     </div>
   );
 }

@@ -87,3 +87,25 @@ def test_open_edit_undo_and_external_edits(rpc, tmp_path):
 
     with pytest.raises(RuntimeError, match="unknown method"):
         rpc.call("nope")
+
+
+def test_markup_save_and_get_markup_tool(rpc, tmp_path):
+    import base64
+
+    from torins_core.context import get_markup
+    from torins_core.project import Project
+
+    rpc.call("project.import", model_path=str(EXAMPLE), path=str(tmp_path / "M.house"))
+    png = base64.b64encode(b"\x89PNG\r\n\x1a\nfake").decode()
+    # three samples on w4 from the living side, one on the ground, one on the sky (no id)
+    marks = [{"kind": "wall", "id": "w4", "level": "L0", "point": [0.1, 4.0, 1.2], "normal": [1, 0, 0], "shape": "pen"}] * 3
+    marks += [{"kind": "ground", "id": "ground", "point": [-3, 4, 0], "normal": [0, 0, 1]}, {"kind": None, "id": None}]
+    r = rpc.call("markup.save", png_base64=png, marks=marks, note="this one")
+    assert r["number"] == 1 and [e["id"] for e in r["elements"]] == ["w4", "ground"]
+    assert r["elements"][0]["hits"] == 3 and "face_room" in r["elements"][0]
+    assert rpc.call("markup.save", png_base64=png, marks=[])["number"] == 2
+
+    pj = Project(tmp_path / "M.house")
+    res = get_markup(pj, 1)
+    assert "wall w4, face in" in res.text and "this one" in res.text and len(res.images) == 1
+    assert "not on any element" in get_markup(pj).text  # latest = 2

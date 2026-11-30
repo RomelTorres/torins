@@ -229,6 +229,29 @@ export class Viewer {
     return null;
   }
 
+  /** The rendered view (for mark-up snapshots; the drawing buffer is preserved). */
+  get canvas(): HTMLCanvasElement {
+    this.renderer.render(this.scene, this.camera);
+    return this.renderer.domElement;
+  }
+
+  /** What is under a point of the view (CSS px from the view's top-left), ground included. */
+  pickScreen(x: number, y: number): Pick | null {
+    if (!this.root) return null;
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2((x / r.width) * 2 - 1, -(y / r.height) * 2 + 1), this.camera);
+    this.ray.far = Infinity;
+    for (const h of this.ray.intersectObject(this.root, true)) {
+      if (!isVisible(h.object)) continue;
+      const node = hgOf(h.object);
+      if (!node) continue;
+      const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : new THREE.Vector3();
+      const r3 = (v: V3) => v.map((q) => +q.toFixed(3)) as V3;
+      return { kind: node.userData.hg_kind, id: node.userData.hg_id, level: node.userData.hg_level || null, point: r3(toModel(h.point)), normal: r3(toModel(n)) };
+    }
+    return null;
+  }
+
   private select(node: THREE.Object3D, hit: THREE.Intersection): void {
     this.selected = node;
     this.highlight.setFromObject(node);

@@ -21,6 +21,7 @@ told.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import sys
@@ -234,6 +235,29 @@ class Sidecar:
 
     def rpc_select_clear(self) -> None:
         bridge.write_state(self._project().root, None)
+
+    def rpc_markup_save(self, png_base64: str, marks: list[dict], note: str = "") -> dict:
+        """Store a mark-up from the app. ``marks``: picks under the drawn strokes, one per sample
+        point ({kind, id, level, point, normal, shape}); they are enriched (room, face) and grouped."""
+        pj = self._project()
+        groups: dict[str, dict] = {}
+        for p in marks:
+            if not p.get("id"):
+                continue
+            g = groups.get(p["id"])
+            if g is None:
+                e = enrich(self.model or {"levels": []}, p)
+                g = groups[p["id"]] = {k: e[k] for k in ("kind", "id", "level", "shape") if e.get(k)}
+                if e.get("point"):
+                    g["point"] = [round(v, 2) for v in e["point"]]
+                if e.get("room"):
+                    name = f"{e.get('room_name') or e['room']} ({e['room']})"
+                    g["face_room" if e.get("face_room") else "room"] = name
+                g["hits"] = 0
+            g["hits"] += 1
+        elements = sorted(groups.values(), key=lambda g: -g["hits"])
+        info = bridge.save_markup(pj.root, base64.b64decode(png_base64), elements, note)
+        return {"number": info["number"], "image": info["image"], "elements": elements}
 
     def rpc_agents_list(self) -> list[dict]:
         return [a.__dict__ for a in agents.detect(self.pj.root if self.pj else None)]

@@ -9,6 +9,7 @@ follows the agent's own permission rules.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 from dataclasses import asdict, dataclass, field
@@ -35,8 +36,10 @@ How to work:
   is one; otherwise leave position out so it goes against the nearest wall.
 - Coordinates are metres: x east, y north, z up. rotation_deg 0 = the front faces south.
 - Use show to point the user at an element. Undo reverts the last change.
-- A message may start with "[Selected: wall w3, face in Living room]": that is what the user has
+- A message may contain "[Selected: wall w3, face in Living room]": that is what the user has
   selected in the window, i.e. what "this" and "here" mean (get_selection has the details).
+- "[Markup 2: ...]" means the user drew on the view: call get_markup(2) to see the image and the
+  elements under their marks, and treat those as what they mean.
 - After you change the house, call say once with a one-sentence summary for the user (it is shown
   in the window and, with voice on, read aloud), e.g. "The north wall of the living room is now
   sage green."
@@ -125,10 +128,13 @@ def _mark_started(root: Path, agent: str) -> None:
 
 
 def detect(root: str | Path | None = None) -> list[AgentInfo]:
+    """Installed agents. TORINS_AGENTS=claude,opencode limits the offer ("none": no agents)."""
     started = _started(Path(root).resolve()) if root else set()
+    only = os.environ.get("TORINS_AGENTS")
+    allowed = None if only is None else {a.strip() for a in only.split(",")}
     out = []
     for aid, name, exe, verified in KNOWN:
-        path = shutil.which(exe)
+        path = shutil.which(exe) if allowed is None or aid in allowed else None
         note = "not installed" if not path else ("" if verified else "untested")
         out.append(AgentInfo(aid, name, path, bool(path), note, aid in started and aid in RESUMABLE))
     return out

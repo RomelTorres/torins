@@ -5,6 +5,8 @@ agent, including one running in a terminal:
 
 * ``app.json``      written by the app (sidecar): the current selection, enriched with its room
 * ``requests/*.json`` written by tools (``show``): picked up by the sidecar, sent to the window
+* ``markups/N.png`` + ``N.json``  the user's mark-ups (view snapshot with drawings, and the
+  elements under the marks), sent to an agent with "Send to agent"
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from pathlib import Path
 
 APP = "app.json"
 REQUESTS = "requests"
+MARKUPS = "markups"
 
 
 def _dir(root: Path) -> Path:
@@ -72,3 +75,45 @@ def selection_text(sel: dict | None) -> str:
     if sel.get("point"):
         parts.append("clicked at x={:.2f} y={:.2f} z={:.2f}".format(*sel["point"]))
     return "Selected: " + ", ".join(parts)
+
+
+def save_markup(root: Path, png: bytes, elements: list[dict], note: str = "") -> dict:
+    """Store a mark-up; returns {number, image, elements}. Numbers count up per house."""
+    d = _dir(root) / MARKUPS
+    d.mkdir(exist_ok=True)
+    n = 1 + max((int(p.stem) for p in d.glob("*.json") if p.stem.isdigit()), default=0)
+    img = d / f"{n}.png"
+    img.write_bytes(png)
+    info = {"number": n, "image": str(img), "elements": elements, "note": note, "time": time.time()}
+    (d / f"{n}.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
+    return info
+
+
+def read_markup(root: Path, number: int | None = None) -> dict | None:
+    d = _dir(root) / MARKUPS
+    nums = sorted(int(p.stem) for p in d.glob("*.json") if p.stem.isdigit()) if d.exists() else []
+    if not nums:
+        return None
+    n = nums[-1] if number is None else number
+    try:
+        return json.loads((d / f"{n}.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def markup_text(m: dict) -> str:
+    """One line per marked element: what the user drew on, most-marked first."""
+    lines = [f"Mark-up {m['number']}: the user drew on the Torins view (image attached; red marks)."]
+    if m.get("note"):
+        lines.append(f"Their note: {m['note']}")
+    els = m.get("elements") or []
+    if els:
+        lines.append("Elements under the marks (most marked first):")
+        for e in els:
+            where = f", face in {e['face_room']}" if e.get("face_room") else (f", in {e['room']}" if e.get("room") else "")
+            pt = e.get("point")
+            at = f" at ({pt[0]:.2f}, {pt[1]:.2f}, {pt[2]:.2f})" if pt else ""
+            lines.append(f"- {e.get('kind')} {e.get('id')}{where}{at}" + (f" [{e['shape']}]" if e.get("shape") else ""))
+    else:
+        lines.append("The marks are not on any element (e.g. on the sky or ground around the house).")
+    return "\n".join(lines)

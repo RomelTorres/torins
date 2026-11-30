@@ -3,7 +3,7 @@
 // Without a project, one is created from examples/simple_house.json (so CI needs no private data).
 import { _electron as electron } from "playwright";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -19,7 +19,11 @@ if (!project) {
 const fail = (msg) => { throw new Error(`e2e: ${msg}`); };
 const shot = (page, name) => page.screenshot({ path: join(outDir, `${name}.png`) });
 
-const app = await electron.launch({ args: [resolve("out/main/index.js"), "--project", resolve(project)] });
+const agent = process.env.TORINS_E2E_AGENT; // e.g. claude: also drive a real agent (installed, logged in)
+const app = await electron.launch({
+  args: [resolve("out/main/index.js"), "--project", resolve(project)],
+  env: { ...process.env, TORINS_AGENTS: agent ?? "none" }, // never start the user's agents unless asked
+});
 app.process().stderr.on("data", (d) => process.stderr.write(d));
 try {
   const page = await app.firstWindow();
@@ -75,7 +79,7 @@ try {
 
   // The agent dock lists the known agents.
   await page.locator(".gear").click();
-  const known = (await page.locator(".dock-bar").innerText()) + (await page.locator(".dock-settings").innerText());
+  const known = await page.locator(".dock-settings select").innerText();
   if (!["Claude Code", "OpenCode", "Codex", "Gemini CLI"].every((n) => known.includes(n))) fail(`agents missing: ${known}`);
   await page.locator(".gear").click();
 
@@ -95,7 +99,7 @@ try {
   if (!(await page.locator(".said").innerText()).includes("sage green")) fail("say text not shown");
   await page.locator(".said").click(); // dismiss
   await page.waitForFunction((id) => document.querySelector(".inspector b")?.textContent === id, wallId, { timeout: 5000 });
-  if (!(await page.locator(".ask-sel").innerText()).startsWith(`wall ${wallId}`)) fail("the Ask box doesn't carry the selection");
+  if (!(await page.locator(".send").isVisible())) fail("no Send to agent button");
   await shot(page, "4b-show-say");
   // a change outlines what changed
   const r = await page.evaluate(() => window.torins.rpc("history.redo", {})); // re-applies the slider change undone above
@@ -103,19 +107,40 @@ try {
   await page.waitForFunction(() => window.__viewer.flashes?.length > 0, null, { timeout: 5000 });
   await page.evaluate(() => window.torins.rpc("history.undo", {}));
 
-  // Optional: a real agent (installed and logged in), driven through the Ask box, e.g. TORINS_E2E_AGENT=claude
-  const agent = process.env.TORINS_E2E_AGENT;
+  // Mark-up: box around the middle of the view (show centred the wall there), send it. Without an
+  // agent the mark-up is still stored; the dock says no agent is installed.
+  await page.waitForTimeout(900); // the camera glide
+  const markup = async () => {
+    await page.locator(".bar button", { hasText: "Mark up" }).click();
+    await page.locator(".markup-bar button", { hasText: "Box" }).click();
+    const box = await page.locator(".markup-canvas").boundingBox();
+    const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(cx - 60, cy - 50);
+    await page.mouse.down();
+    await page.mouse.move(cx + 60, cy + 50, { steps: 5 });
+    await page.mouse.up();
+    await shot(page, "4c-markup");
+    await page.locator(".markup-bar button", { hasText: "Send to agent" }).click();
+    await page.waitForSelector(".markup", { state: "detached", timeout: 60000 });
+  };
+  const mk = () => JSON.parse(readFileSync(join(resolve(project), ".torins", "markups", "1.json"), "utf8"));
+  if (!agent) {
+    await markup();
+    if (!mk().elements.some((e) => e.id === wallId)) fail(`mark-up missed ${wallId}: ${JSON.stringify(mk().elements)}`);
+    if (!(await page.locator(".dock-error").innerText()).includes("No agent")) fail("expected 'no agent installed'");
+  }
+
+  // A real agent: Send to agent (selection), a mark-up, then the request typed in its terminal.
   if (agent) {
     const termText = () => page.locator(".term:visible .xterm-rows").innerText().catch(() => "");
     await page.locator(".gear").click();
     await page.locator(".dock-settings select").selectOption(agent);
     await page.locator(".gear").click();
     const n0 = await page.locator(".history li").count();
-    await page.locator(".ask input").fill("paint this wall terracotta"); // a colour the example house doesn't have yet
-    await page.locator(".ask button[type=submit]").click(); // starts the agent, waits for its prompt, then types
+    await page.locator(".send").click(); // starts the agent, waits for its prompt, inserts [Selected: ...]
     await page.waitForSelector(".term .xterm-rows", { timeout: 30000 });
     // first run in a new folder: Claude Code asks whether to trust it (a test project we made: yes)
-    for (let i = 0; i < 40 && (await page.locator(".ask input").isDisabled()); i++) {
+    for (let i = 0; i < 40 && (await page.locator(".dock-busy").count()); i++) {
       await page.waitForTimeout(1000);
       if (/trust this folder/i.test(await termText())) {
         await page.locator(".term:visible .xterm-helper-textarea").focus();
@@ -124,6 +149,12 @@ try {
         await page.waitForTimeout(2000);
       }
     }
+    await markup();
+    if (!mk().elements.some((e) => e.id === wallId)) fail(`mark-up missed ${wallId}`);
+    await page.locator(".term:visible .xterm-helper-textarea").focus();
+    await page.keyboard.type("paint what I marked terracotta");
+    await page.waitForTimeout(400);
+    await page.keyboard.press("Enter");
     await page.waitForTimeout(1500);
     await shot(page, `5-${agent}-asked`);
     try {
@@ -138,6 +169,7 @@ try {
     const hist = await page.locator(".history li").allInnerTexts();
     console.log(`${agent} edits:`, JSON.stringify(hist.slice(0, 3)));
     console.log(`${agent} said:`, await page.locator(".said").innerText().catch(() => "(nothing)"));
+    console.log(`${agent} terminal:`, (await termText()).replace(/\s+/g, " ").slice(0, 600));
     await shot(page, `6-${agent}-done`);
   }
 

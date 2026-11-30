@@ -76,9 +76,16 @@ h2 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing
 .gear.on { border-color: var(--accent); color: var(--accent); }
 .dock-settings { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .dock-settings label { display: flex; align-items: center; gap: 6px; }
-.ask { display: flex; align-items: center; gap: 8px; padding: 8px; border-top: 1px solid var(--line); }
-.ask input { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg, #fff); color: inherit; font: inherit; }
-.ask input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-.ask-sel { font-size: 12px; padding: 3px 8px; border-radius: 999px; background: #ffb02022; border: 1px solid #ffb020aa; white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 .said { position: absolute; left: 50%; bottom: 56px; transform: translateX(-50%); max-width: min(640px, 80%); padding: 10px 16px; border-radius: 12px;
   background: #16181bee; color: #f1efe9; border-left: 4px solid #37c8b4; box-shadow: 0 6px 20px #0004; cursor: pointer; }
+.dock-busy { color: var(--muted); padding: 6px 12px; }
+.send { margin-top: 10px; width: 100%; }
+.markup { position: absolute; inset: 0; z-index: 5; }
+.markup-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+.markup-bar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; align-items: center; padding: 6px;
+  border-radius: 10px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 6px 20px #0003; }
+.markup-bar .sep { width: 1px; height: 20px; background: var(--line); }
+.markup-bar button.on { border-color: #ff3b30; color: #ff3b30; }
+.markup-hint { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 6px 12px; border-radius: 8px; background: #000a; color: #fff; pointer-events: none; }
+.markup-bar button { white-space: nowrap; }
+.markup-bar button.on { background: transparent; }

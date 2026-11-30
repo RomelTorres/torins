@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from torins_core import bridge
 from torins_core.edit import _find
@@ -37,4 +38,15 @@ def say(pj: Project, message: str) -> ToolResult:
     return ToolResult("shown to the user")
 
 
-CONTEXT_TOOLS = {f.__name__: f for f in (get_selection, show, say)}
+def get_markup(pj: Project, number: int | None = None) -> ToolResult:
+    """A mark-up the user drew on the Torins view and sent to you ("[Markup 2]"): the view image with
+    their red marks, and the elements under the marks (kind, id, room, point). Without a number: the
+    latest one. Use the element list for ids; the image shows what they mean."""
+    m = bridge.read_markup(pj.root, number)
+    if not m:
+        raise ToolError("no mark-up " + (str(number) if number else "yet"))
+    img = Path(m["image"])
+    return ToolResult(bridge.markup_text(m), images=[img] if img.exists() else [])
+
+
+CONTEXT_TOOLS = {f.__name__: f for f in (get_selection, get_markup, show, say)}

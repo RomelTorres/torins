@@ -1,6 +1,6 @@
 // Agents under the 3D view: the user's own CLI agents (Claude Code, OpenCode ...) in real
-// terminals in the house's folder, one tab each, plus an Ask box that types a request into the
-// active agent with the current selection attached.
+// terminals in the house's folder, one tab each. The app puts references into the active
+// terminal ("Send to agent": the selection, a mark-up) and the user finishes the request there.
 import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -25,11 +25,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // eslint-disable-next-line no-control-regex
 const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)|\x1b[@-Z\\-_]/g, "");
 
-/** Type a request into an agent's terminal like a user would: text first, then Enter. */
-async function typeInto(s: Session, text: string) {
-  api.termWrite(s.id, text.replace(/\s*\n\s*/g, " "));
-  await sleep(250); // TUIs treat a burst ending in \r as a paste; send Enter on its own
-  api.termWrite(s.id, "\r");
+/** What the app can do with the dock: put text into the active agent's input (no Enter). */
+export interface DockControl {
+  /** Returns the agent's name, or null if no agent could be started. */
+  insert(text: string): Promise<string | null>;
 }
 
 /** Wait until a freshly started agent has drawn its prompt and gone quiet (or give up). */
@@ -47,14 +46,13 @@ async function settled(s: Session, maxMs = 25000) {
   return true;
 }
 
-export function AgentDock(props: { project: string; selection: string | null }) {
+export function AgentDock(props: { project: string; control: { current: DockControl | null } }) {
   const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [settings, setSettings] = useState<AgentSettings | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [active, setActive] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [ask, setAsk] = useState("");
   const [busy, setBusy] = useState(false);
   const holder = useRef<HTMLDivElement>(null);
   const byId = useRef(new Map<number, Session>());
@@ -165,28 +163,31 @@ export function AgentDock(props: { project: string; selection: string | null }) 
     });
   }
 
-  /** Ask box: send to the active agent; with none running, start the default one first. */
-  async function send() {
-    const text = ask.trim();
-    if (!text || busy) return;
+  /** "Send to agent": into the active agent's input; with none running, start the default one first. */
+  async function insert(text: string): Promise<string | null> {
+    if (busy) return null;
     setBusy(true);
     try {
-      let s = sessions.find((x) => x.id === active && x.exited === undefined);
+      let s = sessions.find((x) => x.id === active && x.exited === undefined) ?? sessions.findLast((x) => x.exited === undefined);
       if (!s) {
         const want = agents.find((a) => a.id === settings?.default_agent && a.ready) ?? agents.find((a) => a.ready);
         if (!want) throw new Error("No agent is installed. Install Claude Code or OpenCode, then restart Torins.");
         s = (await start(want, want.can_resume)) ?? undefined;
-        if (!s || !(await settled(s))) return;
+        if (!s || !(await settled(s))) return null;
       }
-      await typeInto(s, props.selection ? `[Selected: ${props.selection}] ${text}` : text);
-      setAsk("");
+      setActive(s.id);
+      api.termWrite(s.id, text.replace(/\s*\n\s*/g, " ") + " ");
       s.term.scrollToBottom();
+      s.term.focus();
+      return s.agent.name;
     } catch (e) {
       setError(clean(e));
+      return null;
     } finally {
       setBusy(false);
     }
   }
+  props.control.current = { insert };
 
   async function change(changes: Partial<AgentSettings>) {
     try {
@@ -196,9 +197,6 @@ export function AgentDock(props: { project: string; selection: string | null }) 
     }
   }
 
-  const activeSession = sessions.find((x) => x.id === active);
-  const target = activeSession && activeSession.exited === undefined ? activeSession.agent.name : null;
-  const fallback = agents.find((a) => a.id === settings?.default_agent && a.ready)?.name ?? agents.find((a) => a.ready)?.name;
   return (
     <div className={`dock ${sessions.length ? "open" : ""}`}>
       <div className="dock-bar">
@@ -229,7 +227,7 @@ export function AgentDock(props: { project: string; selection: string | null }) 
       {showSettings && settings && (
         <div className="dock-settings">
           <label>
-            Ask box uses{" "}
+            "Send to agent" starts{" "}
             <select value={settings.default_agent} onChange={(e) => void change({ default_agent: e.target.value })}>
               {agents.map((a) => <option key={a.id} value={a.id} disabled={!a.ready}>{a.name}{a.ready ? "" : ` (${a.note})`}</option>)}
             </select>{" "}
@@ -245,19 +243,15 @@ export function AgentDock(props: { project: string; selection: string | null }) 
         </div>
       )}
       {error && <div className="dock-error">{error}</div>}
+      {busy && <div className="dock-busy">Starting the agent…</div>}
       {!sessions.length && (
         <p className="dock-empty">
-          Select something, then ask below, e.g. <i>“paint this wall sage green”</i> or <i>“add an oak desk here”</i>. Torins starts your own agent
-          (your login, model and settings) in this house's folder{settings?.preapprove_tools === false ? "" : "; only the Torins tools are pre-approved"}.
+          Start an agent, or select something (or mark it up) and press <b>Send to agent</b>: it goes into the agent's input and you
+          finish the request there, e.g. <i>“… paint this terracotta”</i>. Torins starts your own agent (your login, model and
+          settings) in this house's folder{settings?.preapprove_tools === false ? "" : "; only the Torins tools are pre-approved"}.
         </p>
       )}
       <div className="terms" ref={holder} />
-      <form className="ask" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        {props.selection && <span className="ask-sel" title="Sent with your request">{props.selection}</span>}
-        <input value={ask} onChange={(e) => setAsk(e.target.value)} disabled={busy || (!target && !fallback)}
-          placeholder={target ? `Ask ${target}…` : fallback ? `Ask ${fallback}… (starts it)` : "Install Claude Code or OpenCode to ask an agent"} />
-        <button type="submit" className="primary" disabled={busy || !ask.trim()}>{busy ? "Starting…" : "Ask"}</button>
-      </form>
     </div>
   );
 }
