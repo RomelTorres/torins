@@ -170,6 +170,7 @@ try {
   await shot(page, "2-selected");
 
   // Change the wall height with the slider (keyboard), then undo with Ctrl/Cmd+Z.
+  await page.locator(tid("tab-history")).click();
   const before = await page.locator(".history li").count();
   const slider = page.locator(tid("slider-height"));
   await slider.focus();
@@ -191,6 +192,22 @@ try {
   const known = await page.locator(tid("default-agent")).innerText();
   if (!["Claude Code", "OpenCode", "Codex", "Gemini CLI"].every((n) => known.includes(n))) fail(`agents missing: ${known}`);
   await page.locator(tid("agent-settings")).click();
+
+  // What's next: the sample house is built from no plans, so the plan steps are done; the room list selects.
+  const wallSel = await page.locator(tid("inspector")).getAttribute("data-id");
+  await page.locator(tid("tab-next")).click();
+  const steps = await page.locator(tid("next-step")).evaluateAll((els) => els.map((e) => [e.dataset.key, e.dataset.done]));
+  if (steps.length !== 7 || steps.slice(0, 4).some(([, d]) => d !== "true")) fail(`unexpected next steps: ${JSON.stringify(steps)}`);
+  if (!(await page.locator("li.current").count())) fail("no current step");
+  await shot(page, "4a-next");
+  await page.locator(tid("tab-rooms")).click();
+  const room = page.locator(tid("room-item")).first();
+  const roomId = await room.getAttribute("data-id");
+  await room.click();
+  await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, roomId, { timeout: 5000 });
+  await page.locator(tid("tab-history")).click();
+  await page.evaluate((id) => window.__viewer.focus(id), wallSel); // back to the wall for what follows
+  await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, wallSel, { timeout: 5000 });
 
   // Agent context without an agent: what the MCP tools `show` / `say` write to .torins/requests.
   const wallId = await page.locator(tid("inspector")).getAttribute("data-id");

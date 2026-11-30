@@ -31,7 +31,7 @@ import traceback
 from pathlib import Path
 
 from torins_core import __version__ as core_version
-from torins_core import agents, bridge, drawings, extract, geometry, glb, imports, library, stairs
+from torins_core import agents, bridge, drawings, extract, geometry, glb, guide, imports, library, stairs
 from torins_core.diff import changed_ids
 from torins_core.edit import EDIT_TOOLS, _find, run_edit_tool
 from torins_core.project import Project, ProjectError
@@ -347,6 +347,10 @@ class Sidecar:
         if r.is_error:
             raise RpcError(r.text.removeprefix("error: "), -32602)
         return {"text": r.text}
+
+    def rpc_house_next(self) -> dict:
+        """What's next for this house: the guide's steps, from its state."""
+        return guide.next_steps(self._project())
 
     # ------------------------------------------------------------------ drawings
     def rpc_drawings_list(self) -> dict:

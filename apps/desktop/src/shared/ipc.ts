@@ -52,6 +52,25 @@ export interface AgentInfo {
 }
 
 /** What the app remembers between runs (main process, userData/app.json). */
+/** One step of "what's next", as facts; the app words it. */
+export interface NextStep {
+  key: "plans" | "sort" | "scale" | "walls" | "roof" | "photos" | "furnish";
+  done: boolean;
+  have: number;
+  of?: number;
+  /** pages, levels, photos or rooms still to do */
+  ids?: string[];
+  stairs?: number;
+  needs_stairs?: boolean;
+}
+export interface NextSteps {
+  steps: NextStep[];
+  current: NextStep["key"] | null;
+  built: boolean;
+  pages: number;
+  photos: number;
+}
+
 export interface AppState {
   library_dir: string;
   /** houses the app knows, most recently opened first (also those outside the library folder) */
@@ -167,6 +186,7 @@ export interface RpcMethods {
   "sources.list": [Record<string, never>, SourcesInfo];
   "sources.add": [{ paths: string[]; kind?: "auto" | "plan" | "photo" }, { text: string }];
   "photo.project": [{ photo: string; opacity?: number }, { image: string }];
+  "house.next": [Record<string, never>, NextSteps];
   "drawings.list": [Record<string, never>, { drawings: DrawingDef[]; saved: KeptDrawing[] }];
   "drawings.render": [{ drawing_id: string }, { svg: string; info: DrawingInfo | null }];
   "drawings.keep": [{ drawing_id: string; title?: string }, KeptDrawing];

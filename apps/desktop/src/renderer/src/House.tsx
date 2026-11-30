@@ -13,7 +13,8 @@ import { Button, Dialog, EmptyState, IconButton, Menu, Segmented, Splitter, toas
 import { clean } from "./util";
 import { Viewer, type Pick } from "./viewer/Viewer";
 import { Drawings } from "./Drawings";
-import { SHOW_SOURCES } from "./Drop";
+import { SHOW_SOURCES, addSources } from "./Drop";
+import { NextStepsList, RoomList, suggestions, useNext } from "./Guide";
 
 const api = window.torins;
 
@@ -39,6 +40,10 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
   const [sourcesBump, setSourcesBump] = useState(0);
   const [help, setHelp] = useState(false);
   const [panels, setPanels] = useState(app.panels);
+  const [sideTab, setSideTab] = useState<"next" | "rooms" | "history">("next");
+  const [drawing, setDrawing] = useState<string | null>(null);
+  const [source, setSource] = useState<{ kind: "page" | "photo"; id: string } | null>(null);
+  const next = useNext(sourcesBump);
   const version = useRef(project.version);
   const dock = useRef<DockControl | null>(null);
   const saidTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -166,6 +171,17 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
     const name = await dock.current?.insert(text);
     if (name) toast({ text: t("sent.to", { name }), tone: "ok" });
   };
+  const addFiles = async () => {
+    const paths = await api.addSourcesDialog();
+    if (!paths?.length) return;
+    try {
+      toast({ text: await addSources(paths), tone: "ok" });
+      go("sources");
+    } catch (e) {
+      failed(e);
+    }
+  };
+  const chips = suggestions({ next, sel, selRef: selectionRef(sel), view, drawing, source });
   const sendSelection = () => {
     const ref = selectionRef(sel);
     if (ref) void sendToAgent(`[Selected: ${ref}]`);
@@ -336,15 +352,16 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
             {view === "sources" && (
               <Sources house={house} bump={sourcesBump} onSend={(text) => void sendToAgent(text)}
                 onStatus={(text, tone) => (tone === "err" ? failed(text) : tone === "busy" ? setStatus({ tone, text }) : (saved(text), toast({ text, tone: "ok" })))}
+                onCurrent={setSource}
                 onViewFrom={(ph) => { if (ph.camera) { setView("3d"); viewer.current?.viewFromPhoto(ph.camera); } }} />
             )}
             {view === "drawings" && (
-              <Drawings bump={sourcesBump} selected={sel?.id ?? null} onPick={(id) => { if (!viewer.current?.focus(id)) failed(t("drawings.notIn3d")); }}
+              <Drawings bump={sourcesBump} selected={sel?.id ?? null} onCurrent={setDrawing} onPick={(id) => { if (!viewer.current?.focus(id)) failed(t("drawings.notIn3d")); }}
                 onStatus={(text, tone) => (tone === "err" ? failed(text) : tone === "busy" ? setStatus({ tone, text }) : (saved(text), toast({ text, tone: "ok" })))} />
             )}
             {invalid && <div className="banner err" data-testid="invalid">{t("invalid.title")}{app.details && <><br /><small>{invalid}</small></>}</div>}
           </div>
-          <AgentDock project={project.root} control={dock} height={panels.dock}
+          <AgentDock project={project.root} control={dock} height={panels.dock} chips={chips}
             onHeight={(dockH) => setPanels((p) => ({ ...p, dock: dockH }))} onHeightDone={(dockH) => setApp({ panels: { ...panels, dock: dockH } })} />
         </div>
 
@@ -361,16 +378,31 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
                 )}
               </section>
               <section className="grow">
-                <h2>{t("panel.history")}</h2>
-                {log && log.entries.length <= 1 && <p className="muted">{t("panel.history.empty")}</p>}
-                <ol className="history" data-testid="history">
-                  {log?.entries.map((e) => (
-                    <li key={e.sha} title={new Date(e.time * 1000).toLocaleString()} data-detail={e.detail}>
-                      <span>{e.message}</span>
-                      {app.details && e.detail && <code>{e.detail}</code>}
-                    </li>
-                  ))}
-                </ol>
+                <div className="side-tabs">
+                  <Segmented label={t("panel.selection")} value={sideTab} onChange={setSideTab}
+                    options={[
+                      { value: "next", label: t("panel.next"), testid: "tab-next" },
+                      { value: "rooms", label: t("panel.rooms"), testid: "tab-rooms" },
+                      { value: "history", label: t("panel.history"), testid: "tab-history" },
+                    ]} />
+                </div>
+                {sideTab === "next" && next && <NextStepsList next={next} onAsk={(text) => void sendToAgent(text)} onAdd={() => void addFiles()} />}
+                {sideTab === "rooms" && (
+                  <RoomList house={house} selected={sel?.id ?? null} onPick={(id) => { go("3d"); if (!viewer.current?.focus(id)) failed(t("drawings.notIn3d")); }} />
+                )}
+                {sideTab === "history" && (
+                  <>
+                    {log && log.entries.length <= 1 && <p className="muted">{t("panel.history.empty")}</p>}
+                    <ol className="history" data-testid="history">
+                      {log?.entries.map((e) => (
+                        <li key={e.sha} title={new Date(e.time * 1000).toLocaleString()} data-detail={e.detail}>
+                          <span>{e.message}</span>
+                          {app.details && e.detail && <code>{e.detail}</code>}
+                        </li>
+                      ))}
+                    </ol>
+                  </>
+                )}
               </section>
             </aside>
           </>

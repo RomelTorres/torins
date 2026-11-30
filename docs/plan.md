@@ -239,7 +239,15 @@ the stair by default, its cut line on the plans (a click opens it). Floors are t
 the model has no slab thickness. Facades done: `rectify_facade` warps a calibrated photo onto a
 wall's outer face (orthographic, px per metre, a grid in metres along the wall and in height), so an
 agent reads sills, heads, eaves and gable tops in metres; on the reference west gable the brick
-courses come out level. S3c is complete; next S4.
+courses come out level. S3c is complete.
+
+S4a done: `house.next` (core `guide.py`) works out seven steps from the house's state (plans,
+sort, scale, walls, roof and stairs, photos, furnish) as facts; the side panel's Next tab words
+them, marks the current one and offers "Add plans… / Add photos…" or "Ask the assistant" with a
+complete request. Suggestion chips above the terminal (shown when an agent is installed) depend
+on the selection, the open page, photo or drawing, and the current step. Rooms tab: levels and
+rooms, a click selects and shows. Next: S4b (inspector: swatches, number fields, rename, flip,
+delete; Undo toast), S4c (first run on Home).
 
 Next up (decided 2026-11-30): the studio track S0–S4 (section 8), before M6. M5's two open items
 (a full re-extraction by an agent in the app, a second house) run alongside it, since S2 and S3

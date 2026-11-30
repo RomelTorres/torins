@@ -57,6 +57,8 @@ export function AgentDock(props: {
   height: number;
   onHeight: (px: number) => void;
   onHeightDone: (px: number) => void;
+  /** suggestions: a click writes the request into the agent's input */
+  chips?: { id: string; label: string; text: string }[];
 }) {
   const { app, setApp } = useApp();
   const [collapsed, setCollapsed] = useState(false);
@@ -244,6 +246,13 @@ export function AgentDock(props: {
           )}
           <IconButton size="small" icon={Settings} label={t("dock.settings")} selected={showSettings} onClick={() => setShowSettings(!showSettings)} testid="agent-settings" />
         </div>
+        {!!props.chips?.length && ready.length > 0 && (
+          <div className="chips" role="group" aria-label={t("chips.label")} data-testid="chips">
+            {props.chips.map((c) => (
+              <button key={c.id} type="button" className="chip" title={c.text} data-testid="chip" data-chip={c.id} onClick={() => void insert(c.text)}>{c.label}</button>
+            ))}
+          </div>
+        )}
         {showSettings && settings && (
           <div className="dock-settings" data-testid="agent-settings-panel">
             <label>

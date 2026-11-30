@@ -79,9 +79,11 @@ export function Sources(props: {
   onSend: (text: string) => void;
   onViewFrom: (photo: PhotoInfo) => void;
   onStatus: (text: string, tone: "ok" | "err" | "busy") => void;
+  onCurrent?: (c: Current | null) => void;
 }) {
   const [info, setInfo] = useState<SourcesInfo | null>(null);
   const [cur, setCur] = useState<Current | null>(null);
+  useEffect(() => props.onCurrent?.(cur), [cur]); // eslint-disable-line react-hooks/exhaustive-deps
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {

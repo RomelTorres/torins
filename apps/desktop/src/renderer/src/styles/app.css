@@ -87,6 +87,23 @@
 .checks li.ok { color: var(--ink-2); }
 .checks li.bad { color: var(--err); }
 .history { margin: 0; padding: 0; list-style: none; }
+.side-tabs { margin-bottom: var(--s-3); }
+.next-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.next-steps li { display: grid; grid-template-columns: 20px 1fr; gap: var(--s-2); align-items: start; padding: 6px 0; color: var(--ink-3); }
+.next-steps li > .btn { grid-column: 2; justify-self: start; margin-top: var(--s-1); }
+.next-steps .mark svg { width: 16px; height: 16px; margin-top: 2px; }
+.next-steps li.done { color: var(--ink-2); }
+.next-steps li.done .mark { color: var(--ok); }
+.next-steps li.current { color: var(--ink); font-weight: 500; }
+.next-steps li.current .mark { color: var(--accent); }
+.next-steps .why { display: block; font-weight: 400; margin-top: 2px; }
+.room-list h3 { font-size: var(--t-xs); color: var(--ink-3); margin: var(--s-3) 0 var(--s-1); font-weight: 600; }
+.room-item { display: block; width: 100%; text-align: left; padding: 5px var(--s-2); border: 0; background: none; border-radius: var(--r-1); color: var(--ink); font: inherit; cursor: pointer; }
+.room-item:hover { background: var(--surface-2); }
+.room-item.on { background: var(--accent-soft); color: var(--accent-ink); }
+.chips { display: flex; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); }
+.chip { border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 3px 12px; font: inherit; font-size: var(--t-sm); cursor: pointer; }
+.chip:hover { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
 .history li { position: relative; padding: 4px 0 4px 16px; color: var(--ink-2); overflow-wrap: anywhere; }
 .history li::before { content: ""; position: absolute; left: 3px; top: 11px; width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
 .history li:first-child { color: var(--ink); }

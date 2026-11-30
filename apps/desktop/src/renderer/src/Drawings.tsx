@@ -19,9 +19,11 @@ export function Drawings(props: {
   selected: string | null;
   onPick: (id: string) => void;
   onStatus: (text: string, tone: "ok" | "err" | "busy") => void;
+  onCurrent?: (id: string | null) => void;
 }) {
   const [list, setList] = useState<{ drawings: DrawingDef[]; saved: KeptDrawing[] } | null>(null);
   const [cur, setCur] = useState<string | null>(null);
+  useEffect(() => props.onCurrent?.(cur), [cur]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sheet, setSheet] = useState<{ svg: string; info: DrawingInfo | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<Layer>>(new Set());
