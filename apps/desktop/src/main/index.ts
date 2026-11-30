@@ -27,8 +27,15 @@ function argProject(): string | null {
 
 /** Real materials and skies: the built-in starter set and the cache shared by all houses. The core,
  * and the agents' MCP servers (started from terminals with this environment), use the same folders. */
+/** The app's resources folder: next to the app (packaged), or in apps/desktop when started from out/main. */
+function resourcesDir(): string {
+  let d = app.getAppPath();
+  for (let i = 0; i < 4; i++, d = dirname(d)) if (existsSync(join(d, "resources", "icon.png"))) return join(d, "resources");
+  return join(app.getAppPath(), "resources");
+}
+
 function assetDirs(): string[] {
-  process.env.TORINS_STARTER ||= join(app.getAppPath(), "resources", "assets");
+  process.env.TORINS_STARTER ||= join(resourcesDir(), "assets");
   process.env.TORINS_ASSETS ||= join(app.getPath("userData"), "assets");
   return [resolve(process.env.TORINS_STARTER), resolve(process.env.TORINS_ASSETS)];
 }
@@ -48,7 +55,7 @@ function inside(child: string, parent: string): boolean {
 
 function createWindow(): void {
   const w = store.state.window;
-  const icon = join(app.getAppPath(), "resources", "icon.png");
+  const icon = join(resourcesDir(), "icon.png");
   win = new BrowserWindow({
     width: w?.width ?? 1440,
     height: w?.height ?? 900,

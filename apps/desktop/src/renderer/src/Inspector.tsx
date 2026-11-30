@@ -21,6 +21,51 @@ export const PAINTS: [string, string, string][] = [
   ["paint_charcoal", "Charcoal", "#4a4a4a"],
 ];
 
+/** Real (scanned) finishes offered in the inspector: [asset id, name]; all in the built-in set. */
+export const REAL_FLOORS: [string, string][] = [
+  ["polyhaven:wood_floor", "Oak boards"],
+  ["polyhaven:herringbone_parquet", "Herringbone parquet"],
+  ["polyhaven:rectangular_parquet", "Parquet"],
+  ["polyhaven:laminate_floor", "Laminate"],
+  ["polyhaven:floor_tiles_06", "Grey tiles"],
+  ["polyhaven:long_white_tiles", "White tiles"],
+  ["polyhaven:marble_01", "Marble"],
+];
+export const REAL_WALLS: [string, string][] = [
+  ["polyhaven:white_plaster_02", "White plaster"],
+  ["polyhaven:beige_wall_001", "Beige render"],
+  ["polyhaven:grey_plaster", "Grey plaster"],
+  ["polyhaven:concrete_wall_008", "Concrete"],
+  ["polyhaven:red_brick_03", "Red brick"],
+  ["polyhaven:yellow_brick", "Yellow brick"],
+  ["polyhaven:brick_wall_02", "Old brick"],
+];
+
+const thumbUrls = new Map<string, Promise<string | null>>();
+/** A picture of a scanned material (its colour map), once per app run. */
+function thumb(assetId: string): Promise<string | null> {
+  let p = thumbUrls.get(assetId);
+  if (!p) {
+    p = api.rpc("assets.local", { ids: [assetId], fetch: false })
+      .then(async (r) => {
+        const f = r[assetId]?.files.color;
+        return f ? URL.createObjectURL(new Blob([await api.readFile(f)], { type: "image/jpeg" })) : null;
+      })
+      .catch(() => null);
+    thumbUrls.set(assetId, p);
+  }
+  return p;
+}
+
+function RealSwatch(props: { id: string; name: string; onPick: () => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => { let live = true; void thumb(props.id).then((u) => live && setUrl(u)); return () => { live = false; }; }, [props.id]);
+  return (
+    <button type="button" className="swatch real" title={props.name} aria-label={props.name} data-testid="real-swatch" data-asset={props.id}
+      style={url ? { backgroundImage: `url(${url})` } : undefined} onClick={props.onPick} />
+  );
+}
+
 /** A change made from the inspector: one edit tool with its arguments. */
 export type EditCall = { tool: string; args: Record<string, unknown> };
 
@@ -168,6 +213,16 @@ function Swatches(props: { house: House; sel: Selection; isRoom: boolean; onEdit
       : { tool: "set_wall_finish", args: { wall_id: sel.id, side: sel.face_room || "both", material_id: id } });
     void props.onEdit(calls);
   };
+  /** use a scanned material: the house's own one with that texture, or add it first */
+  const real = (asset: string, name: string, surface: "walls" | "floor") => {
+    const have = Object.entries(props.house.materials ?? {}).find(([, m]) => (m as { texture?: string | null }).texture === asset && !(m as { match_color?: boolean }).match_color)?.[0];
+    const id = have ?? asset.split(":")[1]!;
+    const calls: EditCall[] = have ? [] : [{ tool: "use_material", args: { texture: asset, material_id: id, name } }];
+    calls.push(isRoom
+      ? { tool: "paint_room", args: { room_id: sel.id, material_id: id, surface } }
+      : { tool: "set_wall_finish", args: { wall_id: sel.id, side: sel.face_room || "both", material_id: id } });
+    void props.onEdit(calls);
+  };
   const where = isRoom ? t("panel.paint.room") : sel.face_room ? t("panel.paint.face", { room: sel.room_name || sel.face_room }) : t("panel.paint.both");
   return (
     <div className="swatches" data-testid="swatches">
@@ -177,6 +232,18 @@ function Swatches(props: { house: House; sel: Selection; isRoom: boolean; onEdit
           <button key={p[0]} type="button" className="swatch" style={{ background: p[2] }} title={p[1]} aria-label={p[1]} data-testid="swatch" data-material={p[0]} onClick={() => apply(p[0], p)} />
         ))}
       </div>
+      <span className="muted small">{t("panel.real.walls")}</span>
+      <div className="swatch-row">
+        {REAL_WALLS.map(([a, n]) => <RealSwatch key={a} id={a} name={n} onPick={() => real(a, n, "walls")} />)}
+      </div>
+      {isRoom && (
+        <>
+          <span className="muted small">{t("panel.real.floor")}</span>
+          <div className="swatch-row" data-testid="floor-swatches">
+            {REAL_FLOORS.map(([a, n]) => <RealSwatch key={a} id={a} name={n} onPick={() => real(a, n, "floor")} />)}
+          </div>
+        </>
+      )}
       {mats.length > 0 && (
         <div className="swatch-row">
           {mats.slice(0, 16).map(([id, m]) => (

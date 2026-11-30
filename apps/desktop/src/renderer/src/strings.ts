@@ -91,6 +91,8 @@ const en = {
   "panel.nothing": "Nothing selected",
   "panel.nothing.text": "Click a wall, floor, window or piece of furniture in the view.",
   "panel.history": "History",
+  "panel.real.walls": "Real finishes",
+  "panel.real.floor": "Floor",
   "assets.credit": "Materials and sky: {sources} (CC0)",
   "assets.failed": "A material could not be downloaded, so its plain colour is shown: {error}",
   "first.title": "Let's build your house",

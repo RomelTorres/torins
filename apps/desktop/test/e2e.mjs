@@ -252,6 +252,25 @@ try {
   await topIs(/paint_ochre/);
   await shot(page, "4b-swatch");
   await page.evaluate(async () => { await window.torins.rpc("history.undo", {}); await window.torins.rpc("history.undo", {}); });
+  // a real floor from the built-in set (only where the set is: it is not in git, so not in CI)
+  if (await page.evaluate(async () => !!(await window.torins.rpc("assets.local", { ids: ["polyhaven:herringbone_parquet"], fetch: false }))["polyhaven:herringbone_parquet"])) {
+    await page.locator(tid("tab-rooms")).click();
+    await page.locator(`${tid("room-item")}[data-id="${roomId}"]`).click();
+    await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, roomId, { timeout: 5000 });
+    await page.locator(`${tid("floor-swatches")} [data-asset="polyhaven:herringbone_parquet"]`).click();
+    await page.waitForFunction(async (id) => {
+      const m = await window.torins.rpc("model.get", {});
+      const r = m.levels.flatMap((l) => l.rooms ?? []).find((x) => x.id === id);
+      return r?.floor_material === "herringbone_parquet" && m.materials.herringbone_parquet?.texture === "polyhaven:herringbone_parquet";
+    }, roomId, { timeout: 15000 });
+    await page.waitForFunction(() => window.__viewer.texReady.has("polyhaven:herringbone_parquet"), null, { timeout: 15000 });
+    await page.screenshot({ path: join(outDir, "real-floor.png") });
+    await page.evaluate(async () => { await window.torins.rpc("history.undo", {}); await window.torins.rpc("history.undo", {}); });
+    await page.locator(tid("tab-history")).click();
+    await page.evaluate((id) => window.__viewer.focus(id), wallSel);
+    await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, wallSel, { timeout: 5000 });
+    console.log("real floor: ok");
+  }
 
   // Mark-up: box around the middle of the view (show centred the wall there), send it. Without an
   // agent the mark-up is still stored; the dock says no agent is installed.
