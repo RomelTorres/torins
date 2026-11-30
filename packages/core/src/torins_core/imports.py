@@ -23,9 +23,7 @@ FOLDER_LIMIT = 500
 # not part of a shared house: caches, derived images, agent config (it names programs to run), git hooks (they run)
 LEFT_OUT = [*IGNORES, *PROJECT_IGNORES, ".git/hooks/"]
 STORED = extract.SOURCE_EXT | {".zip", ".glb"}  # compressed already
-GIT_CONFIG = (
-    f"[core]\n\trepositoryformatversion = 0\n\tfilemode = {'false' if os.name == 'nt' else 'true'}\n\tbare = false\n\tlogallrefupdates = true\n"
-)
+GIT_CONFIG = f"[core]\n\trepositoryformatversion = 0\n\tfilemode = {'false' if os.name == 'nt' else 'true'}\n\tbare = false\n\tlogallrefupdates = true\n"
 
 
 def is_house(path: Path) -> bool:
@@ -88,7 +86,9 @@ def _one(path: Path) -> dict:
         kind = extract.guess_kind(path)
         if kind is None:
             return no("an image that cannot be read" + extract._heif_hint(path))
-        why = "a PDF, taken as plans" if ext == ".pdf" else "looks like a drawing: paper and ink" if kind == "plan" else "looks like a photo"
+        why = (
+            "a PDF, taken as plans" if ext == ".pdf" else "looks like a drawing: paper and ink" if kind == "plan" else "looks like a photo"
+        )
         return {**out, "as": kind, "why": why}
     return no(
         f"Torins takes plans and photos ({extract.SOURCE_KINDS}), house folders, a {MODEL} and house zip files, "
