@@ -316,12 +316,12 @@ def ensure_sky(asset_id: str) -> Path:
 _CATALOG_TTL = 7 * 24 * 3600
 
 
-def _catalog(src: str) -> dict:
-    """Poly Haven's list of textures, cached for a week (one request)."""
-    f = cache_dir() / f"catalog-{src}.json"
+def _catalog(src: str, t: str = "textures") -> dict:
+    """Poly Haven's list of textures (or models), cached for a week (one request)."""
+    f = cache_dir() / (f"catalog-{src}.json" if t == "textures" else f"catalog-{src}-{t}.json")
     if f.exists() and time.time() - f.stat().st_mtime < _CATALOG_TTL:
         return json.loads(f.read_text(encoding="utf-8"))
-    data = _get_json("https://api.polyhaven.com/assets?t=textures")
+    data = _get_json(f"https://api.polyhaven.com/assets?t={t}")
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(data), encoding="utf-8")
     return data
@@ -415,7 +415,10 @@ def search(query: str, kind: str = "", limit: int = 10, online: bool = True) -> 
 
 
 def thumbnail(asset_id: str, size: int = 256) -> bytes | None:
-    """A small picture of the material: from the local colour map, else the source's thumbnail."""
+    """A small picture of the material or model: from the local files, else the source's thumbnail."""
+    md = model_dir(asset_id)
+    if md and (md / "thumb.png").exists():
+        return (md / "thumb.png").read_bytes()
     d = material_dir(asset_id)
     if d:
         import cv2
@@ -431,3 +434,176 @@ def thumbnail(asset_id: str, size: int = 256) -> bytes | None:
         return _get(f"https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/256-JPG-242424/{aid}.jpg", 20)
     except Exception:
         return None
+
+
+# ------------------------------------------------------------------------------ furniture models
+# Poly Haven models (CC0) as glTF with their textures: models/polyhaven/<id>/model.gltf + the files
+# it refers to (at the same relative paths) + meta.json (real size w, d, h in metres) + thumb.png.
+
+_REL = re.compile(r"^[A-Za-z0-9_\-]+(/[A-Za-z0-9_\-]+)*\.(bin|jpg|jpeg|png|gltf)$")
+
+
+def gltf_size(gl: dict) -> list[float] | None:
+    """The model's real size [w, d, h] in metres from its geometry: the bounds of every mesh's
+    positions through the node transforms (glTF is y up, front +z: w = x, d = z, h = y)."""
+    import numpy as np
+
+    def trs(n: dict):
+        if "matrix" in n:
+            return np.array(n["matrix"], float).reshape(4, 4).T
+        t = np.eye(4)
+        x, y, z, w = n.get("rotation", [0, 0, 0, 1])
+        r = np.array(
+            [
+                [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+            ]
+        )
+        t[:3, :3] = r * np.array(n.get("scale", [1, 1, 1]))
+        t[:3, 3] = n.get("translation", [0, 0, 0])
+        return t
+
+    nodes, meshes, acc = gl.get("nodes", []), gl.get("meshes", []), gl.get("accessors", [])
+    lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
+
+    def walk(i: int, parent, depth: int = 0) -> None:
+        nonlocal lo, hi
+        if depth > 64:
+            return
+        n = nodes[i]
+        m = parent @ trs(n)
+        if "mesh" in n:
+            for prim in meshes[n["mesh"]].get("primitives", []):
+                a = acc[prim["attributes"]["POSITION"]]
+                if "min" in a and "max" in a:
+                    mn, mx = a["min"], a["max"]
+                    corners = np.array([[x, y, z, 1] for x in (mn[0], mx[0]) for y in (mn[1], mx[1]) for z in (mn[2], mx[2])])
+                    w = (m @ corners.T).T[:, :3]
+                    lo, hi = np.minimum(lo, w.min(0)), np.maximum(hi, w.max(0))
+        for c in n.get("children", []):
+            walk(c, m, depth + 1)
+
+    try:
+        scene = gl.get("scenes", [{}])[gl.get("scene", 0)]
+        for i in scene.get("nodes", []):
+            walk(i, np.eye(4))
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    if not np.isfinite(lo).all():
+        return None
+    dx, dy, dz = hi - lo
+    return [round(float(dx), 3), round(float(dz), 3), round(float(dy), 3)]
+
+
+def model_dir(asset_id: str) -> Path | None:
+    src, aid = parse(asset_id)
+    for root in _roots():
+        d = root / "models" / src / aid
+        if (d / "meta.json").exists() and (d / "model.gltf").exists():
+            return d
+    return None
+
+
+def model_local(asset_id: str) -> dict | None:
+    """What the viewer needs to load a model: the glTF, the files it refers to, its real size."""
+    d = model_dir(asset_id)
+    if not d:
+        return None
+    m = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+    return {
+        "id": asset_id,
+        "dir": str(d),
+        "gltf": str(d / "model.gltf"),
+        "files": {rel: str(d / rel) for rel in m.get("files", [])},
+        "size_m": m.get("size_m"),
+        "name": m.get("name"),
+        "credit": credit(m),
+    }
+
+
+def fetch_model(asset_id: str, res: str = "1k", root: Path | None = None) -> Path:
+    src, aid = parse(asset_id)
+    if src != "polyhaven":
+        raise ToolError("furniture models come from Poly Haven (polyhaven:<id>)")
+    info = _get_json(f"https://api.polyhaven.com/info/{aid}")
+    if not isinstance(info, dict) or info.get("type") != 2:
+        raise ToolError(f"{asset_id} is not a Poly Haven model")
+    files = _get_json(f"https://api.polyhaven.com/files/{aid}")
+    try:
+        g = files["gltf"][res]["gltf"]
+    except KeyError as e:
+        raise ToolError(f"{asset_id} has no glTF at {res}") from e
+    data = {"model.gltf": _get(g["url"], 120)}
+    gl = json.loads(data["model.gltf"])
+    used = {b.get("uri") for b in gl.get("buffers", [])} | {i.get("uri") for i in gl.get("images", [])}
+    for rel, f in (g.get("include") or {}).items():
+        if not _REL.match(rel) or ".." in rel.split("/"):
+            raise ToolError(f"{asset_id} refers to a file that is not safe: {rel!r}")
+        if rel in used:
+            data[rel] = _get(f["url"], 120)
+    try:
+        data["thumb.png"] = _get(f"https://cdn.polyhaven.com/asset_img/thumbs/{aid}.png?width=256&height=256", 20)
+    except Exception:
+        pass
+    m = {
+        "id": asset_id,
+        "source": "polyhaven",
+        "name": info.get("name") or aid,
+        "size_m": gltf_size(gl),  # measured: the published dimensions are in mixed axis orders
+        "files": sorted(k for k in data if k not in ("model.gltf", "thumb.png")),
+        "url": f"https://polyhaven.com/a/{aid}",
+        "license": "CC0",
+        "authors": sorted(info.get("authors") or {}),
+        "categories": info.get("categories", []),
+        "tags": info.get("tags", []),
+        "res": res,
+        "fetched": int(time.time()),
+    }
+    dest = (root or cache_dir()) / "models" / src / aid
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(dir=dest.parent, prefix=f".{aid}-"))
+    try:
+        for rel, b in data.items():
+            (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tmp / rel).write_bytes(b)
+        (tmp / "meta.json").write_text(json.dumps(m, indent=1), encoding="utf-8")
+        if dest.exists():
+            shutil.rmtree(dest)
+        tmp.rename(dest)
+    finally:
+        if tmp.exists():
+            shutil.rmtree(tmp, ignore_errors=True)
+    return dest
+
+
+def ensure_model(asset_id: str) -> Path:
+    return model_dir(asset_id) or fetch_model(asset_id)
+
+
+def search_models(query: str, limit: int = 8, online: bool = True) -> list[dict]:
+    """Furniture and other models matching the words: downloaded ones first, then Poly Haven."""
+    q = _words(query)
+    seen: dict[str, dict] = {}
+
+    def add(aid: str, name: str, tags: list[str], size, here: bool, rank: int) -> None:
+        s = _score(q, f"{aid} {name}", tags)
+        if s > 0 and aid not in seen:
+            seen[aid] = {"id": aid, "name": name, "size_m": size, "here": here, "score": s + (0.3 if here else 0) - 0.01 * rank}
+
+    for root in _roots():
+        for f in (root / "models").glob("*/*/meta.json"):
+            m = json.loads(f.read_text(encoding="utf-8"))
+            add(m["id"], m.get("name", ""), m.get("tags", []) + m.get("categories", []), m.get("size_m"), True, 0)
+    if online:
+        try:
+            for aid, info in _catalog("polyhaven", "models").items():
+                dims = info.get("dimensions") or []
+                size = [round(v / 1000, 3) for v in dims[:3]] if len(dims) >= 3 else None
+                add(f"polyhaven:{aid}", info.get("name", aid), info.get("tags", []) + info.get("categories", []), size, False, 1)
+        except Exception:
+            pass
+    out = sorted(seen.values(), key=lambda x: -x["score"])[:limit]
+    for x in out:
+        x.pop("score")
+    return out

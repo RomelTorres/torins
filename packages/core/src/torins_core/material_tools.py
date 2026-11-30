@@ -23,12 +23,20 @@ def search_materials(pj: Project, query: str, kind: str = "", limit: int = 8) ->
     hits = assets.search(query, kind, limit)
     if not hits:
         return ToolResult(f"no material matches {query!r}; try other words (brick, plaster, oak, tiles ...)")
-    lines, thumbs = [], []
+    lines = []
     for i, h in enumerate(hits, 1):
         size = h.get("size_m")
         sz = f"{size[0]:g} x {size[1]:g} m" if size else "size unknown"
         lines.append(f"{i}. {h['id']}: {h['name']} ({sz}{', built in' if h['here'] else ', downloads on use'})")
-        data = assets.thumbnail(h["id"], 192)
+    view = _sheet(pj, "materials", [h["id"] for h in hits])
+    return ToolResult("\n".join(lines) + "\nPictures in the same order. Credit: Poly Haven / ambientCG (CC0).", images=[view])
+
+
+def _sheet(pj: Project, name: str, ids: list[str]):
+    """One numbered picture of the hits (in order), for the agent to look at."""
+    thumbs = []
+    for aid in ids:
+        data = assets.thumbnail(aid, 192)
         img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) if data else None
         thumbs.append(cv2.resize(img, (192, 192)) if img is not None else np.full((192, 192, 3), 200, np.uint8))
     cols = min(4, len(thumbs))
@@ -40,8 +48,7 @@ def search_materials(pj: Project, query: str, kind: str = "", limit: int = 8) ->
         cv2.putText(sheet, str(i + 1), (x + 6, y + 13), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 1)
     from torins_core.extract import Sources
 
-    view = Sources(pj).view("materials", sheet, jpeg=True)
-    return ToolResult("\n".join(lines) + "\nPictures in the same order. Credit: Poly Haven / ambientCG (CC0).", images=[view])
+    return Sources(pj).view(name, sheet, jpeg=True)
 
 
 def use_material(
@@ -110,4 +117,54 @@ def use_material(
     return ToolResult(f"{mid}: {spec['name']} ({texture}, {scale_m or size[0]:g} m per repeat). Credit: {assets.credit(meta)}")
 
 
-MATERIAL_TOOLS = {f.__name__: f for f in (search_materials, use_material)}
+def search_furniture(pj: Project, query: str, limit: int = 8) -> ToolResult:
+    """Find real 3D furniture models (photo-scanned or modelled, CC0, from Poly Haven) by words:
+    "armchair", "wooden table", "sofa", "bed", "bookshelf", "lamp", "plant". Returns ids with their
+    real size (w x d x h m) and a numbered picture of each; give the chosen id to use_model."""
+    hits = assets.search_models(query, max(1, min(int(limit), 12)))
+    if not hits:
+        return ToolResult(f"no model matches {query!r}; try other words (chair, table, sofa, shelf, plant ...)")
+    lines = []
+    for i, h in enumerate(hits, 1):
+        sz = " x ".join(f"{v:g}" for v in h["size_m"]) + " m" if h.get("size_m") else "size unknown"
+        lines.append(f"{i}. {h['id']}: {h['name']} ({sz}{', here' if h['here'] else ', downloads on use'})")
+    view = _sheet(pj, "furniture", [h["id"] for h in hits])
+    return ToolResult("\n".join(lines) + "\nPictures in the same order. Credit: Poly Haven (CC0).", images=[view])
+
+
+def use_model(pj: Project, furniture_id: str, model: str, real_size: bool = True) -> ToolResult:
+    """Show a piece of furniture (from add_furniture) as a real 3D model: model is an id from
+    search_furniture. real_size=True sets the furniture's size to the model's real size (its place
+    and turn stay); False squeezes the model into the furniture's current size. model="" goes back
+    to the plain shape."""
+    m = pj.load()
+    item = next((f for lv in m.get("levels", []) for f in lv.get("furniture", []) if f.get("id") == furniture_id), None)
+    if item is None:
+        raise ToolError(f"[unknown_furniture] no furniture {furniture_id!r}; get_model lists them")
+    if not model:
+        item["asset"] = None
+        _save(pj, m, f"Plain shape for {item.get('description') or furniture_id}", f"update furniture {furniture_id} asset none")
+        return ToolResult(f"{furniture_id}: plain shape again")
+    assets.parse(model)
+    try:
+        assets.ensure_model(model)
+    except ToolError:
+        raise
+    except Exception as e:
+        raise ToolError(f"could not get {model}: {e}") from e
+    info = assets.model_local(model) or {}
+    item["asset"] = model
+    size = info.get("size_m")
+    if real_size and size and len(size) == 3 and all(v > 0 for v in size):
+        item["size"] = [float(v) for v in size]
+    _save(
+        pj,
+        m,
+        f"{info.get('name') or model} for {item.get('description') or furniture_id}",
+        f"update furniture {furniture_id} asset {model}",
+    )
+    sz = " x ".join(f"{v:g}" for v in item["size"])
+    return ToolResult(f"{furniture_id}: {info.get('name') or model}, {sz} m. Credit: {info.get('credit', 'Poly Haven (CC0)')}")
+
+
+MATERIAL_TOOLS = {f.__name__: f for f in (search_materials, use_material, search_furniture, use_model)}

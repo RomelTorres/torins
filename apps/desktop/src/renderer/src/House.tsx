@@ -128,6 +128,7 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
     void show(project.glb, project.model, true).then(thumbSoon, failed);
     void v.useAssets({
       local: (ids) => api.rpc("assets.local", { ids }),
+      models: (ids) => api.rpc("assets.models", { ids }),
       sky: (id) => api.rpc("assets.sky", id ? { sky_id: id } : {}),
       read: (p) => api.readFile(p),
     });

@@ -118,3 +118,55 @@ def test_share_carries_downloaded_materials(offline, tmp_path, monkeypatch):
     root = import_zip(z, tmp_path / "in")
     assert assets.local("polyhaven:old_brick") is not None
     assert not (root / "assets").exists()
+
+
+def fake_model(root: Path, aid: str, name: str = "Chair"):
+    """A tiny glTF: one triangle spanning 0.5 x 0.8 (y up) x 0.4 m, scaled 2x by its node."""
+    src, i = assets.parse(aid)
+    d = root / "models" / src / i
+    d.mkdir(parents=True)
+    gl = {
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0, "scale": [2, 2, 2]}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+        "accessors": [{"count": 3, "componentType": 5126, "type": "VEC3", "min": [0, 0, 0], "max": [0.25, 0.4, 0.2]}],
+    }
+    (d / "model.gltf").write_text(json.dumps(gl))
+    (d / "model.bin").write_bytes(b"\0" * 36)
+    (d / "meta.json").write_text(
+        json.dumps(
+            {
+                "id": aid,
+                "name": name,
+                "size_m": assets.gltf_size(gl),
+                "files": ["model.bin"],
+                "authors": ["Someone"],
+                "tags": ["chair"],
+                "categories": ["furniture"],
+            }
+        )
+    )
+
+
+def test_gltf_size_and_use_model(offline, tmp_path, monkeypatch):
+    fake_model(offline / "cache", "polyhaven:test_chair")
+    assert assets.model_local("polyhaven:test_chair")["size_m"] == [0.5, 0.4, 0.8]  # w, d, h
+    assert assets.search_models("chair", online=False)[0]["id"] == "polyhaven:test_chair"
+    pj = Project.create(tmp_path / "T.house", json.loads(EX.read_text(encoding="utf-8")))
+    r = run_tool(MATERIAL_TOOLS, pj, "use_model", {"furniture_id": "sofa", "model": "polyhaven:test_chair"})
+    assert not r.is_error, r.text
+    f = next(f for lv in pj.load()["levels"] for f in lv.get("furniture", []) if f["id"] == "sofa")
+    assert f["asset"] == "polyhaven:test_chair" and f["size"] == [0.5, 0.4, 0.8]
+    pj.house()
+    r = run_tool(MATERIAL_TOOLS, pj, "use_model", {"furniture_id": "nope", "model": "polyhaven:test_chair"})
+    assert r.is_error and "unknown_furniture" in r.text
+    # shared with someone who does not have it
+    from torins_core.imports import export_zip, import_zip
+
+    z = export_zip(pj, tmp_path)
+    monkeypatch.setenv("TORINS_ASSETS", str(tmp_path / "other"))
+    (tmp_path / "in").mkdir()
+    import_zip(z, tmp_path / "in")
+    assert assets.model_local("polyhaven:test_chair") is not None

@@ -363,7 +363,7 @@ class Sidecar:
 
         def run() -> None:
             try:
-                (assets.ensure_sky if kind == "sky" else assets.ensure)(asset_id)
+                {"sky": assets.ensure_sky, "model": assets.ensure_model}.get(kind, assets.ensure)(asset_id)
                 self.notify("assets.ready", {"id": asset_id, "kind": kind, "ok": True})
             except Exception as e:
                 self.notify("assets.ready", {"id": asset_id, "kind": kind, "ok": False, "error": str(e)})
@@ -383,6 +383,19 @@ class Sidecar:
                 continue
             if out[aid] is None and fetch:
                 self._fetch_later("material", aid)
+        return out
+
+    def rpc_assets_models(self, ids: list[str], fetch: bool = True) -> dict:
+        """The glTF files of furniture models that are here; missing ones are fetched in the background."""
+        out = {}
+        for aid in ids:
+            try:
+                out[aid] = assets.model_local(aid)
+            except Exception:
+                out[aid] = None
+                continue
+            if out[aid] is None and fetch:
+                self._fetch_later("model", aid)
         return out
 
     def rpc_assets_sky(self, sky_id: str | None = None, fetch: bool = True) -> dict:

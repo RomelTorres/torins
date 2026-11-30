@@ -157,12 +157,57 @@ def _material_files(pj: Project) -> list[tuple[Path, str]]:
         out += [
             (d / n, f"assets/materials/{src}/{i}/{n}") for n in ("color.jpg", "normal.jpg", "rough.jpg", "meta.json") if (d / n).is_file()
         ]
+    # furniture models
+    try:
+        models = {f.get("asset") for lv in pj.load().get("levels", []) for f in lv.get("furniture", [])} - {None}
+    except Exception:
+        models = set()
+    for aid in sorted(models):
+        try:
+            d = assets.model_dir(aid)
+        except Exception:
+            continue
+        if not d or (starter and d.is_relative_to(starter)):
+            continue
+        src, i = assets.parse(aid)
+        for f in sorted(d.rglob("*")):
+            if f.is_file() and not f.is_symlink():
+                out.append((f, f"assets/models/{src}/{i}/{f.relative_to(d).as_posix()}"))
     return out
 
 
+_MODEL = re.compile(r"^assets/models/(polyhaven)/([A-Za-z0-9_\-]+)/((?:[A-Za-z0-9_\-]+/)*[A-Za-z0-9_\-]+\.(?:gltf|bin|jpg|jpeg|png|json))$")
+
+
 def _install_materials(z: zipfile.ZipFile, items: list[tuple[zipfile.ZipInfo, str]]) -> None:
-    """Materials that came in a shared house go to the shared cache (never over one already there)."""
+    """Materials and models that came in a shared house go to the shared cache (never over one
+    already there)."""
     from torins_core import assets
+
+    models: dict[tuple[str, str], list] = {}
+    for info, rel in items:
+        m = _MODEL.match(rel)
+        if m and info.file_size < 128 * 2**20:
+            models.setdefault((m[1], m[2]), []).append((info, m[3]))
+    for (src, i), files in models.items():
+        d = assets.cache_dir() / "models" / src / i
+        names = {n for _, n in files}
+        if not {"model.gltf", "meta.json"} <= names or (d / "meta.json").exists() or len(files) > 200:
+            continue
+        tmp = d.with_name(f".{i}.part")
+        shutil.rmtree(tmp, ignore_errors=True)
+        try:
+            for info, n in files:
+                f = (tmp / n).resolve()
+                if not f.is_relative_to(tmp.resolve()):
+                    raise ValueError(n)
+                f.parent.mkdir(parents=True, exist_ok=True)
+                with z.open(info) as a, open(f, "wb") as b:
+                    shutil.copyfileobj(a, b)
+            json.loads((tmp / "meta.json").read_text(encoding="utf-8"))
+            tmp.rename(d)
+        except (OSError, ValueError):
+            shutil.rmtree(tmp, ignore_errors=True)
 
     groups: dict[tuple[str, str], list] = {}
     for info, rel in items:

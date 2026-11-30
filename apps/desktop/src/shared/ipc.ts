@@ -199,6 +199,7 @@ export interface RpcMethods {
   "house.next": [Record<string, never>, NextSteps];
   "assets.local": [{ ids: string[]; fetch?: boolean }, Record<string, AssetLocal | null>];
   "assets.sky": [{ sky_id?: string; fetch?: boolean }, { id: string; file: string | null; paint_base: AssetLocal | null; skies: string[] }];
+  "assets.models": [{ ids: string[]; fetch?: boolean }, Record<string, { id: string; gltf: string; files: Record<string, string>; size_m: number[] | null; credit: string } | null>];
   "assets.dirs": [Record<string, never>, { starter: string | null; cache: string }];
   "drawings.list": [Record<string, never>, { drawings: DrawingDef[]; saved: KeptDrawing[] }];
   "drawings.render": [{ drawing_id: string }, { svg: string; info: DrawingInfo | null }];

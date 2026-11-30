@@ -17,6 +17,7 @@ type AssetFiles = { files: { color: string; normal: string; rough: string }; siz
 /** Where the viewer gets real materials and skies (the core finds or downloads them; main reads files). */
 export interface AssetSource {
   local(ids: string[]): Promise<Record<string, AssetFiles>>;
+  models(ids: string[]): Promise<Record<string, { gltf: string; files: Record<string, string> } | null>>;
   sky(id?: string): Promise<{ id: string; file: string | null; paint_base: AssetFiles }>;
   read(path: string): Promise<ArrayBuffer>;
 }
@@ -110,6 +111,7 @@ export class Viewer {
   private texReady = new Map<string, TexSet | null>();
   private paintBase: TexSet | null = null;
   private skyId: string | null = null;
+  private modelCache = new Map<string, Promise<THREE.Object3D | null>>();
   /** where the scanned materials and the sky in view come from (shown as a credit) */
   private sources = new Set<string>();
   onSources: ((s: string[]) => void) | null = null;
@@ -230,6 +232,7 @@ export class Viewer {
       }
     });
     void this.texturize();
+    void this.furnish();
     this.scene.add(this.root);
     this.levels.clear();
     for (const l of house.levels) this.levels.set(l.id, l.elevation ?? 0);
@@ -351,16 +354,87 @@ export class Viewer {
     }
   }
 
+  // ------------------------------------------------------------------ real furniture models
+  private async loadModel(id: string, f: { gltf: string; files: Record<string, string> }): Promise<THREE.Object3D | null> {
+    const urls = new Map<string, string>();
+    try {
+      for (const [rel, path] of Object.entries(f.files)) urls.set(rel, URL.createObjectURL(new Blob([await this.assets!.read(path)])));
+      const mgr = new THREE.LoadingManager();
+      mgr.setURLModifier((u) => urls.get(decodeURIComponent(u).replace(/^\.\//, "")) ?? u);
+      const gltf = await new GLTFLoader(mgr).parseAsync(await this.assets!.read(f.gltf), "");
+      const m = gltf.scene;
+      m.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh) mesh.castShadow = mesh.receiveShadow = true;
+      });
+      this.source(id);
+      return m;
+    } catch {
+      return null;
+    } finally {
+      for (const u of urls.values()) URL.revokeObjectURL(u);
+    }
+  }
+
+  /** Put the real models in place of the plain furniture shapes that have one. */
+  private async furnish(): Promise<void> {
+    if (!this.assets || !this.house || !this.root) return;
+    const items = this.house.levels.flatMap((lv) => (lv.furniture ?? []).filter((f) => f.asset).map((f) => ({ f, elev: lv.elevation ?? 0 })));
+    const ids = [...new Set(items.map((i) => i.f.asset!))].filter((id) => !this.modelCache.has(id));
+    if (ids.length) {
+      const found = await this.assets.models(ids).catch(() => ({}) as Record<string, null>);
+      for (const id of ids) if (found[id]) this.modelCache.set(id, this.loadModel(id, found[id]!));
+    }
+    const root = this.root;
+    for (const { f, elev } of items) {
+      const proto = await this.modelCache.get(f.asset!);
+      if (!proto || this.root !== root) continue;
+      const node = this.nodeOf(f.id);
+      if (!node || node.userData.hg_model === f.asset) continue;
+      // the model, its footprint centred and standing on z = 0, squeezed to the furniture's size
+      const inner = proto.clone(true);
+      const box = new THREE.Box3().setFromObject(inner);
+      const sz = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+      inner.position.set(-c.x, -box.min.y, -c.z);
+      const scaled = new THREE.Group();
+      scaled.add(inner);
+      const [w, d, h] = f.size;
+      scaled.scale.set(w / Math.max(sz.x, 1e-3), h / Math.max(sz.y, 1e-3), d / Math.max(sz.z, 1e-3));
+      const placed = new THREE.Group(); // glTF's front is +z = plan -y (south) = rotation 0
+      placed.add(scaled);
+      placed.position.set(f.position[0], elev + f.position[2], -f.position[1]);
+      placed.rotation.y = THREE.MathUtils.degToRad(f.rotation_deg ?? 0);
+      placed.updateMatrixWorld(true);
+      node.updateWorldMatrix(true, false);
+      placed.applyMatrix4(node.matrixWorld.clone().invert());
+      // the plain shape goes (its geometry, not its node: hiding the node would hide the model too)
+      node.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry.dispose();
+        mesh.geometry = new THREE.BufferGeometry();
+      });
+      node.add(placed);
+      node.userData.hg_model = f.asset;
+    }
+    if (this.tracer) void this.photoScene();
+  }
+
   /** Connect the viewer to the asset source; loads the sky and the paint base. */
   async useAssets(src: AssetSource): Promise<void> {
     this.assets = src;
     await this.setSky();
     void this.texturize();
+    void this.furnish();
   }
 
   /** A material or sky arrived (downloaded in the background): use it. */
   assetReady(id: string, kind: string): void {
     if (kind === "sky") void this.setSky(id);
+    else if (kind === "model") {
+      this.modelCache.delete(id);
+      void this.furnish();
+    }
     else {
       this.texCache.delete(id);
       void this.texturize();

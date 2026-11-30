@@ -19,6 +19,12 @@ try {
   await page.waitForSelector('[data-testid="status"][data-tone="ok"]', { timeout: 90000 });
   const t0 = Date.now();
   await page.waitForFunction(() => window.__viewer?.skyId && window.__viewer.texReady.size > 0, null, { timeout: 120000 });
+  // and the furniture models, where the house has them
+  await page.waitForFunction(() => {
+    const v = window.__viewer;
+    const want = v.house.levels.flatMap((l) => (l.furniture ?? []).filter((f) => f.asset));
+    return want.every((f) => v.nodeOf(f.id)?.userData.hg_model === f.asset);
+  }, null, { timeout: 120000 });
   await page.waitForTimeout(1500);
   console.log("sky and textures in", Date.now() - t0, "ms;", await page.evaluate(() => JSON.stringify({ sky: window.__viewer.skyId, textures: [...window.__viewer.texReady.keys()] })));
   // outside: from the south-west, then the north-east, looking at the middle of the house
