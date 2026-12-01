@@ -84,6 +84,10 @@ one; Torins finds it by itself:
 Without an agent you can still open houses, walk through them, edit by hand in the inspector, and
 use photo mode.
 
+Already use Claude Desktop, Cursor or VS Code? The dock's settings have **Use Torins from another
+app**: the MCP entry to paste into that app. Keep Torins open and it shows the other app's changes
+as they happen.
+
 ## Getting started
 
 1. Start Torins and press **Try the sample house** to look around: drag to orbit, double-click a
@@ -99,7 +103,12 @@ Tips:
 
 - **Point instead of describing.** Select something and press **Send to agent**
   (Ctrl/Cmd+Enter), or press **Mark up**, draw on the view, and send the drawing.
-- **History** lists every change in plain words. Undo and redo work for the agent's edits too.
+- **History** lists every change in plain words. Undo and redo work for the agent's edits too;
+  click an entry to see the house as it was then, and **Restore** it if you like (nothing is lost).
+- **Measure** (M) gives the distance between two points; **Views** looks from above or straight
+  from a side; **Roof** and **Furniture** hide what is in the way.
+- **Export** saves the 3D model as GLB for Blender, a picture, the drawings as PDF, or the whole
+  house as one zip to share.
 - A house is an ordinary folder (`My house.house/`): `house.json`, your plans and photos, and a
   git history. Copy it, back it up, open it in another Torins.
 
