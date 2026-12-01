@@ -178,7 +178,7 @@ export interface RpcMethods {
   "model.get": [Record<string, never>, import("@torins/schema").House];
   "model.build": [Record<string, never>, BuildInfo];
   "model.preview": [{ element_id: string; fields: Record<string, unknown> }, { glb: string; model: import("@torins/schema").House; ms: number }];
-  "edit.run": [{ tool: string; args?: Record<string, unknown> }, EditResult];
+  "edit.run": [{ tool: string; args?: Record<string, unknown>; group?: string }, EditResult];
   "history.undo": [Record<string, never>, EditResult];
   "history.redo": [Record<string, never>, EditResult];
   "history.log": [{ limit?: number }, HistoryLog];

@@ -235,6 +235,30 @@ class Project:
         self._restore(ch.after, ch.before, f"Redo: {ch.message}\n\n{REDO}: {ch.sha}")
         return ch.message
 
+    def fold(self, into: bytes, message: str) -> bool:
+        """Make the last commit part of the one before it (``into``): one commit with the newer
+        files and ``message``. Only when HEAD sits directly on ``into`` and ``into`` is an ordinary
+        change; anything else (another writer committed in between) leaves the history as it is."""
+        from dulwich.objects import Commit
+
+        head = self.repo.head()
+        last, prev = self.repo[head], self.repo[into]
+        if last.parents != [into] or len(prev.parents) != 1:
+            return False
+        c = Commit()
+        c.tree, c.parents = last.tree, prev.parents
+        c.author, c.committer = last.author, last.committer
+        c.author_time = c.commit_time = last.commit_time
+        c.author_timezone = c.commit_timezone = last.commit_timezone
+        c.encoding = last.encoding
+        c.message = message.encode("utf-8")
+        self.repo.object_store.add_object(c)
+        if not self.repo.refs.set_if_equals(b"HEAD", head, c.id):
+            return False
+        count = self._version[1] if self._version and self._version[0] == head else None
+        self._version = (c.id, count - 1) if count else None
+        return True
+
     # ------------------------------------------------------------------ internals
     def _restore(self, want: Blobs, other: Blobs, message: str) -> None:
         """Put back the files that the change touched (those that differ between its two sides)."""

@@ -365,7 +365,9 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
   const commit = (id: string, fields: Record<string, unknown>) =>
     guard(async () => {
       queued.current = null;
-      const r = await api.rpc("edit.run", { tool: "update_element", args: { element_id: id, fields } });
+      // one group per element and field: a slider stepped on a slow machine still makes one entry
+      const group = `inspector:${id}:${Object.keys(fields).sort().join(",")}`;
+      const r = await api.rpc("edit.run", { tool: "update_element", args: { element_id: id, fields }, group });
       if (r.is_error && !/nothing changed/.test(r.text)) throw new Error(r.text);
       if (r.is_error) saved();
       else await changed();

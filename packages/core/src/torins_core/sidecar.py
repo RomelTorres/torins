@@ -234,7 +234,31 @@ class Sidecar:
         out = glb.write(geometry.build(model), model["materials"], pj.cache / "preview.glb", model.get("name") or pj.name)
         return {"glb": str(out), "model": model, "ms": round((time.perf_counter() - t0) * 1000, 1)}
 
-    def rpc_edit_run(self, tool: str, args: dict | None = None) -> dict:
+    def rpc_edit_run(self, tool: str, args: dict | None = None, group: str = "") -> dict:
+        """group: edits of one adjustment (a slider dragged or stepped on one element) share it, and
+        follow-ups within a few seconds fold into its history entry, however slowly they arrive."""
+        before = self._project().repo.head()
+        out = self._edit_run(tool, args)
+        last = getattr(self, "_group", None)
+        if group and not out["is_error"]:
+            pj = self._project()
+            head = pj.repo.head()
+            if head != before and last and last[0] == group and last[1] == before and time.monotonic() - last[2] < 5:
+                a = pj.repo[before].message.decode("utf-8", "replace")
+                b = pj.repo[head].message.decode("utf-8", "replace")
+                first_a, first_b = a.split("\n", 1)[0], b.split("\n", 1)[0]
+                if " → " in first_a and " → " in first_b:  # "height 2.70 → 2.75 m" + "2.75 → 2.80 m"
+                    first_b = first_a.rsplit(" → ", 1)[0] + " → " + first_b.rsplit(" → ", 1)[1]
+                if pj.fold(before, first_b + b[len(b.split("\n", 1)[0]) :]):
+                    head = pj.repo.head()
+            self._group = (group, head, time.monotonic())
+        elif tool not in ("summary", "describe"):
+            self._group = None
+        if not out["is_error"] and tool not in ("summary", "describe"):
+            out["build"] = self._changed(out["text"])  # after any fold: the version it reports is final
+        return out
+
+    def _edit_run(self, tool: str, args: dict | None) -> dict:
         if tool == "move_wall_point":
             r = run_tool(extract.EXTRACT_TOOLS, self._project(), tool, args or {})
         elif tool in MATERIAL_TOOLS:
@@ -243,10 +267,7 @@ class Sidecar:
             raise RpcError(f"unknown tool {tool!r}", -32602)
         else:
             r = run_edit_tool(self._project(), tool, args or {})
-        out = {"text": r.text, "is_error": r.is_error}
-        if not r.is_error and tool not in ("summary", "describe"):
-            out["build"] = self._changed(r.text)
-        return out
+        return {"text": r.text, "is_error": r.is_error}
 
     def rpc_history_undo(self) -> dict:
         msg = self._project().undo()
