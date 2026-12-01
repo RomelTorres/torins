@@ -80,8 +80,11 @@ class Sidecar:
         try:
             if fn is None:
                 raise RpcError(f"unknown method {method!r}", -32601)
+            t0 = time.perf_counter()
             with self.lock:
+                t1 = time.perf_counter()
                 result = fn(**params)
+            self._timed(method, t1 - t0, time.perf_counter() - t1)
             if rid is not None:
                 self.send({"jsonrpc": "2.0", "id": rid, "result": result})
         except (RpcError, ProjectError, ValueError, OSError, TypeError) as e:
@@ -91,6 +94,17 @@ class Sidecar:
             traceback.print_exc(file=sys.stderr)
             if rid is not None:
                 self.send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32603, "message": f"{type(e).__name__}: {e}"}})
+
+    def _timed(self, what: str, waited: float, ran: float) -> None:
+        """Keep the slowest recent calls (debug.timings): what held the core up."""
+        t = self.__dict__.setdefault("_timings", [])
+        t.append((round(ran * 1000), round(waited * 1000), what))
+        if len(t) > 400:
+            del t[:200]
+
+    def rpc_debug_timings(self) -> dict:
+        t = self.__dict__.get("_timings", [])
+        return {"slowest": sorted(t, reverse=True)[:12], "calls": len(t)}
 
     def serve(self, inp=None) -> None:
         for line in inp or sys.stdin:
@@ -131,6 +145,7 @@ class Sidecar:
         bad: str | None = None
         pending: str | None = None  # hash of an uncommitted outside edit, seen once
         while not self.stop.wait(0.3):
+            t0 = time.perf_counter()
             try:
                 with self.lock:
                     pj = self.pj
@@ -165,6 +180,9 @@ class Sidecar:
             except Exception as e:
                 traceback.print_exc(file=sys.stderr)
                 self.notify("build.failed", {"message": f"{type(e).__name__}: {e}"})
+            finally:
+                if (dt := time.perf_counter() - t0) > 0.2:
+                    self._timed("(watch)", 0.0, dt)
 
     def _sources_stamp(self) -> int:
         src = self._project().root / "extraction" / "sources.json"

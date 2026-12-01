@@ -215,6 +215,8 @@ try {
     const t = Date.now();
     const rpc = await page.evaluate(() => window.torins.rpc("select.enrich", { selection: { kind: "wall", id: "x" } }).then(() => "ok", (e) => String(e)));
     const clicks = await page.evaluate(() => (window.__clicks || []).slice(0, 12).join(" "));
+    const timings = await page.evaluate(() => window.torins.rpc("debug.timings", {}).then((r) => JSON.stringify(r), (e) => String(e)));
+    console.log("core timings [ran ms, waited ms, what]:", timings);
     await shot(page, "1-no-wall");
     fail(`could not select a wall by clicking (clicks: ${clicks}; got: ${selected || "nothing"}; ${targets.length} targets, ${onWall.length} on a wall; under the first: ${seen.join(",")}; view ${Math.round(box.width)}x${Math.round(box.height)}; select.enrich now: ${rpc} in ${Date.now() - t} ms)`);
   }
