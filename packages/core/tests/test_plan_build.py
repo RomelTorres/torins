@@ -188,3 +188,14 @@ def test_a_first_model_straight_from_detect_walls(pj):
 def test_lists_sent_as_text_are_read(pj):
     run(pj, "build_from_plan", page="d0p1", walls='[["s", [200, 1000], [1200, 1000]]]')
     assert pj.load()["levels"][0]["walls"][0]["id"] == "s"
+
+
+def test_the_first_plan_takes_over_the_empty_starting_level(tmp_path):
+    m = {"name": "N", "levels": [{"id": "L0", "name": "Ground floor"}], "schema_version": 2}  # a new house
+    from torins_core.plan_build import _level
+
+    lv = _level(m, "EG", create=True)
+    assert [x["id"] for x in m["levels"]] == ["EG"] and lv["name"] == "Ground floor"
+    lv["walls"] = [{"id": "w1", "start": [0, 0], "end": [4, 0]}]
+    _level(m, "OG", create=True)
+    assert [x["id"] for x in m["levels"]] == ["EG", "OG"]

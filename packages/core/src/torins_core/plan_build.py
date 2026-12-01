@@ -31,6 +31,16 @@ def _level(m: dict, level_id: str, create: bool = False) -> dict:
             return lv
     if not create:
         raise ToolError(f"no level {level_id!r}; levels: {[lv['id'] for lv in m.get('levels', [])]}")
+    # A new house starts with one empty level ("L0"); the first plan names its own level (EG, KG...):
+    # take that level over rather than leave an empty one under the house.
+    levels = m.get("levels", [])
+    if len(levels) == 1 and not any(levels[0].get(k) for k in ("walls", "openings", "rooms", "stairs", "furniture")):
+        old = levels[0]["id"]
+        if json.dumps(m).count(f'"{old}"') == 1:  # nothing else refers to it
+            levels[0]["id"] = level_id
+            if levels[0].get("name") in (None, "", old):
+                levels[0]["name"] = level_id
+            return levels[0]
     lv = {"id": level_id, "name": level_id, "elevation": 0.0, "walls": [], "openings": [], "rooms": []}
     m.setdefault("levels", []).append(lv)
     return lv
