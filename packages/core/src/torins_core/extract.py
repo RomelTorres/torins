@@ -2418,8 +2418,11 @@ or look for source code. model_schema lists the model's fields.
    has a standard sheet (made by itself, kept in step with scale and origin): the drawing in the
    house frame at 100 px per metre, the same grid for all levels. view_page with standard=true
    shows it with a grid in metres, a quick check that the levels sit on each other.
-5. Read walls: view_page crops (grid = page px), profile across walls for faces and thickness
-   and along a wall's middle for its doors and windows (the gaps), detect_walls for candidates.
+5. Walls, quickest route first: detect_walls(page), then build_from_plan(page, walls="detected")
+   builds its candidates at once (ends joined, thickness from the plan); overlay_plan, then
+   remove_element what is not a wall (furniture drawn in the wall colour) and add what is missing.
+   To read walls yourself: view_page crops (grid = page px), profile across walls for faces and
+   thickness and along a wall's middle for its doors and windows (the gaps).
    Exterior 36.5/30/24 cm, interior 17.5/11.5 cm. A coloured plan (furniture, plants, lawn drawn
    in): detect_walls and profile with wall_color="auto" (or the walls' #rrggbb) so only the wall
    fill counts (profile also marks blue glass).
