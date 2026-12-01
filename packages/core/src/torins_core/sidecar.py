@@ -236,14 +236,14 @@ class Sidecar:
 
     def rpc_edit_run(self, tool: str, args: dict | None = None, group: str = "") -> dict:
         """group: edits of one adjustment (a slider dragged or stepped on one element) share it, and
-        follow-ups within a few seconds fold into its history entry, however slowly they arrive."""
+        follow-ups within a minute fold into its history entry, however slowly they arrive."""
         before = self._project().repo.head()
         out = self._edit_run(tool, args)
         last = getattr(self, "_group", None)
         if group and not out["is_error"]:
             pj = self._project()
             head = pj.repo.head()
-            if head != before and last and last[0] == group and last[1] == before and time.monotonic() - last[2] < 5:
+            if head != before and last and last[0] == group and last[1] == before and time.monotonic() - last[2] < 60:
                 a = pj.repo[before].message.decode("utf-8", "replace")
                 b = pj.repo[head].message.decode("utf-8", "replace")
                 first_a, first_b = a.split("\n", 1)[0], b.split("\n", 1)[0]

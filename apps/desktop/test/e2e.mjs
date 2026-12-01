@@ -17,6 +17,15 @@ if (!project) {
 }
 
 const fail = (msg) => { throw new Error(`e2e: ${msg}`); };
+// A hang (seen on macOS CI) fails with where it got to, instead of running for hours.
+let lastStep = "start";
+const _log = console.log.bind(console);
+console.log = (...a) => { lastStep = a.join(" ").slice(0, 120); _log(...a); };
+const watchdog = setTimeout(() => {
+  console.error(`e2e: timed out after ${process.env.E2E_TIMEOUT_MIN || 15} min; last step: ${lastStep}`);
+  process.exit(1);
+}, Number(process.env.E2E_TIMEOUT_MIN || 15) * 60000);
+watchdog.unref();
 // On a virtual display (CI) Chromium may restart its GPU process just after the window opens;
 // a screenshot taken in that moment fails, so try again a few times.
 const snap = async (page, path) => {
