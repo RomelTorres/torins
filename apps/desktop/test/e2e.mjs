@@ -443,6 +443,21 @@ try {
   await page.locator(tid("level")).first().click();
   await page.waitForTimeout(500);
   await shot(page, "4-cut");
+  await page.locator(tid("level-all")).click();
+
+  // Views, measuring, and an earlier version from the history.
+  await page.locator(tid("tool-views")).click();
+  await page.locator(tid("view-top")).click();
+  await page.keyboard.press("m");
+  await page.waitForSelector(tid("measure"), { timeout: 5000 });
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(tid("measure"), { state: "detached", timeout: 5000 });
+  await page.locator(tid("tab-history")).click();
+  await page.locator(".history li button").nth(1).click();
+  await page.waitForSelector(tid("past"), { timeout: 20000 });
+  await page.locator(tid("past-now")).click();
+  await page.waitForSelector(tid("past"), { state: "detached", timeout: 20000 });
+  await shot(page, "7-views-history");
   if (errors.length) fail(`renderer errors:\n${errors.join("\n")}`);
   console.log("e2e: ok");
 } finally {
