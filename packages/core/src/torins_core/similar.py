@@ -77,7 +77,9 @@ def _level(g: np.ndarray) -> np.ndarray:
     c = g[1:-1, 1:-1]
     code = np.zeros(c.shape, np.int64)
     for i, (dy, dx) in enumerate(((-1, -1), (-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1))):
-        code |= (g[1 + dy : g.shape[0] - 1 + dy, 1 + dx : g.shape[1] - 1 + dx] >= c).astype(np.int64) << i
+        # "as bright" within a hair: in flat areas neighbours are equal, and a platform's last-digit
+        # rounding (ARM vs x86 in OpenCV's filters) must not flip them
+        code |= (g[1 + dy : g.shape[0] - 1 + dy, 1 + dx : g.shape[1] - 1 + dx] >= c - 1e-3).astype(np.int64) << i
     lbp = np.bincount(_uniform()[code].ravel(), minlength=10).astype(np.float64)
     lbp /= lbp.sum()
     edges = np.array([(mag > 0.5).mean(), mag.mean() / 4])
@@ -120,7 +122,10 @@ def rank(target: np.ndarray, candidates: dict[str, np.ndarray], spheres: set[str
         return []
     by_c = {r[0]: i + 1 for i, r in enumerate(sorted(rows, key=lambda r: r[1]))}
     by_p = {r[0]: i + 1 for i, r in enumerate(sorted(rows, key=lambda r: r[2]))}
-    best_p = max(min(r[2] for r in rows), 1e-6)
+    # relative to the best candidate, but never to less than a real pattern difference (0.25; the same
+    # pattern measures ~0.02 apart, another scale of it ~0.8, another pattern ~3): otherwise two
+    # near-identical candidates differ "100 %" by rounding noise and colour can no longer decide
+    best_p = max(min(r[2] for r in rows), 0.25)
     # pattern: how much worse than the best candidate's; colour: a Lab distance capped at "clearly
     # different" (25), at half weight, so it decides between near-equal patterns but cannot outvote
     # a clearly better pattern (use_material's match_color fixes the colour, nothing fixes a pattern)

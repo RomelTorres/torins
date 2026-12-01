@@ -176,7 +176,8 @@ try {
   let selected = "";
   for (const [x, y] of targets) {
     await page.mouse.click(box.x + ((x + 1) / 2) * box.width, box.y + ((1 - y) / 2) * box.height);
-    await page.waitForTimeout(300);
+    // a slow machine (CI's software GL) can take seconds to pick and show the inspector
+    await page.waitForFunction(() => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-kind"), null, { timeout: 3000 }).catch(() => {});
     selected = await page.locator(tid("inspector")).getAttribute("data-kind", { timeout: 500 }).catch(() => "");
     if (selected === "wall") break;
   }
