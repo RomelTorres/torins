@@ -206,7 +206,7 @@ try {
     await page.mouse.click(box.x + ((x + 1) / 2) * box.width, box.y + ((1 - y) / 2) * box.height);
     // a slow machine (CI's software GL) can take seconds to pick and show the inspector
     // the first one waits longest: the core may still be busy with what opening the house queued
-    await page.waitForFunction(() => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-kind") === "wall", null, { timeout: attempt === 0 ? 10000 : 3000 }).catch(() => {});
+    await page.waitForFunction(() => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-kind") === "wall", null, { timeout: attempt === 0 ? 20000 : 3000 }).catch(() => {});
     selected = await page.locator(tid("inspector")).getAttribute("data-kind", { timeout: 500 }).catch(() => "");
     if (selected === "wall") break;
   }
@@ -218,7 +218,7 @@ try {
     const timings = await page.evaluate(() => window.torins.rpc("debug.timings", {}).then((r) => JSON.stringify(r), (e) => String(e)));
     console.log("core timings [ran ms, waited ms, what]:", timings);
     await shot(page, "1-no-wall");
-    fail(`could not select a wall by clicking (clicks: ${clicks}; got: ${selected || "nothing"}; ${targets.length} targets, ${onWall.length} on a wall; under the first: ${seen.join(",")}; view ${Math.round(box.width)}x${Math.round(box.height)}; select.enrich now: ${rpc} in ${Date.now() - t} ms)`);
+    fail(`could not select a wall by clicking (clicks: ${clicks}; got: ${selected || "nothing"}; ${targets.length} targets, ${onWall.length} on a wall; under the first: ${seen.join(",")}; view ${Math.round(box.width)}x${Math.round(box.height)}; software GL: ${await page.evaluate(() => window.__viewer.software)}; select.enrich now: ${rpc} in ${Date.now() - t} ms)`);
   }
   const label = await page.locator(".inspector-name").innerText();
   if (!/wall/i.test(label) || /\bw\d/.test(label)) fail(`the selection should be named in plain words, got "${label}"`);

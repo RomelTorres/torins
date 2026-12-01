@@ -78,7 +78,20 @@ function isVisible(o: THREE.Object3D | null): boolean {
   return true;
 }
 
+/** The GPU's name as WebGL reports it ("" if it does not). */
+function gpuName(r: THREE.WebGLRenderer): string {
+  try {
+    const gl = r.getContext();
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? "");
+  } catch {
+    return "";
+  }
+}
+
 export class Viewer {
+  /** Rendering without a GPU: cheaper frames. */
+  readonly software: boolean;
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(60, 1, 0.05, 500);
@@ -176,6 +189,14 @@ export class Viewer {
     this.gtao.blendIntensity = 0.9;
     this.composer.addPass(this.gtao);
     this.composer.addPass(new OutputPass());
+    // Without a GPU (a software renderer: CI runners, some virtual machines) every frame is costly:
+    // no ambient occlusion and one pixel per CSS pixel keep the window responsive.
+    this.software = /swiftshader|llvmpipe|softpipe|basic render|microsoft basic|warp/i.test(gpuName(r));
+    if (this.software) {
+      this.gtao.enabled = false;
+      r.setPixelRatio(1);
+      this.composer.setPixelRatio(1);
+    }
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
