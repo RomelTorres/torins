@@ -112,6 +112,10 @@ export class Viewer {
   private paintBase: TexSet | null = null;
   private skyId: string | null = null;
   private modelCache = new Map<string, Promise<THREE.Object3D | null>>();
+  /** baked lighting in use: the lightmap, and the lit copies of the materials it is on */
+  private lightmap: THREE.DataTexture | null = null;
+  private litCopies = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+  baked = false;
   /** where the scanned materials and the sky in view come from (shown as a credit) */
   private sources = new Set<string>();
   onSources: ((s: string[]) => void) | null = null;
@@ -217,6 +221,7 @@ export class Viewer {
     this.flashes = [];
     this.house = house;
     this.root = gltf.scene;
+    if (this.baked) this.setBaked(false); // loadBaked sets it again after this load
     const seen = new Set<THREE.Material>();
     this.root.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -483,10 +488,71 @@ export class Viewer {
     // the sky lights the scene now; a soft fill stands in for light bounced indoors (until lightmaps)
     this.hemi.color.set("#f4f1ea");
     this.hemi.groundColor.set("#b9ab96");
-    this.hemi.intensity = 0.9;
-    this.headlamp.intensity = 3;
+    this.hemi.intensity = this.baked ? 0 : 0.9;
+    this.headlamp.intensity = this.baked ? 0 : 3;
     this.skyId = s.id;
     this.source(s.id);
+  }
+
+  // ------------------------------------------------------------------ baked lighting
+  /** Show the house as baked in Blender (second UVs) with its lightmap: the sky's light and the
+   * sun's bounce come from the bake, the sun's direct light and its shadows stay live. */
+  async loadBaked(house: House, glb: ArrayBuffer, hdr: ArrayBuffer, frame = false): Promise<void> {
+    const d = new HDRLoader().parse(hdr) as { data: Uint16Array | Float32Array; width: number; height: number; type: THREE.TextureDataType };
+    const map = new THREE.DataTexture(d.data, d.width, d.height, THREE.RGBAFormat, d.type);
+    map.colorSpace = THREE.LinearSRGBColorSpace;
+    map.channel = 1; // the second UV set
+    map.flipY = false;
+    map.minFilter = THREE.LinearFilter;
+    map.magFilter = THREE.LinearFilter;
+    map.generateMipmaps = false;
+    map.needsUpdate = true;
+    await this.load(house, glb, frame);
+    this.lightmap?.dispose();
+    this.lightmap = map;
+    this.litCopies.clear();
+    this.root?.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || !m.geometry.attributes.uv1) return;
+      const lits = ([] as THREE.Material[]).concat(m.material).map((mat) => {
+        const std = mat as THREE.MeshPhysicalMaterial;
+        if (mat.transparent || (std.transmission ?? 0) > 0) return mat; // glass: not baked
+        let lit = this.litCopies.get(mat);
+        if (!lit) {
+          lit = (mat as THREE.MeshStandardMaterial).clone();
+          lit.lightMap = map;
+          lit.lightMapIntensity = Math.PI; // Cycles' diffuse bake is irradiance / pi
+          // the sky's diffuse light is in the bake (with the walls' shadowing): keep only its
+          // reflections, or rooms glow with sky light that never got past the walls
+          lit.onBeforeCompile = (sh) => {
+            sh.fragmentShader = sh.fragmentShader.replace(
+              "#include <lights_fragment_maps>",
+              THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradiance += getIBLIrradiance( geometryNormal );", ""),
+            );
+          };
+          lit.customProgramCacheKey = () => "baked";
+          this.litCopies.set(mat, lit);
+        }
+        return lit;
+      });
+      m.material = Array.isArray(m.material) ? lits : lits[0]!;
+    });
+    this.setBaked(true);
+    if (this.tracer) void this.photoScene();
+  }
+
+  private setBaked(on: boolean): void {
+    this.baked = on;
+    if (!this.skyId) return;
+    this.hemi.intensity = on ? 0 : 0.9; // the bake has the sky light and the bounce
+    this.headlamp.intensity = on ? 0 : 3;
+    this.exposure();
+  }
+
+  /** Baked light is physical: rooms are a stop darker than outside, so walking opens up a stop,
+   * as a camera (or an eye) would. */
+  private exposure(): void {
+    this.renderer.toneMappingExposure = this.baked && this.walking ? 2.2 : 1.1;
   }
 
   /** Outline an element: the edges of its meshes, visible through walls. */
@@ -747,6 +813,7 @@ export class Viewer {
     this.camera.rotation.set(0, 0, 0);
     this.orbit.enabled = false;
     this.walking = true;
+    this.exposure();
     this.cutLevel = "";
     this.showRoof = true;
     this.applyVisibility();
@@ -757,6 +824,7 @@ export class Viewer {
   stopWalk(): void {
     this.walk.unlock();
     this.walking = false;
+    this.exposure();
     this.orbit.enabled = true;
     const dir = new THREE.Vector3();
     this.camera.getWorldDirection(dir);

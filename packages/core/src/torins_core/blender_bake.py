@@ -19,7 +19,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blender_still as S  # noqa: E402
 
-BAKED = {"wall", "floor", "ceiling", "roof", "panel", "stair"}
+BAKED = {"wall", "floor", "ceiling", "roof", "panel", "stair", "door", "door_leaf", "window"}  # not railings or furniture
 
 
 def kind(o) -> str:
@@ -39,6 +39,24 @@ def main() -> None:
         raise SystemExit("nothing to bake")
     # a second UV set, all targets packed into one atlas
     S.say("progress", 5, f"unwrapping {len(targets)} parts")
+    import bmesh
+
+    for o in targets:
+        # the GLB has separate corners per triangle: weld them, or every triangle unwraps as its own
+        # island and the lightmap shows seams along each one. Texture UVs are per corner, so they
+        # stay; the parts are flat-faced, so flat shading replaces the imported normals.
+        if "custom_normal" in o.data.attributes:  # Blender 5: the imported normals are an attribute
+            o.data.attributes.remove(o.data.attributes["custom_normal"])
+        elif o.data.has_custom_normals:
+            bpy.context.view_layer.objects.active = o
+            bpy.ops.mesh.customdata_custom_splitnormals_clear()
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+        for f in bm.faces:
+            f.smooth = False
+        bm.to_mesh(o.data)
+        bm.free()
     for o in targets:
         o.data.uv_layers.active = o.data.uv_layers.get("Lightmap") or o.data.uv_layers.new(name="Lightmap")
     bpy.ops.object.select_all(action="DESELECT")
@@ -85,11 +103,7 @@ def main() -> None:
     joined.select_set(True)
     bpy.context.view_layer.objects.active = joined
     bake = scene.render.bake
-    bake.margin = 6
-    try:
-        bake.margin_type = "EXTEND"  # the default (adjacent faces) costs seconds per bake on big atlases
-    except (AttributeError, TypeError):
-        pass
+    bake.margin = 0  # the core denoises each island by its exact texels, then fills the margins
     bake.use_clear = True
     # 1: the sky alone, direct and bounced
     S.say("progress", 10, f"baking the sky light on {dev}")

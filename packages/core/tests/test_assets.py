@@ -194,3 +194,24 @@ def test_blender_job_without_blender(offline, tmp_path):
     assert [f["id"] for f in j["furniture"]] == ["sofa"] and j["furniture"][0]["size"] == [0.5, 0.4, 0.8]
     j = blender.job(pj, {"position": [-9.0, -11.0, 9.0], "target": [5.0, 4.0, 1.5], "fov_deg": 40}, 640, 400, 16, tmp_path / "o.png")
     assert j["exposure"] == 0
+
+
+def test_denoise_lightmap_keeps_islands_apart(tmp_path):
+    import cv2
+    import numpy as np
+
+    from torins_core.blender import denoise_lightmap
+
+    rng = np.random.default_rng(1)
+    img = np.zeros((64, 64, 3), np.float32)
+    img[4:30, 4:60] = 0.2 + rng.normal(0, 0.05, (26, 56, 3))  # a dim island, noisy
+    img[34:60, 4:60] = 2.0  # a bright one, 4 texels away in the atlas
+    f = tmp_path / "lm.hdr"
+    cv2.imwrite(str(f), img)
+    denoise_lightmap(f, sigma=2.0, margin=2)
+    out = cv2.imread(str(f), cv2.IMREAD_UNCHANGED)
+    dim = out[4:30, 4:60]
+    assert dim.max() < 0.35  # no light from the bright island
+    assert dim.std() < 0.025  # smoother than the 0.05 noise
+    assert np.allclose(out[34:60, 4:60], 2.0, rtol=0.02)
+    assert out[31, 30].max() > 0  # the gap filled from both sides

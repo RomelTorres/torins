@@ -1,5 +1,5 @@
 // One house: the 3D view, drawings and sources, the selection and history, and the assistant.
-import { Aperture, Box, Check, Download, DraftingCompass, Footprints, House as HouseIcon, Images, Keyboard, Monitor, Moon, PanelRight, PenLine, Redo2, Rotate3d, Settings, Sun, Undo2 } from "lucide-react";
+import { Aperture, Box, Check, Download, SunMedium, DraftingCompass, Footprints, House as HouseIcon, Images, Keyboard, Monitor, Moon, PanelRight, PenLine, Redo2, Rotate3d, Settings, Sun, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { House as Model } from "@torins/schema";
 import type { HistoryLog, ProjectInfo, Selection } from "../../shared/ipc";
@@ -33,6 +33,11 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
   const [photo, setPhoto] = useState<number | null>(null); // samples so far while in photo mode
   const [blenderOk, setBlenderOk] = useState(false);
   const [rendering, setRendering] = useState<number | null>(null); // a final render's percent
+  const [baked, setBaked] = useState(false); // the view shows baked lighting
+  const bakeLight = () => {
+    setRendering(0);
+    api.rpc("render.bake", {}).catch((e) => { setRendering(null); failed(String(e)); });
+  };
   useEffect(() => { void api.rpc("render.blender", {}).then((b) => setBlenderOk(!!b), () => {}); }, []);
   const finalRender = () => {
     const v = viewer.current, el = host.current;
@@ -97,9 +102,14 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
   };
 
   // ---------------------------------------------------------------- viewer lifecycle
-  const show = useCallback(async (glb: string, model: Model, frame = false) => {
-    const buf = await api.readFile(glb);
-    await viewer.current?.load(model, buf, frame);
+  /** Show a build; a built house (not a slider preview) uses its baked lighting when the bake is current. */
+  const show = useCallback(async (glb: string, model: Model, frame = false, built = true) => {
+    const bake = built ? await api.rpc("bake.current", {}).catch(() => null) : null;
+    if (bake) {
+      const [g, lm] = await Promise.all([api.readFile(bake.glb), api.readFile(bake.lightmap)]);
+      await viewer.current?.loadBaked(model, g, lm, frame);
+    } else await viewer.current?.load(model, await api.readFile(glb), frame);
+    setBaked(!!bake);
   }, []);
 
   /** A small picture of the house for its card on Home, taken when the overview has settled. */
@@ -177,6 +187,15 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
           const p = note.params as { pct: number; text: string };
           setRendering(p.pct);
           setStatus({ tone: "busy", text: t("render.progress", { pct: p.pct }) });
+        } else if (note.method === "bake.done") {
+          const p = note.params as { ok: boolean; error?: string };
+          setRendering(null);
+          if (p.ok) {
+            const model = await api.rpc("model.get", {});
+            await show(project.glb, model);
+            saved(t("bake.done"));
+            toast({ text: t("bake.done"), tone: "ok" });
+          } else failed(p.error ?? "bake failed");
         } else if (note.method === "render.done") {
           const p = note.params as { ok: boolean; file?: string; error?: string };
           setRendering(null);
@@ -325,7 +344,7 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
           const q = queued.current;
           queued.current = null;
           const r = await api.rpc("model.preview", { element_id: q.id, fields: q.fields });
-          await show(r.glb, r.model);
+          await show(r.glb, r.model, false, false);
           setStatus({ tone: "busy", text: t("status.working"), detail: t("status.preview", { ms: r.ms }) });
         }
       } catch (e) {
@@ -429,6 +448,12 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
                     onClick={() => { viewer.current?.stopWalk(); viewer.current?.frameAll(); }}>{t("tools.overview")}</Button>
                   <Button variant="ghost" icon={Footprints} selected={mode.mode === "walk"} tip={t("tools.walk.tip")} testid="tool-walk"
                     onClick={() => { viewer.current?.stopPhoto(); setPhoto(null); setCut(""); setRoof(true); viewer.current?.startWalk(); }}>{t("tools.walk")}</Button>
+                  {blenderOk && (
+                    <Button variant="ghost" icon={SunMedium} selected={baked} disabled={rendering !== null} testid="tool-bake"
+                      tip={t(baked ? "bake.tip.done" : "bake.tip")} onClick={bakeLight}>
+                      {rendering !== null && photo === null ? t("render.progress", { pct: rendering }) : t("tools.bake")}
+                    </Button>
+                  )}
                   <Button variant="ghost" icon={Aperture} selected={photo !== null} tip={t("tools.photo.tip")} testid="tool-photo" onClick={togglePhoto}>{t("tools.photo")}</Button>
                   <span className="sep" />
                   {levels.length > 0 && (

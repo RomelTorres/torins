@@ -236,6 +236,38 @@ def _run(script: Path, jf: Path, progress: Callable[[int, str], None]) -> list[s
     return tail
 
 
+def denoise_lightmap(path: Path, sigma: float = 3.0, margin: int = 4) -> None:
+    """Smooth a baked lightmap's path-tracing noise island by island (no light bleeds between
+    surfaces that only sit side by side in the atlas), then grow each island a few texels so
+    filtering at its edges never reads the black between islands."""
+    import cv2  # the core's OpenCV, not Blender's Python
+
+    img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+    if img is None:
+        raise ToolError(f"could not read the lightmap {path.name}")
+    covered = img.max(axis=2) > 0
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(covered.astype("uint8"), connectivity=4)
+    out = img.copy()
+    r = int(3 * sigma) + 1
+    hgt, wid = covered.shape
+    for i in range(1, n):
+        x, y, w, h = stats[i, :4]
+        x0, y0, x1, y1 = max(x - r, 0), max(y - r, 0), min(x + w + r, wid), min(y + h + r, hgt)
+        m = (labels[y0:y1, x0:x1] == i).astype("float32")
+        num = cv2.GaussianBlur(img[y0:y1, x0:x1] * m[..., None], (0, 0), sigma)
+        den = cv2.GaussianBlur(m, (0, 0), sigma)
+        sel = m > 0
+        out[y0:y1, x0:x1][sel] = num[sel] / den[sel][:, None]
+    have = covered.astype("float32")
+    for _ in range(margin):  # each round fills the empty texels next to filled ones
+        num = cv2.blur(out * have[..., None], (3, 3))
+        den = cv2.blur(have, (3, 3))
+        grow = (have == 0) & (den > 0)
+        out[grow] = num[grow] / den[grow][:, None]
+        have[grow] = 1
+    cv2.imwrite(str(path), out)
+
+
 def bake(pj: Project, size: int = 2048, samples: int = 256, progress: Callable[[int, str], None] = lambda pct, text: None) -> dict:
     """Bake the lighting of the house as it is now (sky light and the sun's bounce) for the live view."""
     h = model_hash(pj)
@@ -252,6 +284,8 @@ def bake(pj: Project, size: int = 2048, samples: int = 256, progress: Callable[[
         _run(BAKE_SCRIPT, jf, progress)
         if not (d / "house.glb").exists() or not (d / "lightmap.hdr").exists():
             raise ToolError("Blender finished without writing the bake")
+        progress(97, "smoothing")
+        denoise_lightmap(d / "lightmap.hdr")
         if model_hash(pj) != h:
             raise ToolError("the house changed while baking; bake again")
         for old in work.iterdir():  # one bake is kept: the current one

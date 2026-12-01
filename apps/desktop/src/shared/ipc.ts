@@ -202,6 +202,8 @@ export interface RpcMethods {
   "assets.models": [{ ids: string[]; fetch?: boolean }, Record<string, { id: string; gltf: string; files: Record<string, string>; size_m: number[] | null; credit: string } | null>];
   "render.blender": [{ refresh?: boolean }, { path: string; version: string } | null];
   "render.still": [{ camera: { position: number[]; target: number[]; fov_deg: number }; width?: number; height?: number; samples?: number }, { started: boolean }];
+  "render.bake": [{ size?: number; samples?: number }, { started: boolean }];
+  "bake.current": [Record<string, never>, { glb: string; lightmap: string; hash: string } | null];
   "assets.dirs": [Record<string, never>, { starter: string | null; cache: string }];
   "drawings.list": [Record<string, never>, { drawings: DrawingDef[]; saved: KeptDrawing[] }];
   "drawings.render": [{ drawing_id: string }, { svg: string; info: DrawingInfo | null }];
@@ -254,7 +256,7 @@ export interface SourcesInfo {
 export type RpcMethod = keyof RpcMethods;
 
 export interface SidecarNote {
-  method: "model.changed" | "model.invalid" | "sources.progress" | "build.failed" | "sidecar.exited" | "app.show" | "app.say" | "sources.changed" | "assets.ready" | "render.progress" | "render.done";
+  method: "model.changed" | "model.invalid" | "sources.progress" | "build.failed" | "sidecar.exited" | "app.show" | "app.say" | "sources.changed" | "assets.ready" | "render.progress" | "render.done" | "bake.done";
   params: Record<string, unknown>;
 }
 
