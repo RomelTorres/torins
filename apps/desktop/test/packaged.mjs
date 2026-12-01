@@ -24,13 +24,25 @@ const env = { ...process.env, TORINS_USER_DATA: data, TORINS_AGENTS: "none" };
 delete env.TORINS_PYTHON;
 env.PATH = process.platform === "win32" ? env.PATH : "/usr/bin:/bin"; // no uv: the bundled Python must do
 const app = await electron.launch({ executablePath: resolve(exe), args: ["--project", house], env });
+// what the app says (main process and the core's stderr), for a failure
+let said = "";
+app.process().stdout?.on("data", (d) => (said += d));
+app.process().stderr?.on("data", (d) => (said += d));
+let page;
 try {
-  const page = await app.firstWindow();
+  page = await app.firstWindow();
+  page.on("console", (m) => (said += `[page ${m.type()}] ${m.text()}\n`));
+  page.on("pageerror", (e) => (said += `[page error] ${e}\n`));
   await page.waitForSelector('[data-testid="house"]', { timeout: 120000 });
   await page.waitForFunction(() => { let k = 0; window.__viewer?.scene.traverse((o) => { if (o.isMesh) k++; }); return k > 10; }, null, { timeout: 60000 });
   await page.waitForTimeout(3000);
   if (shotArg) await page.screenshot({ path: shotArg });
   console.log("packaged: ok");
+} catch (e) {
+  const text = await page?.evaluate(() => document.body.innerText.slice(0, 1500)).catch(() => "(no page)");
+  if (shotArg) await page?.screenshot({ path: shotArg }).catch(() => {});
+  console.log("--- the window shows:\n" + text + "\n--- the app said (last 4000 chars):\n" + said.slice(-4000));
+  throw e;
 } finally {
   await app.close();
 }

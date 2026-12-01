@@ -63,10 +63,17 @@ jobs:
           ELECTRON_DISABLE_SANDBOX: "1"
         run: |
           case "$RUNNER_OS" in
-            Linux) xvfb-run -a node test/packaged.mjs dist/linux-unpacked/torins ;;
-            macOS) node test/packaged.mjs "$(ls -d dist/mac*/Torins.app)/Contents/MacOS/Torins" ;;
-            Windows) node test/packaged.mjs dist/win-unpacked/Torins.exe ;;
+            Linux) xvfb-run -a node test/packaged.mjs dist/linux-unpacked/torins "" smoke.png ;;
+            macOS) node test/packaged.mjs "$(ls -d dist/mac*/Torins.app)/Contents/MacOS/Torins" "" smoke.png ;;
+            Windows) node test/packaged.mjs dist/win-unpacked/Torins.exe "" smoke.png ;;
           esac
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ matrix.os }}
+          path: apps/desktop/smoke.png
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
