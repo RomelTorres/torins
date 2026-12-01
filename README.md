@@ -1,113 +1,148 @@
 <p align="center"><img src="logo/torins-lockup.png" alt="Torins" width="420"></p>
 
-# Torins
+<p align="center">
+  <b>Your house in 3D, built from its floor plans and photos by the AI agent you already use.</b><br>
+  Walk through it, light it like a photo, and change it by asking.
+</p>
 
-A desktop home studio. Drop in your floor plans and photos, and an agent you choose (Claude
-Code, OpenCode, Codex, or the built-in one) builds a 3D model of your house with you. Walk
-through it and change it by chat: "paint this wall sage green", "add an oak desk here".
+<p align="center">
+  <a href="https://github.com/RomelTorres/torins/releases/latest"><img alt="Download" src="https://img.shields.io/github/v/release/RomelTorres/torins?include_prereleases&label=download&color=b5523b"></a>
+  <a href="https://github.com/RomelTorres/torins/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/RomelTorres/torins/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Linux, macOS, Windows" src="https://img.shields.io/badge/Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-555">
+  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-555"></a>
+</p>
 
-Torins doesn't build its own agent. It hosts the agents you already use and gives them good
-tools (an MCP server plus a live link to the app). Everything stays on your machine. The full
-plan is in [docs/plan.md](docs/plan.md).
+<p align="center"><img src="docs/media/orbit.gif" alt="The sample house in Torins, seen from all sides" width="800"></p>
 
-## Agents
+Torins is a desktop app for the house you live in, or the one you are about to buy. Drop in the
+floor plans (a PDF from the architect, an estate agent's coloured plan, a phone photo of a paper
+one) and a few photos of the outside. Then let an agent build the model: **Claude Code**,
+**OpenCode** (with any model, local ones too), Codex or Gemini CLI. Torins hosts the agent in a
+terminal beside the 3D view and gives it the tools, about 70 of them, from reading a plan's
+scale to fitting a camera to your photo.
 
-Talk to your agent in its terminal under the 3D view. To point at things:
+Everything stays on your computer. A house is a folder with a JSON model and its own history.
 
-- **Send to agent** (Selection panel, Ctrl/Cmd+Enter) puts `[Selected: wall w4, face in Living]`
-  into the agent's input; you finish the request there ("… paint this terracotta").
-- **✎ Mark up** freezes the view so you can draw on it (pen, box, arrow). **Send to agent** stores
-  the picture and the elements under your marks, and puts `[Markup 1: marks on wall w4, …]` into
-  the input; the agent opens it with `get_markup`.
+## What it does
 
-If no agent is open, Send to agent starts your default one. Or press **+ Claude Code** / **+ OpenCode** (**↻** continues the last
-conversation in this house); ⚙ holds the per-house settings. Torins starts *your* installed agent
-(your login, model and settings) in a terminal in the house's folder, connected to the
-`torins` MCP server:
+<table>
+<tr>
+<td width="50%"><img src="docs/media/agent.gif" alt="Asking Claude Code to paint a wall"></td>
+<td width="50%"><img src="docs/media/walk.gif" alt="Walking through the house"></td>
+</tr>
+<tr>
+<td valign="top"><b>Change it by asking.</b> Click a wall and say "paint this sage green", or draw on the view and say "a desk here". The agent edits the model and the view rebuilds as it goes. Every change can be undone.</td>
+<td valign="top"><b>Walk through it.</b> Rooms at eye height, real floor and wall materials (photo-scanned, at their true size), doors and windows where the plan has them.</td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/media/photo.gif" alt="Photo mode: path-traced light settling"></td>
+<td valign="top">
 
-- edit tools: paint a room or one wall face, materials, furniture, update/remove any element,
-  undo/redo. Every change is validated and committed, and the window rebuilds by itself.
-- context tools: `get_selection` (what you clicked, incl. which room a wall face looks into),
-  so "paint **this** wall" works, `get_markup` (your drawing plus the marked elements), `show` (the agent points at something in the window) and `say`
-  (a one-line summary shown in the window). What changed is outlined for a moment.
+**From plans to a model.** The agent reads each page: its scale (from dimension lines, or from a
+door or a bed when the plan has none), the walls, doors, windows and rooms. It checks its work by
+laying the model over the plan and over your photos.
 
-Only the torins tools are pre-approved (switch off in ⚙); everything else follows the agent's own permissions.
-Claude Code gets `--mcp-config` + instructions on its command line; OpenCode gets an
-`opencode.json` and `AGENTS.md` in the house folder (git-ignored there). Any other MCP-capable
-agent can use the server too (Codex and Gemini CLI are configured but untested): `python -m torins_core.mcp_server path/to/My.house`.
+**Roofs and stairs.** Hip, gable, shed and flat roofs over any right-angled outline, valleys and
+garages included. Stairs with landings or winders, checked against the usual building rules.
 
-## Layout
+**Light.** Photo mode path-traces the view inside the app. With [Blender](https://www.blender.org)
+installed (optional), Torins also bakes daylight into the rooms and renders stills.
 
-| Path | What |
+</td>
+</tr>
+</table>
+
+## Download
+
+| | |
 |---|---|
-| `packages/core` | Python core (`torins-core`): house model schema v2, geometry (manifold3d, no Blender) and GLB export, `.house` projects with git history, edit tools, the `torins` MCP server for agents, and the JSON-RPC sidecar the app talks to. |
-| `packages/schema` | `@torins/schema`: TypeScript types generated from the core's JSON Schema, plus a validator that gives exactly the same answers. |
-| `spec/fixtures` | Shared valid and invalid models; each invalid one names the error codes both validators must report. |
-| `apps/desktop` | The Electron app: React UI, three.js viewer (orbit, walk, level cut, selection), inspector, history, and agent terminals (Claude Code, OpenCode). |
-| `examples` | Sample houses. |
+| **Windows** 10 / 11 | [`Torins-…-win-x64.exe`](https://github.com/RomelTorres/torins/releases/latest) |
+| **macOS** (Apple silicon) | [`Torins-…-mac-arm64.dmg`](https://github.com/RomelTorres/torins/releases/latest) |
+| **Linux** (x64) | [`.AppImage`](https://github.com/RomelTorres/torins/releases/latest) for any distribution, or [`.deb`](https://github.com/RomelTorres/torins/releases/latest) for Debian / Ubuntu |
 
-## Develop
+The installers carry everything Torins needs, its own Python included. They are not signed yet,
+so the first start takes one extra step:
 
-Requires Node ≥ 22 and [uv](https://docs.astral.sh/uv/). Works on Linux, macOS and Windows.
+- **Windows:** SmartScreen says "Windows protected your PC". Click *More info*, then *Run anyway*.
+- **macOS:** open the dmg and drag Torins to Applications, then run once in Terminal:
+  `xattr -dr com.apple.quarantine /Applications/Torins.app` (otherwise macOS refuses an unsigned
+  app downloaded from the internet).
+- **Linux:** `chmod +x Torins-*.AppImage` and run it (Ubuntu 22.04 and later need `libfuse2`:
+  `sudo apt install libfuse2`), or install the deb with `sudo apt install ./Torins-*.deb`.
 
-```bash
-npm install
-(cd packages/core && uv sync)
+### You also need an agent
 
-# after changing packages/core/src/torins_core/schema.py:
-(cd packages/core && uv run torins-core dump-schema ../schema/generated)
-npm run gen                      # regenerate packages/schema/src/house.ts
-python3 spec/make_fixtures.py    # after changing spec/make_fixtures.py
+Torins starts the agent you have installed, with your own login and settings. Install at least
+one; Torins finds it by itself:
 
-# run the desktop app (optionally straight into a project)
-npm run build -w @torins/schema
-npm run dev -w @torins/desktop -- -- --project path/to/My.house
-(cd packages/core && uv run torins-core new-project ../../private/Mine.house --from some/house.json)
+| Agent | Install | Notes |
+|---|---|---|
+| [Claude Code](https://docs.claude.com/en/docs/claude-code) | `npm install -g @anthropic-ai/claude-code` | The best results so far. |
+| [OpenCode](https://opencode.ai) | `npm install -g opencode-ai` | Any provider, local models too (tested with Qwen 3.8 27B). |
+| Codex, Gemini CLI | their usual install | Set up, not tested much yet. |
 
-# test everything
-(cd packages/core && uv run pytest -q && uv run ruff check .)
-npm run typecheck && npm test
-(cd apps/desktop && npm run build && node test/e2e.mjs)   # real window, UI-driven, screenshots in test-results/
-TORINS_E2E_AGENT=claude node test/e2e.mjs                  # ... plus a real agent in the terminal (or =opencode)
+Without an agent you can still open houses, walk through them, edit by hand in the inspector, and
+use photo mode.
+
+## Getting started
+
+1. Start Torins and press **Try the sample house** to look around: drag to orbit, double-click a
+   floor to walk there, press **Photo** for a path-traced picture.
+2. Make your own: **New house**, then drop the floor plans and photos onto the window.
+3. Pick your agent in the dock at the bottom and say *"Build the house from the plans."* It
+   follows the guide Torins gives it: sort the pages, set the scale, walls, rooms, roof, then a
+   check against the photos. A house takes about 15 minutes with Claude Code.
+4. Look at the result in **Sources**, where the model is laid over each plan and photo. Click
+   anything wrong and tell the agent, or drag wall corners yourself.
+
+Tips:
+
+- **Point instead of describing.** Select something and press **Send to agent**
+  (Ctrl/Cmd+Enter), or press **Mark up**, draw on the view, and send the drawing.
+- **History** lists every change in plain words. Undo and redo work for the agent's edits too.
+- A house is an ordinary folder (`My house.house/`): `house.json`, your plans and photos, and a
+  git history. Copy it, back it up, open it in another Torins.
+
+## How it works
+
+```
+ ┌──────────── Torins (Electron) ─────────────┐
+ │ 3D view (three.js) · inspector · history   │        your agent in a terminal
+ │ sources · photo mode · agent terminals ────┼──────▶ (Claude Code, OpenCode, …)
+ └───────────────┬────────────────────────────┘              │
+                 │ JSON-RPC                                  │ MCP: the torins tools
+         ┌───────▼───────────────────────────────────────────▼───┐
+         │ torins-core (Python): the house model and its checks,  │
+         │ plan and photo tools, geometry and glTF, roofs,        │
+         │ stairs, materials, history (git)                       │
+         └────────────────────────────────────────────────────────┘
 ```
 
-**Ubuntu 24.04+:** Electron's sandbox helper must be owned by root, or Electron aborts with
-"The SUID sandbox helper binary was found, but is not configured correctly". Fix it once per
-install:
-
-```bash
-sudo chown root:root node_modules/electron/dist/chrome-sandbox
-sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
-```
-
-Or, for local testing only, run with `ELECTRON_DISABLE_SANDBOX=1`.
-
-**Linux:** the terminal module (node-pty) is compiled on install, so `npm install` needs
-`python3`, `make` and a C++ compiler (`sudo apt install build-essential`). macOS and Windows use
-prebuilt binaries.
+- **Torins has no AI of its own.** It runs the agent you choose and gives it an MCP server with
+  tools for every step: reading pages, calibrating, building walls straight from plan pixels,
+  fitting rooms, roofs, stairs, materials and furniture, and checks against the plan and photos.
+  Each change is validated, committed to the house's history and shown live.
+- **Nothing leaves your machine** except what your agent sends to its own model provider, and
+  materials downloaded from [Poly Haven](https://polyhaven.com) or [ambientCG](https://ambientcg.com)
+  (CC0) when you pick one that is not built in.
+- Any MCP-capable agent can use the tools: `python -m torins_core.mcp_server path/to/My.house`.
 
 ## Status
 
-- [x] M0: monorepo, schema v2 (provenance, migration from v1, stable error codes), shared
-      fixtures, generated TS types, CI on Linux/macOS/Windows
-- [x] M1: `.house` projects with forward-only git history (undo/redo as commits), Blender-free
-      geometry (a real 3-level house rebuilds in ~120 ms), sidecar, Electron app with viewer,
-      inspector sliders (live preview, one commit per adjustment), history; e2e on 3 OSes
-- [x] M2: `torins` MCP server (edit + context tools), file-based app bridge, agent terminals
-      (xterm.js + node-pty); "paint this wall sage green" verified in Claude Code and OpenCode
-- [x] M3: Send to agent (selection), mark-up, `say` summaries, resume, change highlights, agent
-      settings; Codex and Gemini CLI configured (untested). Terminal stays the main path (no ACP).
-- [x] M4: parametric stairs (winders or landings, stringers, rounded handrail; riser / going /
-      2R+G / winder / headroom checks; stair wells fitted from the treads) and parametric roofs
-      (gable incl. asymmetric, hip, shed, flat; ridge tiles). Reference house migrated.
-      Later: a "surfaces" model (separate wall/floor finishes per area).
-- [~] M5: extraction studio. Plan tools (normalise, scale, origin, detect walls, profile,
-      overlay), `write_model`, `move_wall_point`; photo calibration (solvePnP, focal search or
-      `focal_35mm`, unknown heights solved as `free_z`), the model drawn on a photo with hidden
-      lines removed, `locate_on_photo`, `triangulate`; the Sources view (plan overlay with
-      draggable corners, photo overlay, "view from here in 3D"). Open: a full re-extraction by an
-      agent in the app, and a second house.
+Torins is young. Everything above works and is tested on Linux, macOS and Windows. Extraction is
+best on clean architect plans and still improving on hand-drawn and estate-agent plans. The plan,
+with what is done and what comes next, is in [docs/plan.md](docs/plan.md).
+
+Bug reports and ideas are welcome in the [issues](https://github.com/RomelTorres/torins/issues).
+To build from source or contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Credits
+
+Materials and skies: [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com)
+(CC0). Geometry: [manifold](https://github.com/elalish/manifold). Path tracing:
+[three-gpu-pathtracer](https://github.com/gkjohnson/three-gpu-pathtracer). PDF pages:
+[PyMuPDF](https://pymupdf.readthedocs.io).
 
 ## License
 
-MIT
+[MIT](LICENSE)

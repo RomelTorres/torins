@@ -16,7 +16,7 @@ from torins_core.edit import _area_centroid
 from torins_core.project import META, MODEL, Project, ProjectError, _write_json
 
 THUMB = ".torins/thumb.jpg"
-SAMPLE = Path(__file__).resolve().parents[4] / "examples" / "simple_house.json"  # a checkout; packaged builds ship it (M8)
+SAMPLE = Path(__file__).resolve().parent / "data" / "sample_house.json"  # the showcase (spec/showcase.py), shipped in the package
 
 
 def card(root: str | Path) -> dict:

@@ -1,0 +1,79 @@
+name: Release
+# Installers for Linux (AppImage, deb), macOS (dmg, Apple silicon) and Windows (setup exe).
+# A tag v* builds them and attaches them to a draft GitHub release (review it, then publish).
+# Run by hand (Actions > Release > Run workflow) to get them as workflow artifacts only.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  installers:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: |
+          npm ci
+          npm run build -w @torins/schema
+          (cd packages/core && uv sync --locked)
+
+      - name: Starter materials and skies (Poly Haven, CC0)
+        uses: actions/cache@v4
+        with:
+          path: apps/desktop/resources/assets
+          key: starter-${{ hashFiles('packages/core/src/torins_core/assets.py') }}
+      - run: uv run --project packages/core python scripts/fetch_starter.py
+
+      - name: Bundled Python with the core
+        run: python3 scripts/bundle_python.py || python scripts/bundle_python.py
+
+      - name: Installers
+        working-directory: apps/desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false" # unsigned for now
+        run: |
+          npm run build
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            npx electron-builder --publish always -c.publish.releaseType=draft
+          else
+            npx electron-builder --publish never
+          fi
+
+      - name: Smoke test (the packaged app opens a house on its own Python)
+        working-directory: apps/desktop
+        env:
+          ELECTRON_DISABLE_SANDBOX: "1"
+        run: |
+          case "$RUNNER_OS" in
+            Linux) xvfb-run -a node test/packaged.mjs dist/linux-unpacked/torins ;;
+            macOS) node test/packaged.mjs "$(ls -d dist/mac*/Torins.app)/Contents/MacOS/Torins" ;;
+            Windows) node test/packaged.mjs dist/win-unpacked/Torins.exe ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os }}
+          path: |
+            apps/desktop/dist/*.AppImage
+            apps/desktop/dist/*.deb
+            apps/desktop/dist/*.dmg
+            apps/desktop/dist/*.exe
+          if-no-files-found: error

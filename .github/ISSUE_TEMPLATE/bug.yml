@@ -1,0 +1,39 @@
+name: Bug report
+description: Something in Torins doesn't work or looks wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you saw. A screenshot helps a lot.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Torins version and how you installed it
+      placeholder: 0.1.0, AppImage
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Ubuntu 24.04 / macOS 15 / Windows 11
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent and model, if one was involved
+      placeholder: Claude Code / OpenCode with ...
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: >
+        The end of torins.log, in the app's data folder (Linux ~/.config/Torins/logs, macOS
+        ~/Library/Application Support/Torins/logs, Windows %APPDATA%\Torins\logs). Please don't
+        attach your plans or photos unless you are happy to share them publicly.
+      render: text

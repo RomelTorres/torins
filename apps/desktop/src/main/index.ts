@@ -38,6 +38,7 @@ function argProject(): string | null {
  * and the agents' MCP servers (started from terminals with this environment), use the same folders. */
 /** The app's resources folder: next to the app (packaged), or in apps/desktop when started from out/main. */
 function resourcesDir(): string {
+  if (app.isPackaged) return process.resourcesPath; // icon, starter assets and Python (electron-builder extraResources)
   let d = app.getAppPath();
   for (let i = 0; i < 4; i++, d = dirname(d)) if (existsSync(join(d, "resources", "icon.png"))) return join(d, "resources");
   return join(app.getAppPath(), "resources");
@@ -49,7 +50,15 @@ function assetDirs(): string[] {
   return [resolve(process.env.TORINS_STARTER), resolve(process.env.TORINS_ASSETS)];
 }
 
+/** The installers carry their own Python with the core installed (scripts/bundle_python.py). */
+function bundledPython(): void {
+  if (!app.isPackaged || process.env.TORINS_PYTHON) return;
+  const py = join(process.resourcesPath, "python", process.platform === "win32" ? "python.exe" : "bin/python3");
+  if (existsSync(py)) process.env.TORINS_PYTHON = py;
+}
+
 function startSidecar(): Sidecar {
+  bundledPython();
   assetDirs();
   const sc = new Sidecar(sidecarCommand(app.getAppPath()));
   sc.on("note", (note) => win?.webContents.send("torins:note", note));

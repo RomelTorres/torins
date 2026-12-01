@@ -199,8 +199,33 @@ def slabs(level: dict, fitted: dict[str, dict] | None = None) -> dict[str, list[
     for rid, f in fitted.items():
         if f["how"] == "kept":
             rc = _cs(f["polygon"])
-            extra = (rc.offset(UNDER + GAP, m3.JoinType.Miter) ^ near) - taken
+            extra = _toward_walls(f["polygon"], near, UNDER + GAP) - taken
             if not extra.is_empty():
                 taken = taken + extra
                 out[rid] = _polys(rc + extra) or [f["polygon"]]
     return out
+
+
+def _toward_walls(poly, near: m3.CrossSection, reach: float) -> m3.CrossSection:
+    """What a room kept as drawn (a terrace) may add to reach its walls: each edge swept outward by
+    `reach`, kept only where a wall runs along most of that edge. An edge that faces the garden adds
+    nothing, not even a sliver where its end comes near a wall."""
+    pts = [(float(p[0]), float(p[1])) for p in poly]
+    if _signed(pts) < 0:
+        pts = pts[::-1]
+    out = []
+    for i in range(len(pts)):
+        (x1, y1), (x2, y2) = pts[i], pts[(i + 1) % len(pts)]
+        L = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
+        if L < 1e-6:
+            continue
+        nx, ny = (y2 - y1) / L * reach, -(x2 - x1) / L * reach  # outward for a counter-clockwise outline
+        strip = _cs([(x1, y1), (x2, y2), (x2 + nx, y2 + ny), (x1 + nx, y1 + ny)]) ^ near
+        if strip.is_empty():
+            continue
+        # how much of the edge the wall strip covers: its extent along the edge
+        ux, uy = (x2 - x1) / L, (y2 - y1) / L
+        ts = [(px - x1) * ux + (py - y1) * uy for c in strip.to_polygons() for px, py in c]
+        if ts and (min(L, max(ts)) - max(0.0, min(ts))) >= 0.5 * L:
+            out.append(strip)
+    return _union(out)

@@ -1,0 +1,11 @@
+name: Idea
+description: Something Torins should do
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do with Torins?
+      description: The situation and what you'd want to happen. Plans or houses it fails on are especially welcome (if you can share them).
+    validations:
+      required: true

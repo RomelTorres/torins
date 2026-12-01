@@ -28,7 +28,7 @@ from torins_core.rooms import slabs as room_slabs
 
 # Raise when the same model builds into different shapes (bakes made before are then stale).
 # 2: floors and ceilings reach the walls (rooms.slabs).
-GEOMETRY_VERSION = 4  # 2: floors and ceilings reach the walls; 3: terraces too, roofs over any outline; 4: trims under valleys
+GEOMETRY_VERSION = 5  # 2: floors and ceilings reach the walls; 3: terraces too, roofs over any outline; 4: trims under valleys; 5: terraces grow only toward walls, raised floors stand on a plinth
 
 TOL = 0.02  # m: endpoint snapping tolerance for wall junctions
 FRAME_W = 0.05  # window/door frame profile width
@@ -406,11 +406,14 @@ def wall_footprint(w, ends) -> list[np.ndarray]:
     return [sr, er, el, sl]
 
 
-def wall_mesh(w, lv, ends) -> Mesh:
+def wall_mesh(w, lv, ends, foot: float | None = None) -> Mesh:
+    """`foot`: where a wall without a base starts when its floor is raised above the garden (the
+    plinth down to the ground); by default just under the floor."""
     z0 = lv["elevation"]
     z1 = z0 + (w.get("height") or lv["wall_height"])
     base = w.get("base") or 0.0
-    solid = prism(wall_footprint(w, ends), z0 + base if base > 0 else z0 - 0.02, z1)
+    bottom = z0 + base if base > 0 else (foot if foot is not None else z0) - 0.02
+    solid = prism(wall_footprint(w, ends), bottom, z1)
     s, e = v2(w["start"]), v2(w["end"])
     d = unit(e - s)
     n = np.array([-d[1], d[0]])
@@ -783,12 +786,19 @@ def build(house: dict) -> list[Part]:
     floors: list[tuple[dict, dict, Mesh]] = []  # room, level, slab
     ceilings: list[tuple[dict, dict, Mesh]] = []
 
+    # A ground floor raised above the garden (ground_elevation below it) stands on a plinth: its
+    # walls and outdoor floors (terraces) reach down to the ground.
+    g_z = house.get("ground_elevation")
+    above = [lv["elevation"] for lv in house["levels"] if g_z is not None and lv["elevation"] > g_z + 1e-6]
+    raised = min(above) if above and min(above) - g_z <= 3.5 else None
+
     for lv in house["levels"]:
         walls = lv.get("walls", [])
         adj = wall_end_adjustments(walls)
         by_id = {w["id"]: w for w in walls}
+        foot = g_z if raised is not None and abs(lv["elevation"] - raised) < 1e-6 else None
         for w in walls:
-            walls_m.append((w, lv, wall_mesh(w, lv, adj[w["id"]])))
+            walls_m.append((w, lv, wall_mesh(w, lv, adj[w["id"]], foot)))
             xs += [w["start"][0], w["end"][0]]
             ys += [w["start"][1], w["end"][1]]
         for o in lv.get("openings", []):
@@ -802,7 +812,8 @@ def build(house: dict) -> list[Part]:
             outlines = {}
         for r in lv.get("rooms", []):
             for poly in outlines.get(r["id"], [r["polygon"]]):
-                floors.append((r, lv, prism(poly, z0 - 0.02, z0)))
+                low = foot - 0.02 if foot is not None and r.get("outdoor") else z0 - 0.02
+                floors.append((r, lv, prism(poly, low, z0)))
                 if not r.get("outdoor"):
                     ceilings.append((r, lv, prism(poly, zc, zc + 0.03)))
         for f in lv.get("furniture", []):
@@ -861,7 +872,12 @@ def build(house: dict) -> list[Part]:
         soup = m.soup()
         nrm, cen = tri_frames(soup)
         p = Part("floor", r["id"], lv["id"], {"hg_room_name": r.get("name", "")})
-        p.add(r.get("floor_material") or "floor_oak", soup[(nrm[:, 2] > 0.9) & (np.abs(cen[:, 2] - lv["elevation"]) < 1e-3)])
+        top = (nrm[:, 2] > 0.9) & (np.abs(cen[:, 2] - lv["elevation"]) < 1e-3)
+        p.add(r.get("floor_material") or "floor_oak", soup[top])
+        if r.get("outdoor"):  # a raised terrace's sides
+            sides = np.abs(nrm[:, 2]) < 0.1
+            if sides.any():
+                p.add(r.get("floor_material") or "floor_oak", soup[sides])
         p.solids.append(m)
         parts.append(p)
     for r, lv, m in ceilings:

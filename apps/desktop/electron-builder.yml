@@ -1,0 +1,50 @@
+# Installers: npm run dist (after scripts/bundle_python.py and scripts/fetch_starter.py)
+appId: app.torins.desktop
+productName: Torins
+extraMetadata:
+  name: torins # the npm name (@torins/desktop) is no file or package name
+artifactName: Torins-${version}-${os}-${arch}.${ext}
+executableName: torins
+electronVersion: 45.5.0 # keep in step with the installed electron
+copyright: Copyright © 2026 Romel Torres
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+  - "!**/*.map"
+extraResources:
+  - from: build/python
+    to: python
+  - from: resources/assets
+    to: assets
+  - from: resources/icon.png
+    to: icon.png
+asarUnpack:
+  - "**/node_modules/node-pty/**"
+npmRebuild: true
+publish:
+  provider: github
+linux:
+  target: [AppImage, deb]
+  category: Graphics
+  executableName: torins
+  icon: resources/icon.png
+  maintainer: Torins
+  synopsis: Your house in 3D, built and edited with the agent of your choice
+deb:
+  depends: [libgtk-3-0, libnss3, libxss1, libasound2t64 | libasound2]
+mac:
+  target: [dmg]
+  category: public.app-category.graphics-design
+  icon: resources/icon.png
+  hardenedRuntime: false
+  identity: null # unsigned: see the README for opening it the first time
+win:
+  target: [nsis]
+  icon: resources/icon.png
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true

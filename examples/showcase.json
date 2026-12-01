@@ -1,0 +1,1321 @@
+{
+ "schema_version": 2,
+ "name": "Sunny bungalow",
+ "meta": {
+  "notes": [
+   "The Torins showcase: built by spec/showcase.py with the agents' tools."
+  ]
+ },
+ "materials": {
+  "facade": {
+   "name": "Red clinker brick",
+   "base_color": "#6a534b",
+   "texture": "polyhaven:red_brick_03",
+   "match_color": false,
+   "tint": "#ffffff",
+   "roughness": 0.6
+  },
+  "roof_tile": {
+   "name": "Clay roof tiles",
+   "base_color": "#59331c",
+   "texture": "polyhaven:clay_roof_tiles",
+   "match_color": false,
+   "tint": "#ffffff",
+   "roughness": 0.6
+  },
+  "floor_oak": {
+   "name": "Oak herringbone",
+   "base_color": "#93704d",
+   "texture": "polyhaven:herringbone_parquet",
+   "match_color": false,
+   "tint": "#ffffff",
+   "roughness": 0.6
+  },
+  "tile_white": {
+   "name": "White tiles",
+   "base_color": "#cdc6b6",
+   "texture": "polyhaven:long_white_tiles",
+   "match_color": false,
+   "tint": "#ffffff",
+   "roughness": 0.6
+  },
+  "concrete_grey": {
+   "name": "Concrete",
+   "base_color": "#948474",
+   "texture": "polyhaven:gravel_concrete",
+   "match_color": false,
+   "tint": "#ffffff",
+   "roughness": 0.6
+  },
+  "frame_anthracite": {
+   "name": "Anthracite frames",
+   "base_color": "#3a3d40",
+   "roughness": 0.4,
+   "metallic": 0.0,
+   "pattern": "none"
+  },
+  "paint_sage": {
+   "name": "Sage green paint",
+   "base_color": "#9caf88",
+   "roughness": 0.9,
+   "metallic": 0.0,
+   "pattern": "none"
+  },
+  "fabric_grey": {
+   "name": "Grey fabric",
+   "base_color": "#8a8d91",
+   "roughness": 0.95,
+   "metallic": 0.0,
+   "pattern": "none"
+  },
+  "laminate_white_matt": {
+   "name": "White matt laminate",
+   "base_color": "#ecebe7",
+   "roughness": 0.6,
+   "metallic": 0.0,
+   "pattern": "none"
+  }
+ },
+ "levels": [
+  {
+   "id": "L0",
+   "name": "Ground floor",
+   "elevation": 0.0,
+   "wall_height": 2.7,
+   "walls": [
+    {
+     "id": "ext0",
+     "start": [
+      0,
+      0
+     ],
+     "end": [
+      14,
+      0
+     ],
+     "thickness": 0.36,
+     "finish": {
+      "left": "paint_white",
+      "right": "facade"
+     }
+    },
+    {
+     "id": "ext1",
+     "start": [
+      14,
+      0
+     ],
+     "end": [
+      14,
+      8
+     ],
+     "thickness": 0.36,
+     "finish": {
+      "left": "paint_white",
+      "right": "facade"
+     }
+    },
+    {
+     "id": "ext2",
+     "start": [
+      14,
+      8
+     ],
+     "end": [
+      7,
+      8
+     ],
+     "thickness": 0.36,
+     "finish": {
+      "left": "paint_white",
+      "right": "facade"
+     }
+    },
+    {
+     "id": "ext3",
+     "start": [
+      7,
+      8
+     ],
+     "end": [
+      7,
+      14
+     ],
+     "thickness": 0.36,
+     "finish": {
+      "left": "paint_white",
+      "right": "facade"
+     }
+    },
+    {
+     "id": "ext4",
+     "start": [
+      7,
+      14
+     ],
+     "end": [
+      0,
+      14
+     ],
+     "thickness": 0.36,
+     "finish": {
+      "left": "paint_white",
+      "right": "facade"
+     }
+    },
+    {
+     "id": "ext5",
+     "start": [
+      0,
+      14
+     ],
+     "end": [
+      0,
+      0
+     ],
+     "thickness": 0.36,
+     "finish": {
+      "left": "paint_white",
+      "right": "facade"
+     }
+    },
+    {
+     "id": "gar0",
+     "start": [
+      14,
+      0
+     ],
+     "end": [
+      17.5,
+      0
+     ],
+     "thickness": 0.3,
+     "finish": {
+      "left": "plaster_exterior",
+      "right": "facade"
+     }
+    },
+    {
+     "id": "gar1",
+     "start": [
+      17.5,
+      0
+     ],
+     "end": [
+      17.5,
+      6
+     ],
+     "thickness": 0.3,
+     "finish": {
+      "left": "plaster_exterior",
+      "right": "facade"
+     }
+    },
+    {
+     "id": "gar2",
+     "start": [
+      17.5,
+      6
+     ],
+     "end": [
+      14,
+      6
+     ],
+     "thickness": 0.3,
+     "finish": {
+      "left": "plaster_exterior",
+      "right": "facade"
+     }
+    },
+    {
+     "id": "int0",
+     "start": [
+      0,
+      3.5
+     ],
+     "end": [
+      14,
+      3.5
+     ],
+     "thickness": 0.12
+    },
+    {
+     "id": "int1",
+     "start": [
+      3.5,
+      3.5
+     ],
+     "end": [
+      3.5,
+      8
+     ],
+     "thickness": 0.12
+    },
+    {
+     "id": "int2",
+     "start": [
+      7,
+      3.5
+     ],
+     "end": [
+      7,
+      8
+     ],
+     "thickness": 0.12
+    },
+    {
+     "id": "int3",
+     "start": [
+      5,
+      0
+     ],
+     "end": [
+      5,
+      3.5
+     ],
+     "thickness": 0.12
+    },
+    {
+     "id": "int4",
+     "start": [
+      8.5,
+      0
+     ],
+     "end": [
+      8.5,
+      3.5
+     ],
+     "thickness": 0.12
+    },
+    {
+     "id": "int5",
+     "start": [
+      0,
+      8
+     ],
+     "end": [
+      7,
+      8
+     ],
+     "thickness": 0.12
+    },
+    {
+     "id": "int6",
+     "start": [
+      3.5,
+      8
+     ],
+     "end": [
+      3.5,
+      14
+     ],
+     "thickness": 0.12
+    }
+   ],
+   "openings": [
+    {
+     "id": "front_door",
+     "wall_id": "ext5",
+     "type": "door",
+     "offset": 8.25,
+     "width": 1.1,
+     "height": 2.01,
+     "sill_height": 0.0,
+     "leaf_material": "frame_anthracite"
+    },
+    {
+     "id": "terrace_door",
+     "wall_id": "ext2",
+     "type": "window",
+     "offset": 3.5,
+     "width": 2.6,
+     "height": 2.3,
+     "sill_height": 0.0,
+     "frame_material": "frame_anthracite"
+    },
+    {
+     "id": "window_ext3",
+     "wall_id": "ext3",
+     "type": "window",
+     "offset": 3.0,
+     "width": 1.6,
+     "height": 1.4,
+     "sill_height": 0.8,
+     "frame_material": "frame_anthracite"
+    },
+    {
+     "id": "window_ext2",
+     "wall_id": "ext2",
+     "type": "window",
+     "offset": 1.4,
+     "width": 1.2,
+     "height": 1.26,
+     "sill_height": 0.9,
+     "frame_material": "frame_anthracite"
+    },
+    {
+     "id": "window_ext0",
+     "wall_id": "ext0",
+     "type": "window",
+     "offset": 2.5,
+     "width": 1.4,
+     "height": 1.26,
+     "sill_height": 0.9,
+     "frame_material": "frame_anthracite"
+    },
+    {
+     "id": "window_ext0_2",
+     "wall_id": "ext0",
+     "type": "window",
+     "offset": 6.75,
+     "width": 0.8,
+     "height": 0.8,
+     "sill_height": 1.4,
+     "frame_material": "frame_anthracite"
+    },
+    {
+     "id": "window_ext0_3",
+     "wall_id": "ext0",
+     "type": "window",
+     "offset": 11.25,
+     "width": 1.8,
+     "height": 1.26,
+     "sill_height": 0.9,
+     "frame_material": "frame_anthracite"
+    },
+    {
+     "id": "window_ext1",
+     "wall_id": "ext1",
+     "type": "window",
+     "offset": 7.0,
+     "width": 1.0,
+     "height": 1.26,
+     "sill_height": 0.9,
+     "frame_material": "frame_anthracite"
+    },
+    {
+     "id": "window_ext4",
+     "wall_id": "ext4",
+     "type": "window",
+     "offset": 5.25,
+     "width": 1.2,
+     "height": 1.26,
+     "sill_height": 0.9,
+     "frame_material": "frame_anthracite"
+    },
+    {
+     "id": "window_ext4_2",
+     "wall_id": "ext4",
+     "type": "window",
+     "offset": 1.75,
+     "width": 1.2,
+     "height": 1.26,
+     "sill_height": 0.9,
+     "frame_material": "frame_anthracite"
+    },
+    {
+     "id": "window_ext5",
+     "wall_id": "ext5",
+     "type": "window",
+     "offset": 3.0,
+     "width": 1.2,
+     "height": 1.26,
+     "sill_height": 0.9,
+     "frame_material": "frame_anthracite"
+    },
+    {
+     "id": "garage_door",
+     "wall_id": "gar0",
+     "type": "door",
+     "offset": 1.75,
+     "width": 2.5,
+     "height": 2.2,
+     "sill_height": 0.0,
+     "leaf_material": "frame_anthracite"
+    },
+    {
+     "id": "door_int0",
+     "wall_id": "int0",
+     "type": "door",
+     "offset": 1.75,
+     "width": 0.9,
+     "height": 2.01,
+     "sill_height": 0.0
+    },
+    {
+     "id": "door_int0_2",
+     "wall_id": "int0",
+     "type": "door",
+     "offset": 6.0,
+     "width": 0.8,
+     "height": 2.01,
+     "sill_height": 0.0
+    },
+    {
+     "id": "door_int0_3",
+     "wall_id": "int0",
+     "type": "door",
+     "offset": 10.0,
+     "width": 0.9,
+     "height": 2.01,
+     "sill_height": 0.0
+    },
+    {
+     "id": "opening_int1",
+     "wall_id": "int1",
+     "type": "opening",
+     "offset": 2.5,
+     "width": 1.0,
+     "height": 2.01,
+     "sill_height": 0.0
+    },
+    {
+     "id": "opening_int2",
+     "wall_id": "int2",
+     "type": "opening",
+     "offset": 2.25,
+     "width": 2.0,
+     "height": 2.01,
+     "sill_height": 0.0
+    },
+    {
+     "id": "door_int5",
+     "wall_id": "int5",
+     "type": "door",
+     "offset": 1.75,
+     "width": 0.9,
+     "height": 2.01,
+     "sill_height": 0.0
+    },
+    {
+     "id": "door_int5_2",
+     "wall_id": "int5",
+     "type": "door",
+     "offset": 5.25,
+     "width": 0.9,
+     "height": 2.01,
+     "sill_height": 0.0
+    }
+   ],
+   "rooms": [
+    {
+     "id": "r_bed",
+     "name": "Bedroom",
+     "polygon": [
+      [
+       0,
+       0
+      ],
+      [
+       5,
+       0
+      ],
+      [
+       5,
+       3.5
+      ],
+      [
+       0,
+       3.5
+      ]
+     ],
+     "floor_material": "floor_oak"
+    },
+    {
+     "id": "r_bath",
+     "name": "Bathroom",
+     "polygon": [
+      [
+       5,
+       0
+      ],
+      [
+       8.5,
+       0
+      ],
+      [
+       8.5,
+       3.5
+      ],
+      [
+       5,
+       3.5
+      ]
+     ],
+     "floor_material": "tile_white"
+    },
+    {
+     "id": "r_office",
+     "name": "Office",
+     "polygon": [
+      [
+       8.5,
+       0
+      ],
+      [
+       14,
+       0
+      ],
+      [
+       14,
+       3.5
+      ],
+      [
+       8.5,
+       3.5
+      ]
+     ],
+     "floor_material": "floor_oak"
+    },
+    {
+     "id": "r_hall",
+     "name": "Hall",
+     "polygon": [
+      [
+       0,
+       3.5
+      ],
+      [
+       3.5,
+       3.5
+      ],
+      [
+       3.5,
+       8
+      ],
+      [
+       0,
+       8
+      ]
+     ],
+     "floor_material": "tile_white"
+    },
+    {
+     "id": "r_kitchen",
+     "name": "Kitchen",
+     "polygon": [
+      [
+       3.5,
+       3.5
+      ],
+      [
+       7,
+       3.5
+      ],
+      [
+       7,
+       8
+      ],
+      [
+       3.5,
+       8
+      ]
+     ],
+     "floor_material": "tile_white"
+    },
+    {
+     "id": "r_living",
+     "name": "Living room",
+     "polygon": [
+      [
+       7,
+       3.5
+      ],
+      [
+       14,
+       3.5
+      ],
+      [
+       14,
+       8
+      ],
+      [
+       7,
+       8
+      ]
+     ],
+     "floor_material": "floor_oak"
+    },
+    {
+     "id": "r_guest",
+     "name": "Guest room",
+     "polygon": [
+      [
+       0,
+       8
+      ],
+      [
+       3.5,
+       8
+      ],
+      [
+       3.5,
+       14
+      ],
+      [
+       0,
+       14
+      ]
+     ],
+     "floor_material": "floor_oak"
+    },
+    {
+     "id": "r_kids",
+     "name": "Kids' room",
+     "polygon": [
+      [
+       3.5,
+       8
+      ],
+      [
+       7,
+       8
+      ],
+      [
+       7,
+       14
+      ],
+      [
+       3.5,
+       14
+      ]
+     ],
+     "floor_material": "floor_oak"
+    },
+    {
+     "id": "r_garage",
+     "name": "Garage",
+     "polygon": [
+      [
+       14,
+       0
+      ],
+      [
+       17.5,
+       0
+      ],
+      [
+       17.5,
+       6
+      ],
+      [
+       14,
+       6
+      ]
+     ],
+     "floor_material": "concrete_grey"
+    },
+    {
+     "id": "r_terrace",
+     "name": "Terrace",
+     "polygon": [
+      [
+       7.2,
+       8.2
+      ],
+      [
+       13.5,
+       8.2
+      ],
+      [
+       13.5,
+       12.5
+      ],
+      [
+       7.2,
+       12.5
+      ]
+     ],
+     "floor_material": "concrete_grey",
+     "outdoor": true
+    }
+   ],
+   "furniture": [
+    {
+     "id": "sofa_r_living_1",
+     "room_id": "r_living",
+     "kind": "sofa",
+     "description": "grey three-seat sofa",
+     "position": [
+      10.5,
+      4.3,
+      0.0
+     ],
+     "rotation_deg": 180,
+     "size": [
+      2.4,
+      0.95,
+      0.85
+     ],
+     "material": "fabric_grey"
+    },
+    {
+     "id": "table_r_living_2",
+     "room_id": "r_living",
+     "kind": "table",
+     "description": "low oak coffee table",
+     "position": [
+      10.5,
+      5.6,
+      0.0
+     ],
+     "rotation_deg": 0.0,
+     "size": [
+      1.2,
+      0.6,
+      0.42
+     ],
+     "material": "floor_oak"
+    },
+    {
+     "id": "chair_r_living_3",
+     "room_id": "r_living",
+     "kind": "chair",
+     "description": "grey armchair",
+     "position": [
+      8.4,
+      5.6,
+      0.0
+     ],
+     "rotation_deg": 90,
+     "size": [
+      0.85,
+      0.85,
+      0.8
+     ],
+     "material": "fabric_grey"
+    },
+    {
+     "id": "table_r_living_4",
+     "room_id": "r_living",
+     "kind": "table",
+     "description": "oak dining table",
+     "position": [
+      12.4,
+      6.6,
+      0.0
+     ],
+     "rotation_deg": 0.0,
+     "size": [
+      1.8,
+      0.9,
+      0.75
+     ],
+     "material": "floor_oak"
+    },
+    {
+     "id": "chair_r_living_5",
+     "room_id": "r_living",
+     "kind": "chair",
+     "description": "dining chair",
+     "position": [
+      11.9,
+      7.3,
+      0.0
+     ],
+     "rotation_deg": 180,
+     "size": [
+      0.45,
+      0.5,
+      0.9
+     ],
+     "material": "floor_oak"
+    },
+    {
+     "id": "chair_r_living_6",
+     "room_id": "r_living",
+     "kind": "chair",
+     "description": "dining chair",
+     "position": [
+      12.9,
+      7.3,
+      0.0
+     ],
+     "rotation_deg": 180,
+     "size": [
+      0.45,
+      0.5,
+      0.9
+     ],
+     "material": "floor_oak"
+    },
+    {
+     "id": "chair_r_living_7",
+     "room_id": "r_living",
+     "kind": "chair",
+     "description": "dining chair",
+     "position": [
+      11.9,
+      5.9,
+      0.0
+     ],
+     "rotation_deg": 0.0,
+     "size": [
+      0.45,
+      0.5,
+      0.9
+     ],
+     "material": "floor_oak"
+    },
+    {
+     "id": "chair_r_living_8",
+     "room_id": "r_living",
+     "kind": "chair",
+     "description": "dining chair",
+     "position": [
+      12.9,
+      5.9,
+      0.0
+     ],
+     "rotation_deg": 0.0,
+     "size": [
+      0.45,
+      0.5,
+      0.9
+     ],
+     "material": "floor_oak"
+    },
+    {
+     "id": "shelf_r_living_9",
+     "room_id": "r_living",
+     "kind": "shelf",
+     "description": "oak bookshelf",
+     "position": [
+      13.65,
+      5.0,
+      0.0
+     ],
+     "rotation_deg": 270,
+     "size": [
+      1.8,
+      0.35,
+      2.0
+     ],
+     "material": "floor_oak"
+    },
+    {
+     "id": "cabinet_r_kitchen_10",
+     "room_id": "r_kitchen",
+     "kind": "cabinet",
+     "description": "kitchen units with worktop",
+     "position": [
+      5.25,
+      7.6,
+      0.0
+     ],
+     "rotation_deg": 180,
+     "size": [
+      3.0,
+      0.6,
+      0.9
+     ],
+     "material": "laminate_white_matt"
+    },
+    {
+     "id": "cabinet_r_kitchen_11",
+     "room_id": "r_kitchen",
+     "kind": "cabinet",
+     "description": "kitchen units",
+     "position": [
+      3.85,
+      5.3,
+      0.0
+     ],
+     "rotation_deg": 90,
+     "size": [
+      1.8,
+      0.6,
+      0.9
+     ],
+     "material": "laminate_white_matt"
+    },
+    {
+     "id": "table_r_kitchen_12",
+     "room_id": "r_kitchen",
+     "kind": "table",
+     "description": "small kitchen table",
+     "position": [
+      5.6,
+      5.0,
+      0.0
+     ],
+     "rotation_deg": 0.0,
+     "size": [
+      0.8,
+      0.8,
+      0.75
+     ],
+     "material": "floor_oak"
+    },
+    {
+     "id": "bed_r_bed_13",
+     "room_id": "r_bed",
+     "kind": "bed",
+     "description": "double bed",
+     "position": [
+      2.4,
+      1.15,
+      0.0
+     ],
+     "rotation_deg": 0.0,
+     "size": [
+      1.8,
+      2.05,
+      0.9
+     ],
+     "material": "floor_oak",
+     "secondary_material": "fabric_grey"
+    },
+    {
+     "id": "wardrobe_r_bed_14",
+     "room_id": "r_bed",
+     "kind": "wardrobe",
+     "description": "white wardrobe",
+     "position": [
+      2.4,
+      3.05,
+      0.0
+     ],
+     "rotation_deg": 180,
+     "size": [
+      2.2,
+      0.6,
+      2.2
+     ],
+     "material": "laminate_white_matt"
+    },
+    {
+     "id": "desk_r_office_15",
+     "room_id": "r_office",
+     "kind": "desk",
+     "description": "oak desk under the window",
+     "position": [
+      11.2,
+      0.6,
+      0.0
+     ],
+     "rotation_deg": 0.0,
+     "size": [
+      1.6,
+      0.75,
+      0.75
+     ],
+     "material": "floor_oak"
+    },
+    {
+     "id": "chair_r_office_16",
+     "room_id": "r_office",
+     "kind": "chair",
+     "description": "office chair",
+     "position": [
+      11.2,
+      1.3,
+      0.0
+     ],
+     "rotation_deg": 180,
+     "size": [
+      0.6,
+      0.6,
+      1.0
+     ],
+     "material": "fabric_grey"
+    },
+    {
+     "id": "shelf_r_office_17",
+     "room_id": "r_office",
+     "kind": "shelf",
+     "description": "white shelf",
+     "position": [
+      13.6,
+      2.0,
+      0.0
+     ],
+     "rotation_deg": 270,
+     "size": [
+      1.6,
+      0.35,
+      2.0
+     ],
+     "material": "laminate_white_matt"
+    },
+    {
+     "id": "bed_r_guest_18",
+     "room_id": "r_guest",
+     "kind": "bed",
+     "description": "single bed",
+     "position": [
+      1.0,
+      11.0,
+      0.0
+     ],
+     "rotation_deg": 0.0,
+     "size": [
+      0.9,
+      2.0,
+      0.8
+     ],
+     "material": "floor_oak",
+     "secondary_material": "fabric_grey"
+    },
+    {
+     "id": "bed_r_kids_19",
+     "room_id": "r_kids",
+     "kind": "bed",
+     "description": "single bed",
+     "position": [
+      6.3,
+      11.0,
+      0.0
+     ],
+     "rotation_deg": 0.0,
+     "size": [
+      0.9,
+      2.0,
+      0.8
+     ],
+     "material": "floor_oak",
+     "secondary_material": "fabric_grey"
+    },
+    {
+     "id": "desk_r_kids_20",
+     "room_id": "r_kids",
+     "kind": "desk",
+     "description": "white desk",
+     "position": [
+      5.25,
+      13.5,
+      0.0
+     ],
+     "rotation_deg": 0.0,
+     "size": [
+      1.2,
+      0.6,
+      0.75
+     ],
+     "material": "laminate_white_matt"
+    },
+    {
+     "id": "cabinet_r_hall_21",
+     "room_id": "r_hall",
+     "kind": "cabinet",
+     "description": "shoe cabinet",
+     "position": [
+      0.4,
+      4.5,
+      0.0
+     ],
+     "rotation_deg": 90,
+     "size": [
+      1.2,
+      0.4,
+      0.9
+     ],
+     "material": "laminate_white_matt"
+    },
+    {
+     "id": "table_r_terrace_22",
+     "room_id": "r_terrace",
+     "kind": "table",
+     "description": "garden table",
+     "position": [
+      10.5,
+      10.5,
+      0.0
+     ],
+     "rotation_deg": 0.0,
+     "size": [
+      1.6,
+      0.9,
+      0.74
+     ],
+     "material": "floor_oak"
+    },
+    {
+     "id": "chair_r_terrace_23",
+     "room_id": "r_terrace",
+     "kind": "chair",
+     "description": "garden chair",
+     "position": [
+      9.6,
+      10.5,
+      0.0
+     ],
+     "rotation_deg": 90,
+     "size": [
+      0.55,
+      0.55,
+      0.85
+     ],
+     "material": "fabric_grey"
+    },
+    {
+     "id": "chair_r_terrace_24",
+     "room_id": "r_terrace",
+     "kind": "chair",
+     "description": "garden chair",
+     "position": [
+      11.4,
+      10.5,
+      0.0
+     ],
+     "rotation_deg": 270,
+     "size": [
+      0.55,
+      0.55,
+      0.85
+     ],
+     "material": "fabric_grey"
+    }
+   ]
+  }
+ ],
+ "ground_elevation": -0.45,
+ "panels": [
+  {
+   "id": "steps_0",
+   "points": [
+    [
+     -0.18,
+     6.5,
+     0.0
+    ],
+    [
+     -0.48,
+     6.5,
+     0.0
+    ],
+    [
+     -0.48,
+     5.0,
+     0.0
+    ],
+    [
+     -0.18,
+     5.0,
+     0.0
+    ]
+   ],
+   "thickness": 0.5,
+   "material": "concrete_grey",
+   "edge_material": "concrete_grey"
+  },
+  {
+   "id": "steps_1",
+   "points": [
+    [
+     -0.48,
+     6.5,
+     -0.15
+    ],
+    [
+     -0.78,
+     6.5,
+     -0.15
+    ],
+    [
+     -0.78,
+     5.0,
+     -0.15
+    ],
+    [
+     -0.48,
+     5.0,
+     -0.15
+    ]
+   ],
+   "thickness": 0.35,
+   "material": "concrete_grey",
+   "edge_material": "concrete_grey"
+  },
+  {
+   "id": "steps_2",
+   "points": [
+    [
+     -0.78,
+     6.5,
+     -0.3
+    ],
+    [
+     -1.08,
+     6.5,
+     -0.3
+    ],
+    [
+     -1.08,
+     5.0,
+     -0.3
+    ],
+    [
+     -0.78,
+     5.0,
+     -0.3
+    ]
+   ],
+   "thickness": 0.2,
+   "material": "concrete_grey",
+   "edge_material": "concrete_grey"
+  }
+ ],
+ "roofs": [
+  {
+   "id": "roof",
+   "kind": "hip",
+   "outline": [
+    [
+     14.78,
+     -0.765
+    ],
+    [
+     14.78,
+     8.78
+    ],
+    [
+     7.78,
+     8.78
+    ],
+    [
+     7.78,
+     14.78
+    ],
+    [
+     -0.78,
+     14.78
+    ],
+    [
+     -0.78,
+     -0.765
+    ]
+   ],
+   "eave_z": 2.7,
+   "material": "roof_tile",
+   "thickness": 0.3,
+   "pitch_deg": 30
+  },
+  {
+   "id": "roof_garage",
+   "kind": "flat",
+   "outline": [
+    [
+     17.85,
+     6.35
+    ],
+    [
+     13.38,
+     6.35
+    ],
+    [
+     13.38,
+     -0.35
+    ],
+    [
+     17.85,
+     -0.35
+    ]
+   ],
+   "eave_z": 3.0,
+   "material": "roof_flat",
+   "thickness": 0.3,
+   "trims": false
+  }
+ ]
+}
