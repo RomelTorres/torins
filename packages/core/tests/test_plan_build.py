@@ -1,0 +1,149 @@
+"""Building from plan pixels, batch edits, the schema tool, the colour profile."""
+
+import json
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pymupdf
+import pytest
+
+from torins_core.extract import EXTRACT_TOOLS
+from torins_core.project import Project
+from torins_core.tools import run_tool
+
+EX = Path(__file__).resolve().parents[3] / "examples" / "simple_house.json"
+ORG = (200, 1000)  # page px of model (0, 0); 100 px per metre
+
+
+def run(pj, name, ok=True, **args):
+    r = run_tool(EXTRACT_TOOLS, pj, name, args)
+    assert r.is_error != ok, r.text
+    return r
+
+
+@pytest.fixture
+def pj(tmp_path):
+    """An empty-walled house and a coloured 1:100 plan of a 10 x 6 m box: brown walls 30 cm,
+    a 1.2 m blue window in the south wall at x 3..4.2 m, a 1 m door gap in the east wall."""
+    m = json.loads(EX.read_text(encoding="utf-8"))
+    for lv in m["levels"]:
+        lv["walls"], lv["openings"], lv["rooms"], lv["furniture"] = [], [], [], []
+    m["levels"] = m["levels"][:1]
+    m["roofs"] = []
+    p = Project.create(tmp_path / "T.house", m)
+    img = np.full((1200, 1600, 3), (235, 245, 250), np.uint8)
+    brown = (40, 72, 110)  # BGR of #6e4828
+    P = lambda x, y: (int(ORG[0] + x * 100), int(ORG[1] - y * 100))  # noqa: E731
+    for a, b in [((0, 0), (10, 0)), ((10, 0), (10, 6)), ((10, 6), (0, 6)), ((0, 6), (0, 0))]:
+        cv2.line(img, P(*a), P(*b), brown, 30)
+    cv2.rectangle(img, (500, 985), (620, 1015), (220, 160, 120), -1)  # glass, x 3..4.2 m
+    cv2.rectangle(img, (1180, 700), (1220, 800), (235, 245, 250), -1)  # door gap, y 2..3 m
+    png = tmp_path / "plan.png"
+    cv2.imwrite(str(png), img)
+    doc = pymupdf.open()
+    page = doc.new_page(width=1600 * 72 / 200, height=1200 * 72 / 200)  # 200 dpi: one image px per page px
+    page.insert_image(page.rect, filename=str(png))
+    doc.save(tmp_path / "plans.pdf")
+    run(p, "add_sources", paths=[str(tmp_path / "plans.pdf")])
+    run(p, "normalize_page", page="d0p1", deskew=False)
+    run(p, "calibrate_scale", page="d0p1", p1=[200, 1100], p2=[1200, 1100], meters=10)
+    run(p, "calibrate_scale", page="d0p1", p1=[100, 1000], p2=[100, 400], meters=6)
+    run(p, "set_origin", page="d0p1", origin_px=list(ORG), level_id=m["levels"][0]["id"])
+    return p
+
+
+def test_build_from_plan_pixels(pj):
+    r = run(
+        pj,
+        "build_from_plan",
+        page="d0p1",
+        thickness=0.3,
+        walls=[
+            ["s", [199, 1001], [1202, 999]],  # a pixel or two off, as read
+            ["e", [1200, 1000], [1200, 400]],
+            {"id": "n", "start": [1200, 400], "end": [200, 401]},
+            ["w", [203, 402], [200, 1000], 0.36],
+        ],
+        openings=[
+            {"kind": "window", "edges": [[500, 1000], [620, 1000]]},
+            {"kind": "door", "at": [1200, 750], "width": 1.0, "id": "d_e"},
+        ],
+    )
+    lv = pj.load()["levels"][0]
+    w = {x["id"]: x for x in lv["walls"]}
+    assert w["s"]["start"][1] == w["s"]["end"][1]  # straightened
+    assert w["s"]["start"] == w["w"]["end"], "corner closed"
+    assert w["w"]["thickness"] == 0.36 and w["e"]["thickness"] == 0.3
+    o = {x["id"]: x for x in lv["openings"]}
+    win = next(x for x in lv["openings"] if x["type"] == "window")
+    assert win["wall_id"] == "s" and win["width"] == pytest.approx(1.2, abs=0.02)
+    assert win["offset"] == pytest.approx(3.6, abs=0.03) and win["sill_height"] == 0.9
+    # the east wall runs south to north: 2.5 m up is 2.5 m from its start
+    assert o["d_e"]["wall_id"] == "e" and o["d_e"]["offset"] == pytest.approx(2.5, abs=0.03)
+    assert "Check with overlay_plan" in r.text
+
+
+def test_build_from_plan_says_what_is_wrong(pj):
+    assert "no wall" in run(pj, "build_from_plan", ok=False, page="d0p1", openings=[{"kind": "door", "at": [700, 700], "width": 1}]).text
+    run(pj, "build_from_plan", page="d0p1", walls=[["s", [200, 1000], [1200, 1000]]])
+    assert "already used" in run(pj, "build_from_plan", ok=False, page="d0p1", walls=[["s", [200, 900], [1200, 900]]]).text
+    assert "kind is one of" in run(pj, "add_openings", ok=False, level_id="L0", openings=[{"kind": "hatch", "at": [5, 0], "width": 1}]).text
+    assert "does not fit" in run(pj, "add_openings", ok=False, level_id="L0", openings=[{"kind": "door", "at": [5, 0], "width": 12}]).text
+
+
+def test_add_openings_and_batch_edits(pj):
+    run(pj, "build_from_plan", page="d0p1", walls=[["s", [200, 1000], [1200, 1000]], ["e", [1200, 1000], [1200, 400]]])
+    run(
+        pj,
+        "add_openings",
+        level_id="L0",
+        openings=[{"kind": "window", "at": [2, 0.05], "width": 1.0}, {"kind": "window", "at": [10, 4], "width": 1.0}],
+    )
+    r = run(pj, "update_elements", kind="windows", fields={"frame_material": "floor_oak"})
+    assert r.text.startswith("updated 2")
+    assert all(o["frame_material"] == "floor_oak" for o in pj.load()["levels"][0]["openings"])
+    run(pj, "update_elements", ids=["s"], fields={"height": 3.0})
+    assert pj.load()["levels"][0]["walls"][0]["height"] == 3.0
+
+
+def test_add_furniture_list_is_all_or_nothing(pj):
+    m = pj.load()
+    m["levels"][0]["rooms"] = [{"id": "r1", "name": "Room", "polygon": [[0, 0], [10, 0], [10, 6], [0, 6]]}]
+    pj.save(m, "room")
+    item = {
+        "room_id": "r1",
+        "kind": "table",
+        "description": "table",
+        "size": [1.2, 0.8, 0.75],
+        "material_id": "floor_oak",
+        "position": [5, 3],
+    }
+    assert "2 pieces" in run(pj, "add_furniture_list", items=[item, {**item, "position": [2, 2]}]).text
+    r = run(pj, "add_furniture_list", ok=False, items=[{**item, "position": [3, 3]}, {**item, "colour": "red"}])
+    assert "nothing added" in r.text and "accepted" in r.text
+    assert len(pj.load()["levels"][0]["furniture"]) == 2
+
+
+def test_model_schema(pj):
+    assert "Opening" in run(pj, "model_schema").text
+    t = run(pj, "model_schema", part="window").text
+    assert "offset" in t and "sill_height" in t and "required" in t
+    assert "thickness" in run(pj, "model_schema", part="walls").text
+    run(pj, "model_schema", ok=False, part="spaceship")
+
+
+def test_colour_profile_finds_walls_and_glass(pj):
+    t = run(pj, "profile", page="d0p1", p1=[150, 1000], p2=[1250, 1000], wall_color="#6e4828").text
+    runs = t.split("\n")[1].split()
+    kinds = [x for x in runs if x in ("W", "G", ".")]
+    assert kinds[:4] == [".", "W", "G", "W"], t
+    g = runs[runs.index("G") + 1]
+    a, b = (float(v) for v in g.split(".."))
+    assert a == pytest.approx(500, abs=4) and b == pytest.approx(620, abs=4)
+    t = run(pj, "profile", page="d0p1", p1=[1200, 1050], p2=[1200, 350], wall_color="auto").text
+    assert t.split("\n")[1].count("W ") == 2, t  # the door gap splits the east wall
+
+
+def test_set_origin_names_a_level_that_is_not_there_yet(pj):
+    assert "no such level yet" in run(pj, "set_origin", page="d0p1", origin_px=list(ORG), level_id="L7").text

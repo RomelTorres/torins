@@ -162,7 +162,9 @@ class Roof(_Model):
     kind: Literal["face", "gable", "hip", "shed", "flat"] = "face"
     points: list[Point3] | None = Field(None, min_length=3, description="face: top surface polygon (absolute z)")
     outline: list[Point] | None = Field(
-        None, min_length=4, max_length=4, description="parametric: plan rectangle the roof covers, overhangs included"
+        None,
+        min_length=4,
+        description="parametric: plan rectangle the roof covers, overhangs included (hip/flat: any right-angled outline)",
     )
     eave_z: float | None = Field(None, description="Height of the top surface at the eaves along outline[0]-outline[1]")
     eave_z2: float | None = Field(None, description="gable/shed: eave height along outline[2]-outline[3]")
@@ -170,12 +172,22 @@ class Roof(_Model):
     pitch2_deg: float | None = Field(None, gt=0, lt=80, description="gable: pitch of the other side")
     ridge_z: float | None = Field(None, description="gable/hip: ridge height (instead of pitch_deg)")
     ridge_at: float | None = Field(None, gt=0, description="gable with ridge_z: ridge distance from outline[0]-outline[1]")
+    gable_edges: list[int] | None = Field(
+        None,
+        description="gable over any outline: outline edges (i = outline[i]->outline[i+1]) that are gable ends; default: the wings' ends",
+    )
+    shed_edge: int | None = Field(None, ge=0, description="shed over any outline: the low edge")
     thickness: float = Field(0.3, gt=0, le=1.0)
     material: Id = "roof_tile"
     underside_material: Id = "wood_panel"
     edge_material: Id = "frame_white"
     trims: bool = Field(True, description="Cut walls and ceilings that poke above the underside")
-    holes: list[list[Point]] = Field([], description="Plan-view polygons cut out of this face (dormers, skylights, chimneys)")
+    holes: list[list[Point]] = Field(
+        [], description="Plan-view polygons cut out of this face (dormers, chimneys); what rises through them is not trimmed"
+    )
+    skylights: list[list[Point]] = Field(
+        [], description="Plan-view polygons of roof windows: cut out of the roof, glass is a panel; ceilings below are still trimmed"
+    )
 
     @property
     def normal(self) -> tuple[float, float, float]:
@@ -200,7 +212,7 @@ class Panel(_Model):
     id: Id
     source: Provenance | None = Field(None, description="Provenance of this element")
     points: list[Point3] = Field(..., min_length=3)
-    thickness: float = Field(0.1, gt=0, le=2.0)
+    thickness: float = Field(0.1, gt=0, le=12.0, description="Depth behind the face (a pillar or a step block: its height)")
     material: Id = "brick_red"
     back_material: Id | None = None
     edge_material: Id = "wall_edge"
@@ -254,6 +266,7 @@ DEFAULT_MATERIALS: dict[str, Material] = {
     "frame_white": Material(name="White frame", base_color="#f5f5f5", roughness=0.4),
     "door_wood": Material(name="Door wood", base_color="#8a6240", roughness=0.5, texture="polyhaven:oak_veneer_01"),
     "glass": Material(name="Glass", base_color="#ffffff", roughness=0.0, transmission=1.0),
+    "concrete_grey": Material(name="Grey concrete", base_color="#9a9890", roughness=0.85),
     "ground_grass": Material(name="Grass", base_color="#55702f", roughness=0.95, texture="polyhaven:grass_ground", match_color=True),
     "placeholder": Material(name="Placeholder", base_color="#9aa4b2", roughness=0.6),
     "steel": Material(name="Brushed steel", base_color="#9a9da1", roughness=0.35, metallic=0.85),

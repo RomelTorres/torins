@@ -176,9 +176,19 @@ try {
   // only points where the viewer itself sees a wall first (not the roof or a window in front of it)
   const onWall = await page.evaluate(([pts, w, h]) => pts.filter(([x, y]) => window.__viewer.pickScreen(((x + 1) / 2) * w, ((1 - y) / 2) * h)?.kind === "wall"), [targets, box.width, box.height]);
   let selected = "";
-  // two passes: a slow machine may still be settling the first frames when the first clicks land
-  for (const [x, y] of [...(onWall.length ? onWall : targets), ...(onWall.length ? onWall : targets).slice(0, 3)]) {
-    if (selected === "wall") break;
+  // The view may still move (camera framing, late geometry) after the targets were found, so each
+  // try looks again right before clicking: the wall targets first, then a grid over the view.
+  const wallNow = () => page.evaluate(([pts, w, h]) => {
+    const v = window.__viewer, isWall = ([x, y]) => v.pickScreen(((x + 1) / 2) * w, ((1 - y) / 2) * h)?.kind === "wall";
+    const hit = pts.find(isWall);
+    if (hit) return hit;
+    for (let gy = -0.8; gy <= 0.8; gy += 0.1) for (let gx = -0.8; gx <= 0.8; gx += 0.1) if (isWall([gx, gy])) return [gx, gy];
+    return null;
+  }, [targets, box.width, box.height]);
+  for (let attempt = 0; attempt < 8 && selected !== "wall"; attempt++) {
+    const pt = (await wallNow()) ?? (onWall.length ? onWall : targets)[attempt % Math.max(1, targets.length)];
+    if (!pt) break;
+    const [x, y] = pt;
     await page.mouse.click(box.x + ((x + 1) / 2) * box.width, box.y + ((1 - y) / 2) * box.height);
     // a slow machine (CI's software GL) can take seconds to pick and show the inspector
     await page.waitForFunction(() => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-kind") === "wall", null, { timeout: 3000 }).catch(() => {});

@@ -28,7 +28,7 @@ from torins_core.rooms import slabs as room_slabs
 
 # Raise when the same model builds into different shapes (bakes made before are then stale).
 # 2: floors and ceilings reach the walls (rooms.slabs).
-GEOMETRY_VERSION = 2
+GEOMETRY_VERSION = 4  # 2: floors and ceilings reach the walls; 3: terraces too, roofs over any outline; 4: trims under valleys
 
 TOL = 0.02  # m: endpoint snapping tolerance for wall junctions
 FRAME_W = 0.05  # window/door frame profile width
@@ -699,8 +699,8 @@ def stair_parts(st, lv) -> list[Part]:
 # --------------------------------------------------------------------------- roofs and panels
 
 
-def roof_meshes(rf) -> tuple[Mesh, Mesh | None, np.ndarray]:
-    """(roof slab, trim cutter or None, upward normal)."""
+def roof_meshes(rf) -> tuple[Mesh, list[Mesh], np.ndarray]:
+    """(roof slab, trim cutters, upward normal)."""
     pts = np.asarray(rf["points"], dtype=np.float64)
     n = newell(pts)
     if n[2] < 0:
@@ -708,21 +708,31 @@ def roof_meshes(rf) -> tuple[Mesh, Mesh | None, np.ndarray]:
     t = rf.get("thickness", 0.3)
     under = pts - n * t
     holes = [prism(h, -100, 100) for h in rf.get("holes") or []]
-    slab = subtract(sweep(under, n * t), holes)
-    cutter = None
+    lights = [prism(h, -100, 100) for h in rf.get("skylights") or []]
+    slab = subtract(sweep(under, n * t), holes + lights)
+    cutters: list[Mesh] = []
     if rf.get("trims", True):
-        # Everything above the underside, inside the roof's footprint. Grown 5 cm in the roof plane
-        # so cutters of faces meeting at a ridge overlap instead of sharing a coplanar face.
-        c = under.mean(axis=0)
-        grown = []
-        for p in under:
-            d = np.array([p[0] - c[0], p[1] - c[1], 0.0])
-            if np.linalg.norm(d) > 1e-6:
-                d = unit(d) * 0.05
-                p = np.array([p[0] + d[0], p[1] + d[1], p[2] - (n[0] * d[0] + n[1] * d[1]) / n[2]])
-            grown.append(p)
-        cutter = subtract(sweep(np.array(grown), (0, 0, 40)), holes)  # what shows through a hole is not trimmed
-    return slab, cutter, n
+        # Everything above the underside, inside the roof's footprint, twice: the underside
+        # itself (offset along the normal: up the slope in plan, which closes the gap at a ridge
+        # between hand-made faces) and the top face's plan outline dropped vertically onto the
+        # underside plane (which reaches into valleys, where the first pulls away). Each grown
+        # 5 cm in the roof plane so cutters of neighbouring faces overlap. What shows through a
+        # hole (a dormer) is not trimmed; under a skylight it is.
+        below = pts - np.array([0.0, 0.0, t / max(abs(float(n[2])), 0.05)])
+        import manifold3d as m3
+
+        for base in (under, below):
+            # a true outward offset in plan (a face can be non-convex, or touch itself where a
+            # valley reaches the ridge), lifted back onto the face's plane
+            xy = [(float(x), float(y)) for x, y in base[:, :2]]
+            cs = m3.CrossSection([xy], m3.FillRule.NonZero).offset(0.05, m3.JoinType.Miter)
+            for poly in cs.to_polygons():
+                q = np.asarray(poly, dtype=np.float64)
+                if len(q) < 3:
+                    continue
+                z = base[0, 2] - (n[0] * (q[:, 0] - base[0, 0]) + n[1] * (q[:, 1] - base[0, 1])) / n[2]
+                cutters.append(subtract(sweep(np.column_stack([q, z]), (0, 0, 40)), holes))
+    return slab, cutters, n
 
 
 def roof_part(rf, slab: Mesh, n: np.ndarray) -> Part:
@@ -818,15 +828,16 @@ def build(house: dict) -> list[Part]:
         whole = Part("roof", rf["id"], "", {"hg_roof_kind": rf.get("kind") or "face"})
         for face in roof_faces(rf):
             frf = {**rf, "points": face}
-            slab, cutter, n = roof_meshes(frf)
+            slab, face_cutters, n = roof_meshes(frf)
             whole.solids.append(slab)
             for mat, tris in roof_part(frf, slab, n).groups.items():
                 for t in tris:
                     whole.add(mat, t)
             xs += [p[0] for p in face]
             ys += [p[1] for p in face]
-            if cutter is not None and len(cutter.tris):
-                cutters.append((cutter, bbox(cutter)))
+            for cutter in face_cutters:
+                if len(cutter.tris):
+                    cutters.append((cutter, bbox(cutter)))
         for a3, b3 in roof_ridges(rf):  # ridge tiles cover the seam where faces meet
             lift = np.array([0, 0, 0.05])
             m = beam(np.asarray(a3) + lift, np.asarray(b3) + lift, 0.2)

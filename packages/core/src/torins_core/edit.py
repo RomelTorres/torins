@@ -523,6 +523,17 @@ def _new_id(m: dict, want: str) -> str:
     raise ToolError(f"id {want!r} is already used")
 
 
+def _free_id(m: dict, base: str) -> str:
+    """base, or base_2, base_3 ... whichever is free (for parts a tool names itself)."""
+    for k in range(1, 1000):
+        want = base if k == 1 else f"{base}_{k}"
+        try:
+            _find(m, want)
+        except ToolError:
+            return want
+    raise ToolError(f"too many elements named {base}")
+
+
 def add_roof(
     pj: Project,
     roof_id: str,
@@ -557,6 +568,438 @@ def add_roof(
     m.setdefault("roofs", []).append(rf)
     _save(pj, m, f"Added a {kind} roof", f"add {kind} roof {rf['id']}")
     return ToolResult(f"added {kind} roof {rf['id']}: ridge/top {info['top_z']} m, pitch {info['pitch_deg']} deg")
+
+
+def house_outline(level: dict, exclude_rooms=(), cover_rooms=(), overhang: float = 0.5, only_rooms=()) -> list[list[float]]:
+    """The plan outline a roof over a level covers: the outside faces of its walls, without the
+    rooms in exclude_rooms (a garage under its own roof), with the outdoor rooms in cover_rooms (a
+    covered terrace), notches and stubs under 0.6 m smoothed away, grown by the overhang."""
+    import manifold3d as m3
+
+    from torins_core import rooms as rm
+
+    region = rm.wall_region(level.get("walls", []))
+    if region.is_empty():
+        raise ToolError(f"level {level['id']} has no walls to put a roof on")
+    filled = rm._union([rm._cs(p) for p in rm._polys(region)])  # the outer contours, holes filled
+    fitted = rm.fit(level)
+    byid = {r["id"]: r for r in level.get("rooms", [])}
+    for rid in list(exclude_rooms) + list(cover_rooms) + list(only_rooms):
+        if rid not in byid:
+            raise ToolError(f"no room {rid!r} on level {level['id']}; rooms: {', '.join(byid)}")
+    if only_rooms:  # just these rooms and the walls around them
+        own = rm._union(
+            [rm._cs(q) for rid in only_rooms for q in (fitted.get(rid) or {}).get("pieces") or [(fitted.get(rid) or byid[rid])["polygon"]]]
+        )
+        filled = own.offset(0.6, m3.JoinType.Miter) ^ filled
+    for rid in exclude_rooms:
+        f = fitted.get(rid) or {"polygon": byid[rid]["polygon"]}
+        filled = filled - rm._union([rm._cs(q) for q in f.get("pieces") or [f["polygon"]]])
+    for rid in cover_rooms:
+        filled = filled + rm._cs(byid[rid]["polygon"])
+    j = m3.JoinType.Miter
+    filled = filled.offset(-0.3, j).offset(0.3, j)  # the excluded room's outer walls, stubs
+    filled = filled.offset(0.3, j).offset(-0.3, j)  # notches
+    parts = rm._polys(filled)
+    if not parts:
+        raise ToolError("nothing left to roof over")
+    grown = rm._polys(rm._cs(parts[0]).offset(overhang, j)) if overhang > 0 else parts
+    pts = _snap_steps(grown[0])
+    # drop collinear corners
+    out = []
+    for i, q in enumerate(pts):
+        a, b = pts[i - 1], pts[(i + 1) % len(pts)]
+        if abs((q[0] - a[0]) * (b[1] - a[1]) - (q[1] - a[1]) * (b[0] - a[0])) > 1e-4:
+            out.append([round(q[0], 3), round(q[1], 3)])
+    return out
+
+
+def _snap_steps(pts: list, tol: float = 0.12) -> list:
+    """Steps smaller than tol in a (nearly) right-angled outline are snapped away: in the
+    outline's own frame, x (and y) values closer than tol are set to their mean."""
+    q, ang = roofs._frame(pts)
+    for ax in (0, 1):
+        order = np.argsort(q[:, ax])
+        groups, cur = [], [order[0]]
+        for k in order[1:]:
+            if q[k, ax] - q[cur[-1], ax] < tol:
+                cur.append(k)
+            else:
+                groups.append(cur)
+                cur = [k]
+        groups.append(cur)
+        for g in groups:
+            q[g, ax] = float(np.mean(q[g, ax]))
+    w = roofs._unframe(q, ang)
+    out = []
+    for p in w.tolist():
+        if not out or math.dist(out[-1], p) > 1e-6:
+            out.append(p)
+    if len(out) > 1 and math.dist(out[0], out[-1]) < 1e-6:
+        out.pop()
+    return out
+
+
+def add_house_roof(
+    pj: Project,
+    roof_id: str = "roof",
+    kind: str = "hip",
+    pitch_deg: float | None = None,
+    ridge_z: float | None = None,
+    overhang: float = 0.5,
+    level_id: str = "",
+    exclude_rooms: list[str] | None = None,
+    cover_rooms: list[str] | None = None,
+    only_rooms: list[str] | None = None,
+    gable_edges: list[int] | None = None,
+    shed_edge: int = 0,
+    eave_z: float | None = None,
+    material_id: str = "roof_tile",
+    thickness: float = 0.3,
+) -> ToolResult:
+    """One roof over the whole house, its outline taken from the walls: the usual way to roof a
+    house, whatever its shape (rectangle, L, T, U; corners must be right angles). kind: hip
+    (Walmdach, all sides slope) | gable (Satteldach, "double": two slopes and gable walls at the
+    wings' ends) | shed (Pultdach, one slope) | flat. pitch_deg (hip 20-35, gable 30-50, shed
+    3-15) or ridge_z. overhang past the walls (0.3-0.8 m). level_id: the top level with walls
+    (default). exclude_rooms: rooms under a roof of their own (a garage: then add_roof flat over
+    it). cover_rooms: outdoor rooms under this roof (a covered terrace). gable_edges: which
+    outline edges are gable ends (see the outline in the reply; default: the ends of the wings).
+    shed_edge: the low side. eave_z: default from the wall tops. Gable walls are raised to meet
+    the roof. To change it later: update_element, or remove and add again."""
+    m = pj.load()
+    _mat(m, material_id)
+    if kind not in ("hip", "gable", "shed", "flat"):
+        raise ToolError(f"kind must be hip, gable, shed or flat, not {kind!r}")
+    levels = [lv for lv in m["levels"] if lv.get("walls")]
+    if level_id:
+        lv = next((x for x in m["levels"] if x["id"] == level_id), None)
+        if lv is None:
+            raise ToolError(f"no level {level_id!r}; levels: {', '.join(x['id'] for x in m['levels'])}")
+    elif levels:
+        lv = max(levels, key=lambda x: x.get("elevation", 0.0))
+    else:
+        raise ToolError("no level has walls yet")
+    outline = house_outline(lv, exclude_rooms or [], cover_rooms or [], overhang, only_rooms or [])
+    walls = lv.get("walls", [])
+    base = lv.get("elevation", 0.0)
+    # the eaves sit on the walls under this roof: their usual height (not a gable wall raised
+    # for another roof, not a garden wall)
+    under = [
+        w
+        for w in walls
+        if _z_on([[*q, 0.0] for q in outline], (w["start"][0] + w["end"][0]) / 2, (w["start"][1] + w["end"][1]) / 2) is not None
+    ]
+    hs = sorted(round(float(w.get("height") or lv.get("wall_height", 2.7)), 2) for w in (under or walls))
+    top = base + max(set(hs), key=lambda h: (sum(1 for x in hs if x == h), -h))
+    if pitch_deg is None and ridge_z is None and kind != "flat":
+        pitch_deg = {"hip": 25.0, "gable": 38.0, "shed": 8.0}[kind]
+    if eave_z is None:
+        # the underside meets the outer wall face at the wall top
+        t = math.tan(math.radians(pitch_deg)) if pitch_deg else 0.0
+        c = math.cos(math.radians(pitch_deg)) if pitch_deg else 1.0
+        eave_z = round(top - overhang * t + thickness / c, 3) if kind != "flat" else round(top + thickness, 3)
+    rf = {"id": _new_id(m, roof_id), "kind": kind, "outline": outline, "eave_z": eave_z, "material": material_id, "thickness": thickness}
+    if kind == "flat":
+        rf["trims"] = False  # it sits on its walls; trimming would cut a neighbour's gable wall
+    if kind == "flat" and material_id == "roof_tile":
+        rf["material"] = "roof_flat" if "roof_flat" in _materials(m) else material_id
+    for k, v in (("pitch_deg", pitch_deg), ("ridge_z", ridge_z)):
+        if v is not None and kind != "flat":
+            rf[k] = v
+    if kind == "gable" or (kind == "shed"):
+        if kind == "gable" and gable_edges is not None:
+            rf["gable_edges"] = gable_edges
+        if kind == "shed":
+            rf["shed_edge"] = shed_edge
+        if kind == "gable" and gable_edges is None and len(outline) == 4:
+            rf["gable_edges"] = sorted(roofs._Outline(outline, None, "gable").gables_input())
+    try:
+        info = roofs.describe(rf)
+    except roofs.RoofError as e:
+        raise ToolError(f"{e} (outline: {outline})") from e
+    raised = []
+    if kind in ("gable", "shed"):
+        raised = _raise_under(lv, rf, info["top_z"])
+    m.setdefault("roofs", []).append(rf)
+    _save(pj, m, f"Added a {kind} roof over the house", f"add {kind} roof {rf['id']}")
+    edges = "; ".join(f"{i}: {a} -> {outline[(i + 1) % len(outline)]}" for i, a in enumerate(outline))
+    lines = [
+        f"added {kind} roof {rf['id']} over level {lv['id']}: eaves {eave_z} m, top {info['top_z']} m, pitch {sorted(set(info['pitch_deg']))} deg, {info['faces']} faces",
+        f"outline edges ({overhang} m overhang): {edges}",
+    ]
+    if rf.get("gable_edges") is not None or kind == "gable":
+        ge = rf.get("gable_edges")
+        if ge is None:
+            ge = sorted(roofs._Outline(outline, None, "gable").gables_input())
+        lines.append(f"gable ends: edges {ge} (change with gable_edges)")
+    if raised:
+        lines.append(f"walls raised to meet the roof: {', '.join(raised)}")
+    return ToolResult("\n".join(lines))
+
+
+def _raise_under(lv: dict, rf: dict, top_z: float) -> list[str]:
+    """Walls under the roof whose top would leave a gap to it (gable and shed end walls) are
+    made tall enough; the roof trims them to its underside."""
+    out = []
+    base = lv.get("elevation", 0.0)
+    want = round(top_z - base + 0.2, 2)
+    fs = roofs.faces(rf)
+    for w in lv.get("walls", []):
+        h = w.get("height") or lv.get("wall_height", 2.7)
+        if h >= want:
+            continue
+        # the roof's underside above the wall's middle: if well above the wall top, raise it
+        mx, my = (w["start"][0] + w["end"][0]) / 2, (w["start"][1] + w["end"][1]) / 2
+        zs = [_z_on(f, mx, my) for f in fs]
+        zs = [z for z in zs if z is not None]
+        if zs and min(zs) - rf.get("thickness", 0.3) > base + h + 0.3:
+            w["height"] = want
+            out.append(w["id"])
+    return out
+
+
+def _z_on(face: list, x: float, y: float) -> float | None:
+    """Height of a planar roof face over (x, y), or None when the point is not under it."""
+    p = np.asarray(face, dtype=np.float64)
+    c = False
+    for i in range(len(p)):
+        (xa, ya), (xb, yb) = p[i - 1, :2], p[i, :2]
+        if (ya > y) != (yb > y) and x < xa + (y - ya) * (xb - xa) / (yb - ya):
+            c = not c
+    if not c:
+        return None
+    n = np.cross(p[1] - p[0], p[2] - p[0])
+    for k in range(2, len(p) - 1):
+        if abs(n[2]) > 1e-9:
+            break
+        n = np.cross(p[k] - p[0], p[k + 1] - p[0])
+    if abs(n[2]) < 1e-9:
+        return None
+    return float(p[0, 2] - (n[0] * (x - p[0, 0]) + n[1] * (y - p[0, 1])) / n[2])
+
+
+def _level(m: dict, level_id: str) -> dict:
+    lv = next((x for x in m["levels"] if x["id"] == level_id), None)
+    if lv is None:
+        raise ToolError(f"no level {level_id!r}; levels: {', '.join(x['id'] for x in m['levels'])}")
+    return lv
+
+
+def add_wall(
+    pj: Project,
+    level_id: str,
+    start: list[float],
+    end: list[float],
+    thickness: float = 0.24,
+    height: float | None = None,
+    base: float = 0.0,
+    material_id: str = "",
+    wall_id: str = "w",
+) -> ToolResult:
+    """Add one wall: a garden wall, a stub, a parapet, a wall the extraction missed. start/end =
+    plan points of its centre line [x, y]; height above the level floor (default: the level's
+    wall height); base > 0 lifts its bottom (infill above an opening). material_id paints both
+    faces (set_wall_finish for one side). Rooms are refitted to the walls on the next model write."""
+    m = pj.load()
+    lv = _level(m, level_id)
+    if math.dist(start, end) < 0.05:
+        raise ToolError("start and end are the same point (use add_pillar for a pillar)")
+    w = {"id": _free_id(m, wall_id), "start": [float(v) for v in start[:2]], "end": [float(v) for v in end[:2]], "thickness": thickness}
+    if height is not None:
+        w["height"] = height
+    if base:
+        w["base"] = base
+    if material_id:
+        _mat(m, material_id)
+        w["finish"] = {"left": material_id, "right": material_id}
+    lv.setdefault("walls", []).append(w)
+    _save(pj, m, f"Added a wall on {lv.get('name') or lv['id']}", f"add wall {w['id']}")
+    return ToolResult(f"added wall {w['id']} ({math.dist(start, end):.2f} m long, {thickness} m thick)")
+
+
+def add_pillar(
+    pj: Project,
+    level_id: str,
+    at: list[float],
+    size: float = 0.36,
+    height: float | None = None,
+    material_id: str = "brick_red",
+    pillar_id: str = "pillar",
+) -> ToolResult:
+    """Add a square pillar (brick pier, column under a terrace roof or carport) centred at the
+    plan point at = [x, y]; size = its side in metres; height above the level floor (default: up
+    to the underside of the roof above, or the level's wall height)."""
+    m = pj.load()
+    lv = _level(m, level_id)
+    _mat(m, material_id)
+    x, y = float(at[0]), float(at[1])
+    z0 = float(lv.get("elevation", 0.0))
+    if height is None:
+        unders = []
+        for rf in m.get("roofs", []):
+            for f in roofs.faces(rf):
+                z = _z_on(f, x, y)
+                if z is not None:
+                    pz = np.asarray(f, dtype=np.float64)
+                    n = np.cross(pz[1] - pz[0], pz[2] - pz[0])
+                    cosn = abs(n[2]) / (np.linalg.norm(n) or 1)
+                    unders.append(z - float(rf.get("thickness", 0.3)) / max(cosn, 0.2))
+        height = (min(unders) - z0) if unders else float(lv.get("wall_height", 2.7))
+    ground = min(z0, float(m.get("ground_elevation", 0.0)))
+    top = z0 + height
+    h2 = size / 2
+    pts = [
+        [x - h2, y - h2, round(top, 3)],
+        [x + h2, y - h2, round(top, 3)],
+        [x + h2, y + h2, round(top, 3)],
+        [x - h2, y + h2, round(top, 3)],
+    ]
+    pid = _new_id(m, pillar_id) if pillar_id != "pillar" else _free_id(m, "pillar")
+    m.setdefault("panels", []).append(
+        {"id": pid, "points": pts, "thickness": round(top - ground, 3), "material": material_id, "edge_material": material_id}
+    )
+    _save(pj, m, f"Added a pillar on {lv.get('name') or lv['id']}", f"add pillar {pid}")
+    return ToolResult(f"added pillar {pid} ({size} x {size} m, {top - ground:.2f} m tall) at [{x}, {y}]")
+
+
+def set_notes(pj: Project, notes: list[str], mode: str = "replace") -> ToolResult:
+    """The house's notes (what was assumed, what is unsure, sources): mode replace (the whole
+    list) or append."""
+    m = pj.load()
+    meta = m.setdefault("meta", {})
+    if mode == "append":
+        meta["notes"] = list(meta.get("notes") or []) + list(notes)
+    elif mode == "replace":
+        meta["notes"] = list(notes)
+    else:
+        raise ToolError("mode is replace or append")
+    _save(pj, m, "Notes updated", "notes")
+    return ToolResult(f"{len(meta['notes'])} notes")
+
+
+def set_ground(pj: Project, ground_elevation: float) -> ToolResult:
+    """The garden's height relative to the ground floor (0 = floor at garden level). A house
+    whose floor is 3 steps up (about 0.45 m) has ground_elevation -0.45; then add_entrance_steps
+    at its doors. Levels below the ground are basements."""
+    m = pj.load()
+    if not -3.5 <= ground_elevation <= 3.5:
+        raise ToolError("ground_elevation is in metres relative to the ground floor (usually -1.0 .. 0)")
+    m["ground_elevation"] = ground_elevation
+    _save(pj, m, f"Ground at {ground_elevation:+.2f} m", "ground")
+    return ToolResult(f"ground at {ground_elevation:+.2f} m (the floor is {-ground_elevation:.2f} m above the garden)")
+
+
+def add_skylight(
+    pj: Project, roof_id: str, at: list[float], width: float = 0.78, length: float = 1.18, skylight_id: str = "skylight"
+) -> ToolResult:
+    """A roof window: a hole in the roof at plan point at = [x, y] with glass in it, width across
+    the slope and length up it (standard sizes 0.55x0.98, 0.78x0.98, 0.78x1.18, 1.14x1.18)."""
+    m = pj.load()
+    rf = next((r for r in m.get("roofs", []) if r["id"] == roof_id), None)
+    if rf is None:
+        raise ToolError(f"no roof {roof_id!r}; roofs: {', '.join(r['id'] for r in m.get('roofs', [])) or 'none'}")
+    x, y = float(at[0]), float(at[1])
+    face = next((f for f in roofs.faces(rf) if _z_on(f, x, y) is not None), None)
+    if face is None:
+        raise ToolError(f"[{x}, {y}] is not under roof {roof_id}")
+    p = np.asarray(face, dtype=np.float64)
+    n = np.cross(p[1] - p[0], p[2] - p[0])
+    k = 2
+    while np.linalg.norm(n) < 1e-9 and k < len(p) - 1:
+        n = np.cross(p[k] - p[0], p[k + 1] - p[0])
+        k += 1
+    n = n / np.linalg.norm(n)
+    n = n if n[2] > 0 else -n
+    if n[2] > 0.999:
+        up, across = np.array([0.0, 1.0, 0.0]), np.array([1.0, 0.0, 0.0])  # a flat roof
+    else:
+        up = np.array([0.0, 0.0, 1.0]) - n * n[2]
+        up /= np.linalg.norm(up)
+        across = np.cross(up, n)
+    c = np.array([x, y, _z_on(face, x, y)])
+    corners = [c + across * sx * width / 2 + up * sy * length / 2 for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    hole = [[round(float(q[0]), 3), round(float(q[1]), 3)] for q in corners]
+    rf.setdefault("skylights", []).append(hole)
+    t = float(rf.get("thickness", 0.3))
+    glass = [[round(float(v), 4) for v in q - n * 0.05] for q in corners]
+    if float(np.cross(np.asarray(glass[1]) - glass[0], np.asarray(glass[2]) - glass[0]) @ n) < 0:
+        glass = glass[::-1]
+    _mat(m, "glass")
+    m.setdefault("panels", []).append(
+        {
+            "id": _free_id(m, skylight_id),
+            "points": glass,
+            "thickness": max(0.05, t - 0.1),
+            "material": "glass",
+            "edge_material": "frame_anthracite" if "frame_anthracite" in _materials(m) else "wall_edge",
+        }
+    )
+    _save(pj, m, f"Added a roof window in {roof_id}", f"add skylight in {roof_id}")
+    return ToolResult(f"added a {width} x {length} m roof window in {roof_id} at [{x}, {y}]")
+
+
+def add_entrance_steps(
+    pj: Project,
+    door_id: str,
+    steps: int | None = None,
+    tread: float = 0.30,
+    width: float | None = None,
+    material_id: str = "concrete_grey",
+    steps_id: str = "steps",
+) -> ToolResult:
+    """Steps from the garden up to an outside door, when the floor is above the ground
+    (set_ground first). steps: number of risers (default: about 16 cm each); tread: depth of each
+    step; width: default the door's width + 0.4 m. Built as solid blocks in front of the door."""
+    from torins_core import rooms as rm
+
+    m = pj.load()
+    lv, op = None, None
+    for x in m["levels"]:
+        op = next((o for o in x.get("openings", []) if o["id"] == door_id), None)
+        if op:
+            lv = x
+            break
+    if op is None:
+        raise ToolError(f"no door {door_id!r}")
+    rise = float(lv.get("elevation", 0.0)) + float(op.get("sill_height", 0.0)) - float(m.get("ground_elevation", 0.0))
+    if rise < 0.08:
+        raise ToolError(f"the door is only {rise:.2f} m above the ground: no steps needed (set_ground if the garden is lower)")
+    w = next(x for x in lv["walls"] if x["id"] == op["wall_id"])
+    a, b = np.asarray(w["start"], float), np.asarray(w["end"], float)
+    u = (b - a) / np.linalg.norm(b - a)
+    nrm = np.array([-u[1], u[0]])
+    filled = rm._union([rm._cs(q) for q in rm._polys(rm.wall_region(lv["walls"]))])
+    mid = a + u * float(op["offset"])
+    t = float(w.get("thickness", 0.15)) / 2
+    from torins_core.photo_fit import _inside_cs
+
+    out_side = next((s for s in (1, -1) if not _inside_cs(filled, mid + nrm * s * (t + 0.15))), None)
+    if out_side is None:
+        raise ToolError(f"{door_id} is not in an outside wall")
+    n_out = nrm * out_side
+    k = steps or max(1, round(rise / 0.165))
+    h = rise / k
+    wd = width or float(op["width"]) + 0.4
+    _mat(m, material_id)
+    ground = float(m.get("ground_elevation", 0.0))
+    made = []
+    for i in range(k):  # step i (from the top): its top at rise - i*h, reaching i+1 treads out
+        top = ground + rise - i * h
+        d0, d1 = t + i * tread, t + (i + 1) * tread
+        if i == 0:
+            d0 = t
+        q = [mid + n_out * d0 - u * wd / 2, mid + n_out * d1 - u * wd / 2, mid + n_out * d1 + u * wd / 2, mid + n_out * d0 + u * wd / 2]
+        pts = [[round(float(p[0]), 3), round(float(p[1]), 3), round(top, 3)] for p in q]
+        if sum(pts[j - 1][0] * pts[j][1] - pts[j][0] * pts[j - 1][1] for j in range(4)) < 0:
+            pts = pts[::-1]  # counter-clockwise from above: the face looks up, the block hangs below
+        pid = _free_id(m, f"{steps_id}_{i}")
+        m.setdefault("panels", []).append(
+            {"id": pid, "points": pts, "thickness": round(top - ground + 0.05, 3), "material": material_id, "edge_material": material_id}
+        )
+        made.append(pid)
+    _save(pj, m, f"Added {k} steps at {door_id}", f"add steps {door_id}")
+    return ToolResult(f"added {k} steps of {h * 100:.0f} cm at {door_id} ({wd:.2f} m wide, {k * tread:.2f} m out)")
 
 
 def add_stair(
@@ -652,6 +1095,13 @@ EDIT_TOOLS = {
         update_element,
         remove_element,
         add_roof,
+        add_house_roof,
+        add_wall,
+        add_pillar,
+        add_skylight,
+        add_entrance_steps,
+        set_ground,
+        set_notes,
         add_stair,
         check_stair,
         fit_stair_well,

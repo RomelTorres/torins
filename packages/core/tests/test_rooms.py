@@ -156,3 +156,19 @@ def test_two_disagreeing_scale_calibrations_do_not_give_nan(tmp_path):
     from torins_core.extract import Sources
 
     assert not math.isnan(Sources(pj).page(page)["px_per_m_x"])
+
+
+def test_a_terrace_drawn_short_of_the_wall_still_reaches_it():
+    """Drawn from x=8.25 (10 cm short of the east wall's outer face at 8.15): no grass strip."""
+    lv = {
+        "walls": WALLS,
+        "rooms": [{"id": "a", "polygon": _box(0.2, 0.2, 3.8, 5.8)}, {"id": "t", "polygon": _box(8.25, 0, 12, 6), "outdoor": True}],
+    }
+    sl = rooms.slabs(lv)
+    t = rooms._union([rooms._cs(p) for p in sl["t"]])
+    strip = rooms._cs(_box(8.15, 0.5, 8.25, 5.5))  # the gap between the wall face and the terrace
+    assert (strip - t).area() < 1e-4
+    # it does not reach into the house, and it stays put on the open sides
+    assert (t ^ rooms._cs(_box(0.15, 0.15, 7.85, 5.85))).area() < 1e-6  # (under the walls is fine)
+    xs = [q[0] for p in sl["t"] for q in p]
+    assert max(xs) == 12

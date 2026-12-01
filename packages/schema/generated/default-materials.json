@@ -18,6 +18,25 @@
     "tint": "#ffffff",
     "transmission": 0.0
   },
+  "concrete_grey": {
+    "base_color": "#9a9890",
+    "match_color": false,
+    "metallic": 0.0,
+    "mortar_color": "#b8b2a6",
+    "mortar_m": 0.01,
+    "name": "Grey concrete",
+    "pattern": "none",
+    "pattern_size": [
+      0.24,
+      0.0715
+    ],
+    "roughness": 0.85,
+    "secondary_color": null,
+    "texture": null,
+    "texture_scale_m": null,
+    "tint": "#ffffff",
+    "transmission": 0.0
+  },
   "door_wood": {
     "base_color": "#8a6240",
     "match_color": false,

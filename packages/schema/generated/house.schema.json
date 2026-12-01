@@ -674,8 +674,9 @@
         },
         "thickness": {
           "default": 0.1,
+          "description": "Depth behind the face (a pillar or a step block: its height)",
           "exclusiveMinimum": 0,
-          "maximum": 2.0,
+          "maximum": 12.0,
           "title": "Thickness",
           "type": "number"
         }
@@ -785,9 +786,25 @@
           "title": "Edge Material",
           "type": "string"
         },
+        "gable_edges": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "gable over any outline: outline edges (i = outline[i]->outline[i+1]) that are gable ends; default: the wings' ends",
+          "title": "Gable Edges"
+        },
         "holes": {
           "default": [],
-          "description": "Plan-view polygons cut out of this face (dormers, skylights, chimneys)",
+          "description": "Plan-view polygons cut out of this face (dormers, chimneys); what rises through them is not trimmed",
           "items": {
             "items": {
               "maxItems": 2,
@@ -848,7 +865,6 @@
                 ],
                 "type": "array"
               },
-              "maxItems": 4,
               "minItems": 4,
               "type": "array"
             },
@@ -857,7 +873,7 @@
             }
           ],
           "default": null,
-          "description": "parametric: plan rectangle the roof covers, overhangs included",
+          "description": "parametric: plan rectangle the roof covers, overhangs included (hip/flat: any right-angled outline)",
           "title": "Outline"
         },
         "pitch2_deg": {
@@ -945,6 +961,42 @@
           "default": null,
           "description": "gable/hip: ridge height (instead of pitch_deg)",
           "title": "Ridge Z"
+        },
+        "shed_edge": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "shed over any outline: the low edge",
+          "title": "Shed Edge"
+        },
+        "skylights": {
+          "default": [],
+          "description": "Plan-view polygons of roof windows: cut out of the roof, glass is a panel; ceilings below are still trimmed",
+          "items": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "title": "Skylights",
+          "type": "array"
         },
         "source": {
           "anyOf": [

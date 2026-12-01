@@ -238,10 +238,7 @@ def _draw_grid_m(vis: np.ndarray, left_m: float, top_m: float, px_per_m: float, 
 
 def _colour_mask(ws, page: str, box, colour: str, tol: float) -> np.ndarray:
     """255 where the page (in colour) is within tol (CIELAB distance) of colour, inside box."""
-    p = ws.page(page)
-    img = cv2.imread(str(ws.pj.root / (p.get("norm") or p["raw"])), cv2.IMREAD_COLOR)
-    if img is None:
-        raise ToolError(f"cannot read page {page} in colour")
+    img = _colour_page(ws, page)
     if colour.strip().lower() == "auto":
         colour = _wall_colour(img)
     c = colour.strip().lstrip("#")
@@ -255,6 +252,21 @@ def _colour_mask(ws, page: str, box, colour: str, tol: float) -> np.ndarray:
     # OpenCV's 8-bit Lab: L scaled to 0..255, a/b offset by 128; bring L back to 0..100
     d = np.sqrt(((lab[..., 0] - ref[0]) * 100 / 255) ** 2 + (lab[..., 1] - ref[1]) ** 2 + (lab[..., 2] - ref[2]) ** 2)
     return ((d <= tol) * 255).astype(np.uint8)
+
+
+def _colour_page(ws, page: str) -> np.ndarray:
+    """The page in colour, in the same frame as its (grey) normalized image: the original turned
+    and deskewed the same way."""
+    p = ws.page(page)
+    img = cv2.imread(str(ws.pj.root / p["raw"]), cv2.IMREAD_COLOR)
+    if img is None:
+        raise ToolError(f"cannot read page {page} in colour")
+    if p.get("norm"):
+        img = _upright(img, p.get("rotate", 0), p.get("skew_deg", 0.0))
+    ref = ws.norm_image(page).shape[:2]
+    if img.shape[:2] != ref:  # the normalized page may be stored smaller than the original
+        img = cv2.resize(img, (ref[1], ref[0]), interpolation=cv2.INTER_AREA)
+    return img
 
 
 def _wall_colour(img: np.ndarray) -> str:
@@ -1193,7 +1205,9 @@ def set_origin(pj: Project, page: str, origin_px: list[float], level_id: str | N
         p["level"] = level_id
     sheet = _auto_std(ws, page)
     ws.save(f"Origin of {page}")
-    return ToolResult(f"{page}: origin {p['origin_px']}" + (f", level {level_id}" if level_id else "") + sheet)
+    known = [lv["id"] for lv in pj.load().get("levels", [])]
+    note = f" (no such level yet: build_from_plan makes it; levels now: {known})" if level_id and level_id not in known else ""
+    return ToolResult(f"{page}: origin {p['origin_px']}" + (f", level {level_id}" if level_id else "") + note + sheet)
 
 
 def standardize_page(pj: Project, page: str) -> ToolResult:
@@ -1315,14 +1329,20 @@ def measure(pj: Project, page: str, points: list[list[float]]) -> ToolResult:
     return ToolResult("\n".join(out))
 
 
-def profile(pj: Project, page: str, p1: list[float], p2: list[float], width_px: int = 3) -> ToolResult:
-    """Ink along a line: where it crosses walls and lines, and how wide each crossing is. Good for
-    exact wall faces and thickness, or opening edges along a wall."""
+def profile(
+    pj: Project, page: str, p1: list[float], p2: list[float], width_px: int = 3, wall_color: str = "", color_tolerance: float = 18
+) -> ToolResult:
+    """Ink along a line: where it crosses walls and lines, and how wide each crossing is, in px and
+    metres. Good for exact wall faces and thickness, or opening edges along a wall: run it along
+    a wall's middle and the gaps are its doors and windows. Coloured plans: wall_color (#rrggbb or
+    "auto") counts only wall-coloured pixels as wall (W) and reports blue glass (G) too."""
     ws = Sources(pj)
-    bw = _binarize(ws.norm_image(page))
     n = int(math.dist(p1, p2))
     if n < 2:
         raise ToolError("line too short")
+    if wall_color:
+        return _colour_profile(ws, page, p1, p2, n, width_px, wall_color, color_tolerance)
+    bw = _binarize(ws.norm_image(page))
     xs, ys = np.linspace(p1[0], p2[0], n), np.linspace(p1[1], p2[1], n)
     dx, dy = (p2[0] - p1[0]) / n, (p2[1] - p1[1]) / n
     vals = np.zeros(n)
@@ -1353,6 +1373,36 @@ def profile(pj: Project, page: str, p1: list[float], p2: list[float], width_px: 
         "  " + "  ".join(f"{pos(a)}..{pos(b).split('=')[-1]}({b - a}" + (f"={(b - a) / s:.2f}m" if s else "") + ")" for a, b in runs)
     )
     return ToolResult("\n".join(rows))
+
+
+def _colour_profile(ws, page: str, p1, p2, n: int, width_px: int, wall_color: str, tol: float) -> ToolResult:
+    p = ws.page(page)
+    img = _colour_page(ws, page)
+    h, w = img.shape[:2]
+    wall = _colour_mask(ws, page, (0, 0, w, h), wall_color, tol) > 0
+    b, g, r = (img[..., k].astype(int) for k in range(3))
+    glass = (b > r + 8) & (b > 130) & (g > 100) & ~wall
+    xs, ys = np.linspace(p1[0], p2[0], n), np.linspace(p1[1], p2[1], n)
+    dx, dy = (p2[0] - p1[0]) / n, (p2[1] - p1[1]) / n
+    vw, vg = np.zeros(n), np.zeros(n)
+    for o in range(-(width_px // 2), width_px // 2 + 1):
+        xi = np.clip((xs - dy * o).round().astype(int), 0, w - 1)
+        yi = np.clip((ys + dx * o).round().astype(int), 0, h - 1)
+        vw += wall[yi, xi]
+        vg += glass[yi, xi]
+    cls = np.where(vw > width_px / 2, "W", np.where(vg > width_px / 2, "G", "."))
+    s = p.get("px_per_m")
+    horiz = abs(p2[1] - p1[1]) < abs(p2[0] - p1[0])
+    runs, i = [], 0
+    while i < n:
+        j = i
+        while j < n and cls[j] == cls[i]:
+            j += 1
+        a, e = (xs[i], xs[j - 1]) if horiz else (ys[i], ys[j - 1])
+        runs.append(f"{cls[i]} {a:.0f}..{e:.0f} ({j - i}px" + (f"={(j - i) / s:.2f}m" if s else "") + ")")
+        i = j
+    head = f"along {p1} -> {p2}, {'x' if horiz else 'y'} positions; W wall ({wall_color}), G glass, . other:"
+    return ToolResult(head + "\n  " + "  ".join(runs))
 
 
 def detect_walls(
@@ -1893,8 +1943,9 @@ def calibrate_photo(
     focal_35mm: float | None = None,
 ) -> ToolResult:
     """Find the camera of a photo from points you can see in it and whose 3D position you know:
-    each point is [u, v, x, y, z] = photo pixel and model metres (x east, y north, z up; e.g. a
-    wall corner at the ground, the top corner of a window, the eaves end of a gable wall). Use at
+    each point is [u, v, "K12"] (a landmark from photo_landmarks: the easy way) or [u, v, x, y, z]
+    = photo pixel and model metres (x east, y north, z up; e.g. a wall corner at the ground, the
+    top corner of a window, the eaves end of a gable wall). Then refine_photo_camera. Use at
     least 6, spread over the photo and NOT all in one plane (two facades, or ground + heights).
     The focal length is found too. free_z: indices of points whose plan position you know but not
     their height (a window head, an eave or ridge end): the z you give is a first guess, and the
@@ -1911,6 +1962,9 @@ def calibrate_photo(
         focal_35mm = ph["focal_35mm"]
     if len(points) < 4:
         raise ToolError("need at least 4 points (6+ recommended)")
+    from torins_core.photo_fit import resolve_points
+
+    points = resolve_points(pj.load(), points)
     arr = np.asarray(points, dtype=np.float64)
     if arr.shape[1] != 5:
         raise ToolError("each point is [u, v, x, y, z]")
@@ -1954,9 +2008,12 @@ def calibrate_photo(
     return ToolResult("\n".join(lines) + "\n" + res2.text, res2.images)
 
 
-def _raster(cam: dict, parts, scale: float, shape: tuple[int, int] | None = None) -> tuple[np.ndarray, np.ndarray, list]:
+def _raster(
+    cam: dict, parts, scale: float, shape: tuple[int, int] | None = None, depth_out: list | None = None
+) -> tuple[np.ndarray, np.ndarray, list]:
     """Z-buffer render of the model's parts with a photo's camera: (part index per pixel or -1,
-    face normal per pixel, part list). scale = output px per photo px."""
+    face normal per pixel, part list). scale = output px per photo px. A list given as depth_out
+    receives the depth buffer (camera z per pixel)."""
     H, W = shape or (int(cam["height"] * scale), int(cam["width"] * scale))
     zbuf = np.full((H, W), np.inf, dtype=np.float32)
     ids = np.full((H, W), -1, dtype=np.int32)
@@ -2006,6 +2063,8 @@ def _raster(cam: dict, parts, scale: float, shape: tuple[int, int] | None = None
             sub[win] = depth[win]
             ids[ymin : ymax + 1, xmin : xmax + 1][win] = pi
             nrm[ymin : ymax + 1, xmin : xmax + 1][win] = n[t]
+    if depth_out is not None:
+        depth_out.append(zbuf)
     return ids, nrm, keep
 
 
@@ -2267,8 +2326,9 @@ GUIDE = """\
 Extracting a house from its plans and photos (all local; the files stay in the house folder).
 Build first, refine later: get walls into the model within the first minutes (write_model), then
 correct them against the plan and photos. Look at pages and photos with view_page / view_photo
-(they read every format, AVIF and HEIC too), not by opening the files; everything needed is in
-these tools, so do not write image-analysis scripts or install packages.
+(they read every format, AVIF and HEIC too; crop= zooms in), not by opening the files; everything
+needed is in these tools, so do not write image-analysis or conversion scripts, install packages
+or look for source code. model_schema lists the model's fields.
 
 1. add_sources with the plan PDFs/scans and the photos (a file that is already there is skipped);
    look at the contact sheets. classify_source every page and photo: pages as floor_plan (with
@@ -2290,25 +2350,36 @@ these tools, so do not write image-analysis scripts or install packages.
    has a standard sheet (made by itself, kept in step with scale and origin): the drawing in the
    house frame at 100 px per metre, the same grid for all levels. view_page with standard=true
    shows it with a grid in metres, a quick check that the levels sit on each other.
-5. Read walls: view_page crops (grid = page px), profile across walls for faces and thickness,
-   detect_walls for candidates, convert px -> m. Exterior 36.5/30/24 cm, interior 17.5/11.5 cm.
-   A coloured plan (furniture, plants, lawn drawn in): detect_walls with wall_color="auto" (or the
-   walls' #rrggbb) so only the wall fill counts.
-6. write_model with the complete model (walls as centre lines + thickness, openings on walls,
-   rooms as polygons; levels share one frame). Rooms are fitted to the space their walls enclose
+5. Read walls: view_page crops (grid = page px), profile across walls for faces and thickness
+   and along a wall's middle for its doors and windows (the gaps), detect_walls for candidates.
+   Exterior 36.5/30/24 cm, interior 17.5/11.5 cm. A coloured plan (furniture, plants, lawn drawn
+   in): detect_walls and profile with wall_color="auto" (or the walls' #rrggbb) so only the wall
+   fill counts (profile also marks blue glass).
+6. build_from_plan with the walls and openings as you read them, in page px (centre-line ends,
+   opening centres or edges): it converts to metres, closes corners, finds each opening's wall and
+   offset. No arithmetic by hand. Then rooms (write_model with read_model's model plus rooms as
+   polygons, or the whole model at once; levels share one frame). Rooms are fitted to the space their walls enclose
    (a rough polygon inside the right walls is enough); it reports enclosed spaces with no room,
    usually a wall in the wrong place. Check every level with overlay_plan and fix what
    does not sit on the ink (update_element, move_wall_point). The user sees the overlay live
    and can drag wall corners there too.
-7. Heights from sections; roofs with add_roof; stairs with add_stair + fit_stair_well.
-8. Photos: calibrate_photo with 6+ points of known 3D position (ground corners at z=0, eaves
-   and window corners whose heights you know), not all in one plane (the lens's focal length is
-   taken from the file when the camera wrote it). Check project_model: the
+7. Heights from sections. The roof: add_house_roof puts one roof over the whole house from its
+   walls, any right-angled shape (L, T, U): kind hip (Walmdach), gable (Satteldach, gable walls
+   raised), shed (Pultdach) or flat; exclude_rooms for a garage with its own roof (then
+   add_house_roof flat with only_rooms), cover_rooms for a covered terrace. add_roof is for one
+   rectangle. Stairs with add_stair + fit_stair_well. Floor above the garden: set_ground, then
+   add_entrance_steps. Missed bits: add_wall, add_openings (at plan metres), add_pillar,
+   add_skylight; set_notes for notes. Many at once: add_furniture_list, update_elements (e.g. all
+   window frames: kind="windows").
+8. Photos: photo_landmarks numbers the model's corners (walls at floor and top, window and door
+   corners, eaves, ridge ends); calibrate_photo with 5-8 of them as [u, v, "K12"], spread over
+   two facades (the focal length comes from the file when the camera wrote it), then
+   refine_photo_camera fits the camera to the photo's edges. Check project_model: the
    outlines should sit on the photo's edges. Then measure what plans don't show with
    locate_on_photo (e.g. the ridge on the gable wall plane) or triangulate between two photos,
    and fit roof parameters (update_element ridge_z / eave_z / pitch_deg). Re-calibrate after
    big changes, then check again.
-9. Record assumptions (source / confidence fields, meta.notes) and say what is uncertain."""
+9. Record assumptions (source / confidence fields, set_notes) and say what is uncertain."""
 
 
 def extraction_guide(pj: Project) -> ToolResult:
@@ -2317,9 +2388,14 @@ def extraction_guide(pj: Project) -> ToolResult:
     return ToolResult(GUIDE)
 
 
+from torins_core.photo_fit import photo_landmarks, refine_photo_camera  # noqa: E402
+from torins_core.plan_build import PLAN_TOOLS  # noqa: E402
+
 EXTRACT_TOOLS = {
     f.__name__: f
     for f in (
+        photo_landmarks,
+        refine_photo_camera,
         extraction_guide,
         add_sources,
         list_sources,
@@ -2350,4 +2426,4 @@ EXTRACT_TOOLS = {
         triangulate,
         rectify_facade,
     )
-}
+} | PLAN_TOOLS

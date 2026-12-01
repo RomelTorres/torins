@@ -28,10 +28,23 @@ def run_tool(tools: dict, ctx, name: str, args: dict) -> ToolResult:
     fn = tools.get(name)
     if fn is None:
         return ToolResult(f"unknown tool {name!r}", is_error=True)
+    sig = inspect.signature(fn)
     try:
-        inspect.signature(fn).bind(ctx, **args)
+        sig.bind(ctx, **args)
     except TypeError as e:
-        return ToolResult(f"bad arguments for {name}: {e}", is_error=True)
+        import difflib
+
+        params = list(sig.parameters)[1:]
+        hints = []
+        for a in args:
+            if a not in params:
+                close = difflib.get_close_matches(a, params, n=1, cutoff=0.5)
+                hints.append(f"{a!r}: did you mean {close[0]}?" if close else f"{a!r} is not a parameter")
+        required = [k for k in params if sig.parameters[k].default is inspect.Parameter.empty]
+        return ToolResult(
+            f"bad arguments for {name}: {e}. {' '.join(hints)} accepted: {', '.join(params)} (required: {', '.join(required) or 'none'})",
+            is_error=True,
+        )
     try:
         return fn(ctx, **args)
     except ToolError as e:

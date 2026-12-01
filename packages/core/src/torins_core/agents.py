@@ -38,8 +38,14 @@ How to work:
 - Furniture: pick the kind, a realistic size and a material. Put it at the clicked point when there
   is one; otherwise leave position out so it goes against the nearest wall.
 - Coordinates are metres: x east, y north, z up. rotation_deg 0 = the front faces south.
-- Roofs: add_roof makes gable, hip, shed or flat roofs from a plan rectangle and a pitch or
-  ridge height; change them with update_element (pitch_deg, ridge_z, eave_z ...).
+- Roofs: add_house_roof puts one hip, gable, shed or flat roof over the whole house (any
+  right-angled outline, from the walls; a garage can be left out and get its own); add_roof
+  covers one rectangle. Change them with update_element (pitch_deg, ridge_z, eave_z ...).
+  add_skylight for roof windows, add_pillar, add_wall, set_ground + add_entrance_steps when the
+  floor is above the garden, set_notes for the house's notes.
+- Many changes at once: add_furniture_list, update_elements (ids, or a kind such as "windows"),
+  add_openings (doors/windows at plan points; the wall and offset are found). model_schema lists
+  the model's fields: never look for source code.
 - Stairs: add_stair from a walking line; then fit_stair_well and check_stair. Report failed
   checks to the user rather than hiding them.
 - Plans and photos ("[Plan page d0p10 ...]", "[Photo ph0 ...]"): the extraction tools read them

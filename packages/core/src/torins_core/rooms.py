@@ -19,6 +19,7 @@ import manifold3d as m3
 CLOSE = 0.15  # m: gaps between wall ends up to twice this are closed when finding spaces
 MIN_SPACE = 0.4  # m²: smaller holes are slivers where walls meet, not spaces
 UNDER = 0.30  # m: how far a floor may reach under the walls around it
+GAP = 0.15  # m: a terrace drawn this far short of a wall still reaches it
 
 
 def _cs(poly) -> m3.CrossSection:
@@ -171,7 +172,8 @@ def slabs(level: dict, fitted: dict[str, dict] | None = None) -> dict[str, list[
     """Floor/ceiling outlines per room: the fitted polygon plus the strip under the walls around it,
     so floors and ceilings meet the walls with no gap. The strip is shared between the rooms on
     either side: all rooms grow into it together in small steps and each step's new ground goes to
-    whoever reaches it first (about half a wall each). Rooms kept as drawn stay unchanged."""
+    whoever reaches it first (about half a wall each). Rooms kept as drawn (terraces) keep their
+    outline but reach the walls beside them."""
     fitted = fitted if fitted is not None else fit(level)
     region = _with_slivers(wall_region(level.get("walls", [])))
     grow = {rid: _union([_cs(q) for q in f.get("pieces") or [f["polygon"]]]) for rid, f in fitted.items() if f["how"] != "kept"}
@@ -190,4 +192,15 @@ def slabs(level: dict, fitted: dict[str, dict] | None = None) -> dict[str, list[
                 taken = taken + new
     for rid, cs in got.items():
         out[rid] = _polys(cs) or [fitted[rid]["polygon"]]
+    # rooms kept as drawn (a terrace, a room in no enclosed space) also reach the walls next to
+    # them: under what the rooms left of the walls, and across a gap of up to GAP to a wall
+    inside = _union([_cs(q) for q in spaces(level.get("walls", []))])  # never into the house
+    near = region.offset(GAP, m3.JoinType.Miter) - inside
+    for rid, f in fitted.items():
+        if f["how"] == "kept":
+            rc = _cs(f["polygon"])
+            extra = (rc.offset(UNDER + GAP, m3.JoinType.Miter) ^ near) - taken
+            if not extra.is_empty():
+                taken = taken + extra
+                out[rid] = _polys(rc + extra) or [f["polygon"]]
     return out

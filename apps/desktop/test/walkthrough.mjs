@@ -1,7 +1,7 @@
 // Walk through a finished house and photograph it, for looking for faults: the outside from four
 // corners, every room from its middle at eye height (towards its farthest corner and back), a cut
 // through each level from above, each calibrated photo next to the model seen from its camera,
-// and (BAKE=1) the rooms again with daylight baked in.
+// and (BAKE=1) the rooms again with daylight baked in. OUTSIDE=1: the outside and cuts only.
 //   node test/walkthrough.mjs HOUSE_DIR OUT_DIR
 // OUT_DIR gets the pictures (numbered, named after what they show) and index.json.
 import { _electron as electron } from "playwright";
@@ -58,6 +58,8 @@ try {
   }
   await v(() => { window.__viewer.setCut(""); window.__viewer.setRoof(true); });
 
+  if (!process.env.OUTSIDE) { // OUTSIDE=1: outside views and cuts only
+
   // rooms from inside
   const rooms = model.levels.flatMap((l) => (l.rooms ?? []).map((rm) => ({ ...rm, z: (l.elevation ?? 0) + 1.6 })));
   const inside = async (tag) => {
@@ -87,6 +89,7 @@ try {
     await page.locator(tid("tool-bake")).click();
     await page.waitForSelector(`text=Daylight is baked into the view.`, { timeout: 600000 });
     await inside("baked-");
+  }
   }
 } finally {
   writeFileSync(join(out, "index.json"), JSON.stringify(shots, null, 1));
