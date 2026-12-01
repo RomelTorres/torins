@@ -173,11 +173,13 @@ try {
     return out;
   });
   const box = await page.locator(".viewport").boundingBox();
+  // only points where the viewer itself sees a wall first (not the roof or a window in front of it)
+  const onWall = await page.evaluate(([pts, w, h]) => pts.filter(([x, y]) => window.__viewer.pickScreen(((x + 1) / 2) * w, ((1 - y) / 2) * h)?.kind === "wall"), [targets, box.width, box.height]);
   let selected = "";
-  for (const [x, y] of targets) {
+  for (const [x, y] of onWall.length ? onWall : targets) {
     await page.mouse.click(box.x + ((x + 1) / 2) * box.width, box.y + ((1 - y) / 2) * box.height);
     // a slow machine (CI's software GL) can take seconds to pick and show the inspector
-    await page.waitForFunction(() => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-kind"), null, { timeout: 3000 }).catch(() => {});
+    await page.waitForFunction(() => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-kind") === "wall", null, { timeout: 3000 }).catch(() => {});
     selected = await page.locator(tid("inspector")).getAttribute("data-kind", { timeout: 500 }).catch(() => "");
     if (selected === "wall") break;
   }
