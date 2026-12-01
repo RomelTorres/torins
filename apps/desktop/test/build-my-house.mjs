@@ -4,6 +4,7 @@
 //   TORINS_E2E_AGENT=claude node test/build-my-house.mjs OUT_DIR MINUTES plan.pdf [photo.jpg ...]
 //   RESUME="what to do next" node test/build-my-house.mjs OUT_DIR MINUTES   (the house in OUT_DIR,
 //   the agent's last conversation continued; frames continue the numbering, for one GIF)
+// OZONE=x11 starts Electron on X11 (Wayland may drop a busy window).
 // OUT_DIR gets frames/, the library with the house, and run.log. While it runs, a line written to
 // OUT_DIR/keys is typed into the agent's terminal ("ENTER", "ESC", "UP", "DOWN" or text), for
 // answering a question the agent asks.
@@ -23,7 +24,13 @@ const tid = (id) => `[data-testid="${id}"]`;
 const frames = join(out, "frames");
 mkdirSync(frames, { recursive: true });
 mkdirSync(join(out, "data"), { recursive: true });
-if (!resumeMsg) writeFileSync(join(out, "data", "app.json"), JSON.stringify({ theme: "light", window: { width: 1400, height: 900, maximized: false } }));
+const win = { width: 1400, height: 900, maximized: false };
+if (!resumeMsg) writeFileSync(join(out, "data", "app.json"), JSON.stringify({ theme: "light", window: win }));
+else if (existsSync(join(out, "data", "app.json"))) {
+  // the same window size as the first part, whatever a window manager did to it since
+  const a = JSON.parse(readFileSync(join(out, "data", "app.json"), "utf8"));
+  writeFileSync(join(out, "data", "app.json"), JSON.stringify({ ...a, window: win, panels: { ...(a.panels ?? {}), sideOpen: false } }));
+}
 const logf = join(out, "run.log");
 const t0 = Date.now();
 const log = (...a) => {
@@ -34,7 +41,7 @@ const log = (...a) => {
 
 const house = resumeMsg ? join(out, "Houses", readdirSync(join(out, "Houses")).find((d) => d.endsWith(".house"))) : "";
 const app = await electron.launch({
-  args: [resolve("out/main/index.js"), ...(house ? ["--project", house] : [])],
+  args: [...(process.env.OZONE ? [`--ozone-platform=${process.env.OZONE}`] : []), resolve("out/main/index.js"), ...(house ? ["--project", house] : [])],
   env: { ...process.env, TORINS_AGENTS: agent, TORINS_USER_DATA: join(out, "data"), TORINS_LIBRARY: join(out, "Houses") },
 });
 // everything the app prints, and how its process ended (a crash leaves a signal here)
@@ -86,7 +93,8 @@ try {
   if (resumeMsg) {
     await page.waitForSelector(tid("house"), { timeout: 120000 });
     log("house open (resume):", await page.locator(tid("house-name")).innerText());
-    await page.locator(tid(`resume-${agent}`)).click({ timeout: 60000 });
+    await page.locator(tid(`resume-${agent}`)).waitFor({ timeout: 60000 });
+    await page.locator(tid(`resume-${agent}`)).dispatchEvent("click"); // a window manager may have squeezed the window under the side panel
     await page.waitForSelector(".term .xterm-rows", { timeout: 60000 });
     let ready = false;
     for (let i = 0; i < 90 && !ready; i++) {

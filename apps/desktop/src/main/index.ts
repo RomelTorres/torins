@@ -78,8 +78,8 @@ function createWindow(): void {
   const w = store.state.window;
   const icon = join(resourcesDir(), "icon.png");
   win = new BrowserWindow({
-    width: w?.width ?? 1440,
-    height: w?.height ?? 900,
+    width: Math.max(900, w?.width ?? 1440), // a tiling window manager may have saved a sliver
+    height: Math.max(600, w?.height ?? 900),
     x: w?.x,
     y: w?.y,
     minWidth: 900,

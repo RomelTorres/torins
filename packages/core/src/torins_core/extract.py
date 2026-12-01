@@ -269,6 +269,30 @@ def _colour_page(ws, page: str) -> np.ndarray:
     return img
 
 
+def _auto_colour(ws, page: str, wall_color: str) -> tuple[str, str]:
+    """The wall colour a tool should use, and a note for its answer. Empty wall_color on a page in
+    colour (an estate-agent plan with furniture, plants and lawn) means "auto": the greyscale
+    detector would take all of those for walls. wall_color="none" keeps greyscale."""
+    w = wall_color.strip().lower()
+    if w == "none":
+        return "", ""
+    if w and w != "auto":
+        return wall_color, ""
+    try:
+        img = _colour_page(ws, page)
+    except ToolError:
+        return "", ""
+    if not w:
+        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+        ink = (hsv[..., 2] < 200) & (hsv[..., 2] > 25)  # what is drawn (not the paper, not black)
+        coloured = ink & (hsv[..., 1] > 50)
+        if coloured.mean() < 0.005 or coloured.sum() < 0.25 * max(1, ink.sum()):  # black and white: greyscale works
+            return "", ""
+    c = _wall_colour(img)
+    why = "the page is in colour, so " if not w else ""
+    return c, f"({why}walls are pixels near {c}, the most common dark colour: wall_color='{c}' to adjust, 'none' for greyscale)"
+
+
 def _wall_colour(img: np.ndarray) -> str:
     """The walls' fill on a coloured plan: the most common dark colour (walls are the largest dark
     area; furniture, text and plants are smaller or lighter). #rrggbb."""
@@ -1359,6 +1383,7 @@ def profile(
     n = int(math.dist(p1, p2))
     if n < 2:
         raise ToolError("line too short")
+    wall_color, _note = _auto_colour(ws, page, wall_color)
     if wall_color:
         return _colour_profile(ws, page, p1, p2, n, width_px, wall_color, color_tolerance)
     bw = _binarize(ws.norm_image(page))
@@ -1443,10 +1468,12 @@ def detect_walls(
     outlines with a hollow middle, set fill_gap_px a little above the thickest wall. Page px.
     Coloured plans (estate-agent plans with furniture, plants, lawn): give wall_color, the walls'
     colour as #rrggbb, or "auto" for the most common dark colour), and only pixels within
-    color_tolerance (CIELAB) of it count as wall, so dark furniture and plants drop out."""
+    color_tolerance (CIELAB) of it count as wall, so dark furniture and plants drop out. A page in
+    colour gets "auto" by default; wall_color="none" forces the greyscale detector."""
     ws = Sources(pj)
     img = ws.norm_image(page)
     x0, y0, x1, y1 = _crop_box(img, crop)
+    wall_color, colour_note = _auto_colour(ws, page, wall_color)
     if wall_color:
         bw = _colour_mask(ws, page, (x0, y0, x1, y1), wall_color, color_tolerance)
     else:
@@ -1588,7 +1615,10 @@ def detect_walls(
 
     s = ws.page(page).get("px_per_m")
     m = (lambda v: f" = {v / s:.3f} m") if s else (lambda v: "")
-    rows = [f"{len(out)} wall candidates (page px; o = h/v/d; a -> b along the centre line; t = thickness):"]
+    rows = [
+        f"{len(out)} wall candidates (page px; o = h/v/d; a -> b along the centre line; t = thickness):"
+        + (f" {colour_note}" if colour_note else "")
+    ]
     for i, s_ in enumerate(out):
         a_, b_ = ([round(float(v), 1) for v in s_[k]] for k in ("a", "b"))
         rows.append(f"  [{i}] {s_['o']} {a_} -> {b_} t={s_['t']}{m(s_['t']) if s_['t'] else ''} len={s_['len']}{m(s_['len'])}")

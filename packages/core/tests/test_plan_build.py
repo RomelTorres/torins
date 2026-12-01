@@ -155,3 +155,15 @@ def test_colour_profile_finds_walls_and_glass(pj):
 
 def test_set_origin_names_a_level_that_is_not_there_yet(pj):
     assert "no such level yet" in run(pj, "set_origin", page="d0p1", origin_px=list(ORG), level_id="L7").text
+
+
+def test_a_page_in_colour_uses_its_wall_colour_by_default(pj):
+    # the fixture is in colour: no wall_color needed, and the answer says which colour it took
+    t = run(pj, "detect_walls", page="d0p1").text
+    assert "the page is in colour" in t.splitlines()[0], t[:300]
+    kinds = [
+        x for x in run(pj, "profile", page="d0p1", p1=[150, 1000], p2=[1250, 1000]).text.split("\n")[1].split() if x in ("W", "G", ".")
+    ]
+    assert kinds[:4] == [".", "W", "G", "W"]
+    # "none" keeps the greyscale detector
+    assert "the page is in colour" not in run(pj, "detect_walls", page="d0p1", wall_color="none").text.splitlines()[0]
