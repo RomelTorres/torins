@@ -24,6 +24,11 @@ import numpy as np
 
 from torins_core.roofs import faces as roof_faces
 from torins_core.roofs import ridges as roof_ridges
+from torins_core.rooms import slabs as room_slabs
+
+# Raise when the same model builds into different shapes (bakes made before are then stale).
+# 2: floors and ceilings reach the walls (rooms.slabs).
+GEOMETRY_VERSION = 2
 
 TOL = 0.02  # m: endpoint snapping tolerance for wall junctions
 FRAME_W = 0.05  # window/door frame profile width
@@ -170,8 +175,8 @@ def _convex3(pts: np.ndarray, n: np.ndarray) -> bool:
             sign |= 1
         elif d < -1e-12:
             sign |= 2
-            if sign == 3:
-                return False
+        if sign == 3:  # turned both ways (whichever came first)
+            return False
     return True
 
 
@@ -185,9 +190,19 @@ def _triangulate(poly3: np.ndarray, n: np.ndarray) -> np.ndarray:
     else:
         u, v = _plane_basis(n)
         p2 = np.stack([poly3 @ u, poly3 @ v], axis=1)
-        t = np.asarray(mf.triangulate([p2]), dtype=np.int64).reshape(-1, 3)
+        # the triangulator wants a counter-clockwise outline; the basis may mirror the polygon
+        cw = float(np.sum(p2[:, 0] * np.roll(p2[:, 1], -1) - np.roll(p2[:, 0], -1) * p2[:, 1])) < 0
+        q = p2[::-1] if cw else p2
+        t = np.asarray(mf.triangulate([q]), dtype=np.int64).reshape(-1, 3)
         if not len(t):
             return t
+        if cw:
+            t = k - 1 - t
+        # every triangle CCW about n (not just the first: a mirrored basis flips them all)
+        a, b, c = poly3[t[:, 0]], poly3[t[:, 1]], poly3[t[:, 2]]
+        flip = np.einsum("ij,j->i", np.cross(b - a, c - a), n) < 0
+        t[flip] = t[flip][:, ::-1]
+        return t
     a, b, c = poly3[t[0, 0]], poly3[t[0, 1]], poly3[t[0, 2]]
     e1, e2 = b - a, c - a
     if ((e1[1] * e2[2] - e1[2] * e2[1]) * n[0] + (e1[2] * e2[0] - e1[0] * e2[2]) * n[1] + (e1[0] * e2[1] - e1[1] * e2[0]) * n[2]) < 0:
@@ -771,10 +786,15 @@ def build(house: dict) -> list[Part]:
                 parts += opening_parts(o, by_id[o["wall_id"]], lv)
         z0 = lv["elevation"]
         zc = z0 + lv["wall_height"]
+        try:  # floors and ceilings reach the walls (rooms.py), whatever the drawn polygons
+            outlines = room_slabs(lv)
+        except Exception:  # a degenerate wall set must not stop the build
+            outlines = {}
         for r in lv.get("rooms", []):
-            floors.append((r, lv, prism(r["polygon"], z0 - 0.02, z0)))
-            if not r.get("outdoor"):
-                ceilings.append((r, lv, prism(r["polygon"], zc, zc + 0.03)))
+            for poly in outlines.get(r["id"], [r["polygon"]]):
+                floors.append((r, lv, prism(poly, z0 - 0.02, z0)))
+                if not r.get("outdoor"):
+                    ceilings.append((r, lv, prism(poly, zc, zc + 0.03)))
         for f in lv.get("furniture", []):
             parts.append(furniture_part(f, lv))
         for st in lv.get("stairs", []):

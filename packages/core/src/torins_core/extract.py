@@ -56,6 +56,8 @@ cv2 = _LazyCv2()
 
 
 HEIF_EXT = {".heic", ".heif"}
+# file names that say "floor plan" (en/de/fr/es/it/nl): such an image is a plan, however colourful
+PLAN_NAME = re.compile(r"(?i)(floor.?plan|grundriss|lageplan|schnitt|ansicht|plan.?de|plano|pianta|plattegrond|^plan\b|\bplan$)")
 RASTER_EXT = {".png", ".tif", ".tiff", ".bmp", ".jpg", ".jpeg", ".webp", ".avif"} | HEIF_EXT
 SOURCE_EXT = RASTER_EXT | {".pdf"}
 SOURCE_KINDS = "PDF, PNG, JPEG, TIFF, BMP, WebP, HEIC"
@@ -234,6 +236,39 @@ def _draw_grid_m(vis: np.ndarray, left_m: float, top_m: float, px_per_m: float, 
     return vis
 
 
+def _colour_mask(ws, page: str, box, colour: str, tol: float) -> np.ndarray:
+    """255 where the page (in colour) is within tol (CIELAB distance) of colour, inside box."""
+    p = ws.page(page)
+    img = cv2.imread(str(ws.pj.root / (p.get("norm") or p["raw"])), cv2.IMREAD_COLOR)
+    if img is None:
+        raise ToolError(f"cannot read page {page} in colour")
+    if colour.strip().lower() == "auto":
+        colour = _wall_colour(img)
+    c = colour.strip().lstrip("#")
+    if len(c) != 6:
+        raise ToolError(f"wall_color must be #rrggbb, got {colour!r}")
+    x0, y0, x1, y1 = box
+    lab = cv2.cvtColor(img[y0:y1, x0:x1], cv2.COLOR_BGR2LAB).astype(np.float32)
+    ref = cv2.cvtColor(np.array([[[int(c[4:6], 16), int(c[2:4], 16), int(c[0:2], 16)]]], np.uint8), cv2.COLOR_BGR2LAB).astype(np.float32)[
+        0, 0
+    ]
+    # OpenCV's 8-bit Lab: L scaled to 0..255, a/b offset by 128; bring L back to 0..100
+    d = np.sqrt(((lab[..., 0] - ref[0]) * 100 / 255) ** 2 + (lab[..., 1] - ref[1]) ** 2 + (lab[..., 2] - ref[2]) ** 2)
+    return ((d <= tol) * 255).astype(np.uint8)
+
+
+def _wall_colour(img: np.ndarray) -> str:
+    """The walls' fill on a coloured plan: the most common dark colour (walls are the largest dark
+    area; furniture, text and plants are smaller or lighter). #rrggbb."""
+    q = (img // 16).reshape(-1, 3)
+    dark = q[q.mean(axis=1) < 10]
+    if not len(dark):
+        return "#000000"
+    vals, counts = np.unique(dark, axis=0, return_counts=True)
+    b, g, r = (int(v) * 16 + 8 for v in vals[int(np.argmax(counts))])
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
 def _binarize(gray: np.ndarray) -> np.ndarray:
     g = cv2.GaussianBlur(gray, (3, 3), 0)
     _, bw = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
@@ -332,6 +367,8 @@ def guess_kind(path: Path) -> str | None:
         return "plan"
     if ext not in RASTER_EXT:
         return None
+    if PLAN_NAME.search(path.stem):  # a coloured estate-agent plan looks like a photo to looks_like_plan
+        return "plan"
     img = cv2.imread(str(path), cv2.IMREAD_REDUCED_COLOR_2) if ext not in HEIF_EXT else None
     if img is None:
         img = _read_image(path)
@@ -1108,7 +1145,9 @@ def calibrate_scale(pj: Project, page: str, p1: list[float], p2: list[float], me
         if group:
             med = float(np.median([c["px_per_m"] for c in group]))
             good = [c["px_per_m"] for c in group if abs(c["px_per_m"] - med) / med < 0.02]
-            scales[ax] = float(np.mean(good))
+            # none agree within 2 % (e.g. two that differ by 5 %: each is 2.5 % off their median):
+            # take the median, and the per-calibration lines below flag the disagreement
+            scales[ax] = float(np.mean(good)) if good else med
     scales.setdefault("x", scales.get("y"))
     scales.setdefault("y", scales.get("x"))
     p["px_per_m_x"], p["px_per_m_y"] = scales["x"], scales["y"]
@@ -1326,15 +1365,23 @@ def detect_walls(
     fill_gap_px: float = 0,
     merge_gap_px: float = 6,
     max_size: int = 1400,
+    wall_color: str = "",
+    color_tolerance: float = 18,
 ) -> ToolResult:
     """Wall candidates on a page: straight axis-aligned bands with their thickness, diagonal strokes,
     and gaps between collinear pieces (candidate doors and windows). Thin linework (dimensions,
     text, furniture) is removed by an opening of side min_thickness_px. For walls drawn as two thin
-    outlines with a hollow middle, set fill_gap_px a little above the thickest wall. Page px."""
+    outlines with a hollow middle, set fill_gap_px a little above the thickest wall. Page px.
+    Coloured plans (estate-agent plans with furniture, plants, lawn): give wall_color, the walls'
+    colour as #rrggbb, or "auto" for the most common dark colour), and only pixels within
+    color_tolerance (CIELAB) of it count as wall, so dark furniture and plants drop out."""
     ws = Sources(pj)
     img = ws.norm_image(page)
     x0, y0, x1, y1 = _crop_box(img, crop)
-    bw = _binarize(img[y0:y1, x0:x1])
+    if wall_color:
+        bw = _colour_mask(ws, page, (x0, y0, x1, y1), wall_color, color_tolerance)
+    else:
+        bw = _binarize(img[y0:y1, x0:x1])
     k, L, g = max(2, int(round(min_thickness_px))), int(min_length_px), int(round(fill_gap_px))
 
     def solid_for(orient: str) -> np.ndarray:
@@ -1474,7 +1521,8 @@ def detect_walls(
     m = (lambda v: f" = {v / s:.3f} m") if s else (lambda v: "")
     rows = [f"{len(out)} wall candidates (page px; o = h/v/d; a -> b along the centre line; t = thickness):"]
     for i, s_ in enumerate(out):
-        rows.append(f"  [{i}] {s_['o']} {s_['a']} -> {s_['b']} t={s_['t']}{m(s_['t']) if s_['t'] else ''} len={s_['len']}{m(s_['len'])}")
+        a_, b_ = ([round(float(v), 1) for v in s_[k]] for k in ("a", "b"))
+        rows.append(f"  [{i}] {s_['o']} {a_} -> {b_} t={s_['t']}{m(s_['t']) if s_['t'] else ''} len={s_['len']}{m(s_['len'])}")
     rows.append(f"{len(gaps)} gaps between collinear pieces (candidate openings, orange):")
     for j, gp in enumerate(gaps):
         rows.append(
@@ -1543,6 +1591,8 @@ def write_model(pj: Project, model: dict, message: str = "extraction") -> ToolRe
     change. For small fixes use update_element instead."""
     from torins_core.project import NoChange, ProjectError
 
+    notes = _fit_rooms_in(model)
+    notes += _scale_doubts(model)
     try:
         house = pj.save(model, message)
     except NoChange:
@@ -1550,7 +1600,78 @@ def write_model(pj: Project, model: dict, message: str = "extraction") -> ToolRe
     except (ProjectError, ValueError) as e:
         return ToolResult(f"model NOT saved, fix these:\n{e}", is_error=True)
     lines = ["saved"] + [f"  {lv.id}: {len(lv.walls)} walls, {len(lv.openings)} openings, {len(lv.rooms)} rooms" for lv in house.levels]
+    if notes:
+        lines += ["checks (rooms are fitted to the space their walls enclose):"] + notes
     return ToolResult("\n".join(lines))
+
+
+def _poly_area(poly) -> float:
+    return abs(sum(poly[i - 1][0] * poly[i][1] - poly[i][0] * poly[i - 1][1] for i in range(len(poly)))) / 2
+
+
+def _fit_rooms_in(model: dict, level_id: str | None = None) -> list[str]:
+    """Snap every room polygon of the model (or one level) to the space its walls enclose, in place.
+    Returns one line per room that changed noticeably (area before -> after)."""
+    from torins_core.rooms import fit, unclaimed
+
+    notes = []
+    for lv in model.get("levels", []):
+        if level_id and lv.get("id") != level_id:
+            continue
+        try:
+            fitted = fit(lv)
+        except Exception:  # a broken wall set: leave the rooms as drawn
+            continue
+        for r in lv.get("rooms", []):
+            f = fitted.get(r["id"])
+            if not f or f["how"] == "kept":
+                continue
+            a0, a1 = _poly_area(r["polygon"]), _poly_area(f["polygon"])
+            r["polygon"] = f["polygon"]
+            if abs(a1 - a0) > max(0.3, 0.05 * a1):
+                share = " (shares its space with another room: clipped to it)" if f["how"] == "clipped" else ""
+                notes.append(f"  {r['id']} {r.get('name', '')!r}: {a0:.1f} -> {a1:.1f} m2{share}")
+        empty = unclaimed(lv, fitted)
+        if empty:
+            notes.append(
+                f"  {lv.get('id')}: enclosed space(s) with no room: {', '.join(f'{a} m2' for a in empty)} (a room not drawn, or a wall in the wrong place?)"
+            )
+    return notes
+
+
+def _scale_doubts(model: dict) -> list[str]:
+    """Signs that a plan's scale is off (plans without dimensions are scaled by assumption): doors
+    are 0.75-1.1 m wide almost everywhere, walls 0.1-0.5 m thick, a storey 2.3-3.2 m high."""
+    import statistics
+
+    out = []
+    doors = [o["width"] for lv in model.get("levels", []) for o in lv.get("openings", []) if o.get("type") == "door"]
+    if len(doors) >= 3:
+        d = statistics.median(doors)
+        if not 0.7 <= d <= 1.15:
+            out.append(
+                f"  SCALE? the median door is {d:.2f} m wide (usually 0.80-1.01 m): if the plan has no dimensions, re-scale by {0.885 / d:.2f}"
+            )
+    walls = [w["thickness"] for lv in model.get("levels", []) for w in lv.get("walls", []) if w.get("thickness")]
+    if len(walls) >= 4:
+        t = statistics.median(walls)
+        if not 0.08 <= t <= 0.55:
+            out.append(f"  SCALE? the median wall is {t:.2f} m thick (usually 0.11-0.40 m)")
+    return out
+
+
+def fit_rooms(pj: Project, level_id: str = "") -> ToolResult:
+    """Snap room polygons to the walls: each room becomes the space its walls enclose (rooms
+    sharing one open space are clipped to it; terraces and rooms in no enclosed space stay as
+    drawn). write_model does this by itself; use this after moving walls by other means."""
+    from torins_core.edit import _save
+
+    m = pj.load()
+    notes = _fit_rooms_in(m, level_id or None)
+    if not notes:
+        return ToolResult("every room already fits its walls")
+    _save(pj, m, "Fit rooms to the walls")
+    return ToolResult("fitted:\n" + "\n".join(notes))
 
 
 def read_model(pj: Project) -> ToolResult:
@@ -2144,6 +2265,10 @@ def triangulate(pj: Project, photo_a: str, px_a: list[float], photo_b: str, px_b
 
 GUIDE = """\
 Extracting a house from its plans and photos (all local; the files stay in the house folder).
+Build first, refine later: get walls into the model within the first minutes (write_model), then
+correct them against the plan and photos. Look at pages and photos with view_page / view_photo
+(they read every format, AVIF and HEIC too), not by opening the files; everything needed is in
+these tools, so do not write image-analysis scripts or install packages.
 
 1. add_sources with the plan PDFs/scans and the photos (a file that is already there is skipped);
    look at the contact sheets. classify_source every page and photo: pages as floor_plan (with
@@ -2156,14 +2281,23 @@ Extracting a house from its plans and photos (all local; the files stay in the h
    normalize_page each floor plan so all levels share one orientation (same facade the same way).
 3. calibrate_scale with dimension lines along both axes (the dimensions are the truth; German
    plans write 3,51⁵ = 3.515 m, 36⁵ = 0.365 m). The scale should be a standard one (1:50, 1:100).
+   NO DIMENSIONS (estate-agent plans, sketches): assume one, at once, and move on. Measure an
+   interior door opening on view_page (calibrate_scale across it, 0.885 m), or a bed's length
+   (2.00 m), a bathtub (1.70 m), a garage's width (3.0 m). Check with a second object; then write
+   the model. write_model warns when door widths or wall thicknesses say the scale is off, and
+   note the assumption (meta.notes). A coloured plan may arrive as a photo: set_source_kind.
 4. set_origin on every level page at the same physical corner, with its level_id. The page then
    has a standard sheet (made by itself, kept in step with scale and origin): the drawing in the
    house frame at 100 px per metre, the same grid for all levels. view_page with standard=true
    shows it with a grid in metres, a quick check that the levels sit on each other.
 5. Read walls: view_page crops (grid = page px), profile across walls for faces and thickness,
    detect_walls for candidates, convert px -> m. Exterior 36.5/30/24 cm, interior 17.5/11.5 cm.
+   A coloured plan (furniture, plants, lawn drawn in): detect_walls with wall_color="auto" (or the
+   walls' #rrggbb) so only the wall fill counts.
 6. write_model with the complete model (walls as centre lines + thickness, openings on walls,
-   rooms as polygons; levels share one frame). Check every level with overlay_plan and fix what
+   rooms as polygons; levels share one frame). Rooms are fitted to the space their walls enclose
+   (a rough polygon inside the right walls is enough); it reports enclosed spaces with no room,
+   usually a wall in the wrong place. Check every level with overlay_plan and fix what
    does not sit on the ink (update_element, move_wall_point). The user sees the overlay live
    and can drag wall corners there too.
 7. Heights from sections; roofs with add_roof; stairs with add_stair + fit_stair_well.
@@ -2207,6 +2341,7 @@ EXTRACT_TOOLS = {
         overlay_plan,
         write_model,
         read_model,
+        fit_rooms,
         move_wall_point,
         view_photo,
         calibrate_photo,

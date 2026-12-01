@@ -202,9 +202,13 @@ def still(
 
 
 def model_hash(pj: Project) -> str:
+    """The key of a bake: the model and the geometry code that builds it (a bake made by an older
+    build of the same model has the old shapes in its GLB)."""
     import hashlib
 
-    return hashlib.sha1(pj.path.read_bytes()).hexdigest()[:16]
+    from torins_core.geometry import GEOMETRY_VERSION
+
+    return hashlib.sha1(pj.path.read_bytes() + f"geometry {GEOMETRY_VERSION}".encode()).hexdigest()[:16]
 
 
 def bake_dir(pj: Project) -> Path:
