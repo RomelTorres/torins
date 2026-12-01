@@ -5,12 +5,23 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-import pymupdf
 import pytest
 
 from torins_core.extract import EXTRACT_TOOLS
 from torins_core.project import Project
 from torins_core.tools import run_tool
+
+
+def image_pdf(png, dest, dpi: int) -> None:
+    """A one-page PDF holding the PNG losslessly, at dpi (one image px per 1/dpi inch)."""
+    from fpdf import FPDF
+
+    h, w = cv2.imread(str(png)).shape[:2]
+    pdf = FPDF(unit="pt")
+    pdf.add_page(format=(w * 72 / dpi, h * 72 / dpi))
+    pdf.image(str(png), 0, 0, w * 72 / dpi, h * 72 / dpi)
+    pdf.output(str(dest))
+
 
 EX = Path(__file__).resolve().parents[3] / "examples" / "simple_house.json"
 ORG = (200, 1000)  # page px of model (0, 0); 100 px per metre
@@ -41,10 +52,7 @@ def pj(tmp_path):
     cv2.rectangle(img, (1180, 700), (1220, 800), (235, 245, 250), -1)  # door gap, y 2..3 m
     png = tmp_path / "plan.png"
     cv2.imwrite(str(png), img)
-    doc = pymupdf.open()
-    page = doc.new_page(width=1600 * 72 / 200, height=1200 * 72 / 200)  # 200 dpi: one image px per page px
-    page.insert_image(page.rect, filename=str(png))
-    doc.save(tmp_path / "plans.pdf")
+    image_pdf(png, tmp_path / "plans.pdf", dpi=200)
     run(p, "add_sources", paths=[str(tmp_path / "plans.pdf")])
     run(p, "normalize_page", page="d0p1", deskew=False)
     run(p, "calibrate_scale", page="d0p1", p1=[200, 1100], p2=[1200, 1100], meters=10)

@@ -62,7 +62,7 @@ link to the app.
 - **Renderer:** React UI. No Node access; everything goes through the preload IPC contract.
   TypeScript types are generated from the JSON Schema.
 - **Core (Python, from housegen):** schema, validated edit tools, extraction tools (OpenCV,
-  PyMuPDF), geometry generation, MCP server. It runs as a long-lived sidecar, warm on startup.
+  pypdfium2), geometry generation, MCP server. It runs as a long-lived sidecar, warm on startup.
   Python is bundled with `uv`.
 - **Blender worker (optional):** a warm headless Blender that takes render jobs over a socket.
   Without Blender installed, everything except photoreal renders still works.
@@ -571,7 +571,7 @@ world and can be laid over each other.
   from the core, which replaces the line drawing in `Sources.tsx` and the cv2 drawing in
   `overlay_plan`: one renderer for the app, the agents and the exports.
 - **Agent tools:** `classify_source`, `standardize_page`, `rectify_page`, `list_drawings`,
-  `view_drawing` (the SVG rasterised with PyMuPDF), `add_drawing`.
+  `view_drawing` (the SVG as a PDF with fpdf2, rasterised with pypdfium2), `add_drawing`.
 
 **Steps:** S3a standard sheets, classification and history of sources · S3b plans, the Drawings
 view, keep / reload / export · S3c sections, elevations, dimension chains, "how sure", facades

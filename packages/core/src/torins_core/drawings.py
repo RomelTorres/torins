@@ -69,7 +69,7 @@ svg.torins-drawing { background: #fff; }
 """
 
 
-# The same style as presentation attributes: MuPDF (PNG / PDF output) ignores <style>, and CSS in
+# The same style as presentation attributes: the PDF / PNG output (fpdf2) ignores <style>, and CSS in
 # the app still overrides attributes (for the dark theme).
 ATTRS = {
     "paper": {"fill": "#fff"},
@@ -772,24 +772,47 @@ def svg_of(pj: Project, any_id: str) -> str:
     return saved_svg(pj, any_id) if any_id.startswith("kept-") else render_id(pj, any_id)[0]
 
 
-def to_pdf(svgs: list[str]) -> bytes:
-    """Vector PDF, one page per sheet."""
-    import pymupdf
+def _for_pdf(svg: str) -> str:
+    """The SVG as fpdf2 takes it: presentation attributes only (the <style> block repeats them), no empty paths, and
+    no fill on a <tspan> (fpdf2 cannot colour part of a text; the area line prints black)."""
+    svg = re.sub(r"<style>.*?</style>", "", svg, flags=re.S)
+    svg = re.sub(r"<path\b[^>]*\bd=\"\s*\"[^>]*/>", "", svg)  # empty paths (nothing to draw; fpdf2 rejects them)
+    return re.sub(r"(<tspan\b[^>]*?)\s+fill=\"[^\"]*\"", r"\1", svg)
 
-    out = pymupdf.open()
+
+def to_pdf(svgs: list[str]) -> bytes:
+    """Vector PDF, one page per sheet (fpdf2)."""
+    import warnings
+
+    from fpdf import FPDF
+    from fpdf.svg import SVGObject
+
+    pdf = FPDF(unit="pt")
+    pdf.set_creator("Torins")
     for svg in svgs:
-        src = pymupdf.open(stream=svg.encode("utf-8"), filetype="svg")
-        out.insert_pdf(pymupdf.open("pdf", src.convert_to_pdf()))
-    return out.tobytes()
+        with warnings.catch_warnings():  # fpdf2 warns about attributes it ignores (data-*, class)
+            warnings.simplefilter("ignore")
+            o = SVGObject(_for_pdf(svg))
+            pdf.add_page(format=(o.width, o.height))
+            o.draw_to_page(pdf)
+    return bytes(pdf.output())
 
 
 def to_png(svg: str, max_size: int = 1600) -> bytes:
-    import pymupdf
+    """The sheet as a PNG, max_size px on its long side: the PDF page rasterised (pypdfium2)."""
+    import io
 
-    doc = pymupdf.open(stream=svg.encode("utf-8"), filetype="svg")
-    page = doc[0]
-    zoom = max_size / max(page.rect.width, page.rect.height)
-    return page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).tobytes("png")
+    import pypdfium2 as pdfium
+
+    doc = pdfium.PdfDocument(to_pdf([svg]))
+    try:
+        page = doc[0]
+        img = page.render(scale=max_size / max(page.get_size()), fill_color=(255, 255, 255, 255)).to_pil().convert("RGB")
+    finally:
+        doc.close()
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
 
 
 def export(pj: Project, ids: list[str], dest: str | Path, fmt: str = "pdf") -> list[Path]:

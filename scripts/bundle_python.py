@@ -106,7 +106,7 @@ def main() -> int:
         run(
             py,
             "-c",
-            "import torins_core, manifold3d, cv2, pymupdf; print('torins_core ok', torins_core.__file__)",
+            "import torins_core, manifold3d, cv2, pypdfium2, fpdf; print('torins_core ok', torins_core.__file__)",
             capture=True,
         )
     )

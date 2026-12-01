@@ -7,6 +7,7 @@ license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "dulwich>=1.2.22",
+    "fpdf2>=2.8",
     "manifold3d>=3.5.5",
     "mcp>=2.3",
     "numpy>=2.5.5",
@@ -14,7 +15,7 @@ dependencies = [
     "pillow>=13.0.0",
     "pillow-heif>=1.9.0",
     "pydantic>=2.8",
-    "pymupdf>=1.24,<2",  # 2.x pulls in onnxruntime (layout AI), which Torins does not use
+    "pypdfium2>=4.30",
 ]
 
 [project.scripts]

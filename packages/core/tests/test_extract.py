@@ -4,12 +4,23 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-import pymupdf
 import pytest
 
 from torins_core.extract import EXTRACT_TOOLS, Sources, _project, camera_dict
 from torins_core.project import Project
 from torins_core.tools import run_tool
+
+
+def image_pdf(png, dest, dpi: int) -> None:
+    """A one-page PDF holding the PNG losslessly, at dpi (one image px per 1/dpi inch)."""
+    from fpdf import FPDF
+
+    h, w = cv2.imread(str(png)).shape[:2]
+    pdf = FPDF(unit="pt")
+    pdf.add_page(format=(w * 72 / dpi, h * 72 / dpi))
+    pdf.image(str(png), 0, 0, w * 72 / dpi, h * 72 / dpi)
+    pdf.output(str(dest))
+
 
 EX = Path(__file__).resolve().parents[3] / "examples" / "simple_house.json"
 
@@ -48,10 +59,7 @@ def test_plan_page_scale_origin_and_overlay(pj, tmp_path):
         cv2.line(img, a, b, 0, max(2, int(w.get("thickness", 0.24) * 100)))
     png = tmp_path / "plan.png"
     cv2.imwrite(str(png), img)
-    doc = pymupdf.open()
-    page = doc.new_page(width=1600 * 72 / 100, height=1200 * 72 / 100)
-    page.insert_image(page.rect, filename=str(png))
-    doc.save(tmp_path / "plans.pdf")
+    image_pdf(png, tmp_path / "plans.pdf", dpi=100)
 
     r = run(pj, "add_sources", paths=[str(tmp_path / "plans.pdf")])
     assert "d0p1" in r.text and r.images

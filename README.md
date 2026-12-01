@@ -141,7 +141,8 @@ To build from source or contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
 Materials and skies: [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com)
 (CC0). Geometry: [manifold](https://github.com/elalish/manifold). Path tracing:
 [three-gpu-pathtracer](https://github.com/gkjohnson/three-gpu-pathtracer). PDF pages:
-[PyMuPDF](https://pymupdf.readthedocs.io).
+[pypdfium2](https://github.com/pypdfium2-team/pypdfium2) (PDFium). Drawings as PDF:
+[fpdf2](https://github.com/py-pdf/fpdf2).
 
 ## License
 

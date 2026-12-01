@@ -4,7 +4,7 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-import pymupdf
+import pypdfium2
 import pytest
 
 from torins_core import drawings as D
@@ -100,7 +100,7 @@ def test_view_add_keep_and_export(pj, tmp_path):
     assert any("Keep a copy" in c["message"] for c in pj.log(10))
     # export: one PDF with a page per sheet, or SVG files
     out = D.export(pj, [did, kept["id"]], tmp_path, "pdf")
-    assert pymupdf.open(out[0]).page_count == 2
+    assert len(pypdfium2.PdfDocument(out[0])) == 2
     svgs = D.export(pj, [did], tmp_path / "svg", "svg")
     assert re.search(r"Scale 1:50", svgs[0].read_text(encoding="utf-8"))
 

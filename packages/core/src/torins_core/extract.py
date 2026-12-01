@@ -496,9 +496,29 @@ def _std_key(ws: Sources, p: dict) -> str:
     return _key(_norm_key(ws, p), p["px_per_m_x"], p["px_per_m_y"], p["origin_px"], STD_PX_PER_M)
 
 
+def _pdf_open(path: Path):
+    """A PDF document (pypdfium2): len() pages, [i] a page."""
+    import pypdfium2 as pdfium
+
+    return pdfium.PdfDocument(path)
+
+
 def _pdf_page(pg, dpi: int) -> np.ndarray:
-    pix = pg.get_pixmap(dpi=dpi)
-    return cv2.cvtColor(np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n), cv2.COLOR_RGB2BGR)
+    """A PDF page rasterised at dpi, as a BGR image."""
+    bmp = pg.render(scale=dpi / 72, fill_color=(255, 255, 255, 255))  # pdfium's native order: BGR(x)
+    a = bmp.to_numpy()
+    if a.ndim == 2:
+        return cv2.cvtColor(a, cv2.COLOR_GRAY2BGR)
+    a = np.ascontiguousarray(a[..., :3])
+    return a[..., ::-1].copy() if bmp.mode.startswith("RGB") else a
+
+
+def _pdf_text(pg) -> str:
+    tp = pg.get_textpage()
+    try:
+        return tp.get_text_range()
+    finally:
+        tp.close()
 
 
 def _original_page(ws: Sources, pid: str, pdfs: dict | None = None) -> np.ndarray:
@@ -509,11 +529,9 @@ def _original_page(ws: Sources, pid: str, pdfs: dict | None = None) -> np.ndarra
     if not src.is_file():
         raise ToolError(f"the original {d['file']} of {pid} is missing")
     if src.suffix.lower() == ".pdf":
-        import pymupdf
-
         pdfs = {} if pdfs is None else pdfs
         if d["file"] not in pdfs:
-            pdfs[d["file"]] = pymupdf.open(src)
+            pdfs[d["file"]] = _pdf_open(src)
         return _pdf_page(pdfs[d["file"]][p["index"] - 1], p.get("dpi") or 200)
     img = _read_image(src)
     if img is None:
@@ -757,10 +775,11 @@ def _new_scan(ws: Sources, rel: str, sha: str, img: np.ndarray) -> str:
 
 def _pdf_units(path: Path) -> int:
     try:
-        import pymupdf
-
-        with pymupdf.open(path) as doc:
-            return max(1, doc.page_count)
+        doc = _pdf_open(path)
+        try:
+            return max(1, len(doc))
+        finally:
+            doc.close()
     except Exception:
         return 1
 
@@ -811,25 +830,25 @@ def add_sources_progress(
             if ext == ".pdf":
                 if k == "photo":
                     raise ToolError("a PDF cannot be a photo")
-                import pymupdf
-
                 try:
-                    doc = pymupdf.open(src)
+                    doc = _pdf_open(src)
                 except Exception as e:
-                    raise ToolError(f"cannot open the PDF ({e})") from e
-                if doc.needs_pass or not doc.page_count:
-                    raise ToolError("the PDF is locked with a password" if doc.needs_pass else "the PDF has no pages")
+                    locked = "password" in str(e).lower()
+                    raise ToolError("the PDF is locked with a password" if locked else f"cannot open the PDF ({e})") from e
+                n_pages = len(doc)
+                if not n_pages:
+                    raise ToolError("the PDF has no pages")
                 rel = _store(pj, src, sha, "plans")
                 di = ws.take("doc")
-                text_layer = any(pg.get_text().strip() for pg in doc)
-                ws.state["documents"].append({"id": f"d{di}", "file": rel, "sha1": sha, "pages": doc.page_count, "text_layer": text_layer})
+                text_layer = any(_pdf_text(pg).strip() for pg in doc)
+                ws.state["documents"].append({"id": f"d{di}", "file": rel, "sha1": sha, "pages": n_pages, "text_layer": text_layer})
                 for i, pg in enumerate(doc):
                     pid = f"d{di}p{i + 1}"
                     ws.state["pages"][pid] = {"doc": di, "index": i + 1, "raw": f"extraction/pages/{pid}.png", "dpi": dpi}
                     sheets.append((pid, _fit(_write_raw(ws, pid, _pdf_page(pg, dpi)), 320)[0]))
                     step(f"{name} page {i + 1}")
                     left -= 1
-                lines.append(f"d{di}: {src.name} - {_count(doc.page_count, 'page')} (d{di}p1 ... d{di}p{doc.page_count})")
+                lines.append(f"d{di}: {src.name} - {_count(n_pages, 'page')} (d{di}p1 ... d{di}p{n_pages})")
                 known[sha] = f"d{di} ({name})"
                 plans += 1
             else:
