@@ -176,14 +176,19 @@ try {
   // only points where the viewer itself sees a wall first (not the roof or a window in front of it)
   const onWall = await page.evaluate(([pts, w, h]) => pts.filter(([x, y]) => window.__viewer.pickScreen(((x + 1) / 2) * w, ((1 - y) / 2) * h)?.kind === "wall"), [targets, box.width, box.height]);
   let selected = "";
-  for (const [x, y] of onWall.length ? onWall : targets) {
+  // two passes: a slow machine may still be settling the first frames when the first clicks land
+  for (const [x, y] of [...(onWall.length ? onWall : targets), ...(onWall.length ? onWall : targets).slice(0, 3)]) {
+    if (selected === "wall") break;
     await page.mouse.click(box.x + ((x + 1) / 2) * box.width, box.y + ((1 - y) / 2) * box.height);
     // a slow machine (CI's software GL) can take seconds to pick and show the inspector
     await page.waitForFunction(() => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-kind") === "wall", null, { timeout: 3000 }).catch(() => {});
     selected = await page.locator(tid("inspector")).getAttribute("data-kind", { timeout: 500 }).catch(() => "");
     if (selected === "wall") break;
   }
-  if (selected !== "wall") fail(`could not select a wall by clicking (got: ${selected || "nothing"})`);
+  if (selected !== "wall") {
+    const seen = await page.evaluate(([pts, w, h]) => pts.slice(0, 6).map(([x, y]) => window.__viewer.pickScreen(((x + 1) / 2) * w, ((1 - y) / 2) * h)?.kind ?? "-"), [targets, box.width, box.height]);
+    fail(`could not select a wall by clicking (got: ${selected || "nothing"}; ${targets.length} targets, ${onWall.length} on a wall; under the first: ${seen.join(",")}; view ${Math.round(box.width)}x${Math.round(box.height)})`);
+  }
   const label = await page.locator(".inspector-name").innerText();
   if (!/wall/i.test(label) || /\bw\d/.test(label)) fail(`the selection should be named in plain words, got "${label}"`);
   console.log("selected:", label);
