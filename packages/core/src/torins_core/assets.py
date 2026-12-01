@@ -345,7 +345,7 @@ def _score(q: set[str], name: str, tags: list[str]) -> float:
     return hits / max(len(q), 1)
 
 
-def search(query: str, kind: str = "", limit: int = 10, online: bool = True) -> list[dict]:
+def search(query: str, kind: str = "", limit: int = 10, online: bool = True, keep_score: bool = False) -> list[dict]:
     """Materials matching the words: the starter set first, then what is cached, then Poly Haven and
     ambientCG online. Each: id, name, kind, size_m, here (no download needed), credit."""
     q = _words(query) | ({kind} if kind else set())
@@ -362,6 +362,7 @@ def search(query: str, kind: str = "", limit: int = 10, online: bool = True) -> 
             "size_m": size,
             "here": here,
             "score": s + (0.3 if here else 0) - 0.01 * source_rank,
+            "words": s,  # how well the words match, without the built-in bonus
         }
 
     for aid, k in STARTER.items():
@@ -379,7 +380,7 @@ def search(query: str, kind: str = "", limit: int = 10, online: bool = True) -> 
         for d in (root / "materials").glob("*/*/meta.json"):
             m = json.loads(d.read_text(encoding="utf-8"))
             add(m["id"], m.get("name", ""), m.get("tags", []) + m.get("categories", []), m.get("size_m"), True, 1)
-    if online and len(seen) < limit:
+    if online:  # always: a built-in material that merely matches the words is not always the best
         try:
             for aid, info in _catalog("polyhaven").items():
                 dims = info.get("dimensions") or [1000, 1000]
@@ -409,8 +410,10 @@ def search(query: str, kind: str = "", limit: int = 10, online: bool = True) -> 
         except Exception:
             pass
     out = sorted(seen.values(), key=lambda x: -x["score"])[:limit]
-    for x in out:
-        x.pop("score")
+    if not keep_score:
+        for x in out:
+            x.pop("score")
+            x.pop("words")
     return out
 
 
@@ -428,12 +431,19 @@ def thumbnail(asset_id: str, size: int = 256) -> bytes | None:
             img = cv2.resize(img, (size, size), interpolation=cv2.INTER_AREA)
             return cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
     src, aid = parse(asset_id)
+    f = cache_dir() / "thumbs" / src / f"{aid}-{size}"  # kept: matching and search sheets reuse them
+    if f.exists():
+        return f.read_bytes()
     try:
         if src == "polyhaven":
-            return _get(f"https://cdn.polyhaven.com/asset_img/thumbs/{aid}.png?width={size}&height={size}", 20)
-        return _get(f"https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/256-JPG-242424/{aid}.jpg", 20)
+            data = _get(f"https://cdn.polyhaven.com/asset_img/thumbs/{aid}.png?width={size}&height={size}", 20)
+        else:  # a rendered ball (similar.prepare takes its middle)
+            data = _get(f"https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/256-JPG-242424/{aid}.jpg", 20)
     except Exception:
         return None
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(data)
+    return data
 
 
 # ------------------------------------------------------------------------------ furniture models

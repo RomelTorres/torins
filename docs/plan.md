@@ -217,6 +217,12 @@ schema has `Material.texture` and `texture_scale_m`, unused so far.
 - **Agents:** MCP tools `search_materials(query, kind)` (starter set first, then the online
   catalogues, with thumbnails as images) and `use_material(id, …)` that adds it to the house;
   `paint_room` / `set_wall_finish` take its id. "Make the floor oak" picks a real oak.
+  `match_material(photo, crop, query)` ranks up to 36 candidates (built in, Poly Haven, ambientCG)
+  by how a photo patch looks: CIELAB colour and pattern (gradient directions, local binary
+  patterns, edge density at three scales, compared across neighbouring scales and turned to the
+  strongest direction). Pattern leads, colour decides between near-equal patterns, and the
+  patch's average colour comes back for `match_color`. No learned model; an image-embedding
+  matcher could come later if this one is not good enough.
 - **The real house:** `rectify_facade` already straightens a wall out of a calibrated photo. A
   clean, evenly lit crop of it becomes a house-specific texture (`house:<name>`, stored in the
   house, colour-balanced against the photo): the actual brick. Light and shadow in the photo come

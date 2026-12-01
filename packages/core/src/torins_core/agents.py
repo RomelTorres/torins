@@ -32,6 +32,9 @@ How to work:
 - For a new colour or finish, call upsert_material first, with a descriptive id (paint_sage_green,
   oak_parquet, terrazzo_grey) and realistic values: hex colour, roughness, and a pattern with real
   sizes for wood, tiles or bricks.
+- Real (scanned) materials: search_materials by words, then use_material. When a photo shows the
+  surface (facade brick, render, roof tiles), use match_material with a crop of just that surface:
+  it ranks materials by how alike they look and gives the photo's colour for match_color.
 - Furniture: pick the kind, a realistic size and a material. Put it at the clicked point when there
   is one; otherwise leave position out so it goes against the nearest wall.
 - Coordinates are metres: x east, y north, z up. rotation_deg 0 = the front faces south.

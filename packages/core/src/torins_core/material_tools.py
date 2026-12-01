@@ -170,4 +170,72 @@ def use_model(pj: Project, furniture_id: str, model: str, real_size: bool = True
     return ToolResult(f"{furniture_id}: {info.get('name') or model}, {sz} m. Credit: {info.get('credit', 'Poly Haven (CC0)')}")
 
 
-MATERIAL_TOOLS = {f.__name__: f for f in (search_materials, use_material, search_furniture, use_model)}
+def match_material(pj: Project, photo: str, crop: list[float], query: str, kind: str = "", limit: int = 6) -> ToolResult:
+    """Find the real materials that look most like a surface in a photo: crop [x0, y0, x1, y1] (photo
+    pixels, as view_photo shows them) is a patch of only that surface (brick, render, roof tiles,
+    paving; no window, sky or shadow edge in it), query says what it is ("brick", "white render",
+    "grey concrete roof tiles"). Up to 36 candidates (built in, Poly Haven, ambientCG) are compared
+    by colour and pattern; returns the best with a picture (the photo patch first, then the
+    matches, numbered) and the patch's average colour: give the chosen id to use_material, with
+    match_color set to that colour to take on the photo's exact shade."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import cv2
+
+    from torins_core import similar
+    from torins_core.extract import Sources, _crop_box
+
+    if not query.strip():
+        raise ToolError('say what the surface is, e.g. query="red brick"')
+    img = Sources(pj).photo_image(photo)
+    x0, y0, x1, y1 = _crop_box(img, crop)
+    patch = img[y0:y1, x0:x1]
+    if min(patch.shape[:2]) < 24:
+        raise ToolError(f"the crop is {x1 - x0}x{y1 - y0} px: give a patch of at least 24x24 px of the surface")
+    pool = assets.search(query, kind, 36, keep_score=True)
+    if pool:  # only the ones that match the words about as well as the best: "red clay roof tiles"
+        top = max(h["words"] for h in pool)  # should not bring in every red brick
+        pool = [h for h in pool if h["words"] >= top * 0.75 - 1e-9]  # at most a quarter of the words missing
+    if not pool:
+        raise ToolError(f"no material matches {query!r}; try other words (brick, plaster, render, tiles, wood ...)")
+
+    def thumb(h):
+        data = assets.thumbnail(h["id"], 256)
+        im = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) if data else None
+        return h["id"], im
+
+    with ThreadPoolExecutor(8) as ex:
+        pics = {cid: im for cid, im in ex.map(thumb, pool) if im is not None}
+    if not pics:
+        raise ToolError("could not get any material pictures (offline?); search_materials lists the built-in ones")
+    # online thumbnails (Poly Haven and ambientCG) are the material on a ball; local ones are flat
+    spheres = {cid for cid in pics if not assets.material_dir(cid)}
+    ranked = similar.rank(patch, pics, spheres)[: max(1, min(int(limit), 12))]
+    info = {h["id"]: h for h in pool}
+    avg = similar.mean_hex(patch)
+    lines = [f"Photo patch {photo} ({x0},{y0},{x1},{y1}), average colour {avg}. Closest first:"]
+    for i, r in enumerate(ranked, 1):
+        h = info[r["id"]]
+        size = h.get("size_m")
+        sz = f"{size[0]:g} x {size[1]:g} m" if size else "size unknown"
+        lines.append(
+            f"{i}. {r['id']}: {h['name']} ({sz}{', built in' if h['here'] else ', downloads on use'}; "
+            f"colour {r['colour_rank']}, pattern {r['pattern_rank']} of {len(pics)})"
+        )
+    lines.append(
+        f'Picture: the photo patch, then the matches in order. Use one with use_material(texture=..., match_color="{avg}"); '
+        "check the pattern yourself: the ranking is by measurement, not by eye."
+    )
+    tiles = [similar.prepare(patch)] + [similar.prepare(pics[r["id"]], r["id"] in spheres) for r in ranked]
+    cols = min(4, len(tiles))
+    rows = (len(tiles) + cols - 1) // cols
+    t = 192
+    sheet = np.full((rows * (t + 20), cols * (t + 8), 3), 255, np.uint8)
+    for i, tile in enumerate(tiles):
+        y, x = (i // cols) * (t + 20), (i % cols) * (t + 8)
+        sheet[y + 16 : y + 16 + t, x + 4 : x + 4 + t] = cv2.resize(tile, (t, t), interpolation=cv2.INTER_NEAREST)
+        cv2.putText(sheet, "photo" if i == 0 else str(i), (x + 6, y + 13), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 1)
+    return ToolResult("\n".join(lines), images=[Sources(pj).view("match", sheet, jpeg=True)])
+
+
+MATERIAL_TOOLS = {f.__name__: f for f in (search_materials, match_material, use_material, search_furniture, use_model)}
