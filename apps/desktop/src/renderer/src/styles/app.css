@@ -271,3 +271,4 @@
 .connect-code { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 12px; }
 .connect-code pre { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; border-radius: var(--r-1); background: var(--surface-2, #0001);
   border: 1px solid var(--line); font-size: var(--t-xs); overflow: auto; max-height: 220px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.banner-actions { margin-top: 8px; display: flex; gap: 8px; }

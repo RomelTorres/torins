@@ -83,6 +83,7 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
   const [mode, setMode] = useState<{ mode: "orbit" | "walk"; locked: boolean }>({ mode: "orbit", locked: false });
   const [cut, setCut] = useState("");
   const [roof, setRoof] = useState(true);
+  const [furniture, setFurniture] = useState(true);
   const [said, setSaid] = useState<string | null>(null);
   const [marking, setMarking] = useState(false);
   const [view, setView] = useState<View>("3d");
@@ -307,6 +308,9 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
       } else if (mod && e.key === "Enter") {
         e.preventDefault();
         sendSelection();
+      } else if ((e.key === "m" || e.key === "M") && !e.ctrlKey && !e.metaKey && !e.altKey && view === "3d" && !marking && mode.mode === "orbit") {
+        if (measure === false) startMeasuring();
+        else stopMeasuring();
       } else if (e.key === "Escape" && measure !== false) {
         if (measure) viewer.current?.clearMeasure();
         else stopMeasuring();
@@ -566,6 +570,8 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
                   )}
                   <Button variant="ghost" selected={roof} tip={t("tools.roof.tip")} testid="tool-roof"
                     onClick={() => { setRoof(!roof); viewer.current?.setRoof(!roof); }}>{t("tools.roof")}</Button>
+                  <Button variant="ghost" selected={furniture} tip={t("tools.furniture.tip")} testid="tool-furniture"
+                    onClick={() => { setFurniture(!furniture); viewer.current?.setFurniture(!furniture); }}>{t("tools.furniture")}</Button>
                   <span className="sep" />
                   <Menu align="start" trigger={<Button variant="ghost" icon={Eye} tip={t("tools.views.tip")} testid="tool-views">{t("tools.views")}</Button>}
                     items={VIEWS.map((v) => ({ label: t(`views.${v}`), onSelect: () => viewer.current?.viewFrom(v), testid: `view-${v}` }))} />
@@ -620,7 +626,14 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
                 <Button variant="primary" onClick={() => void restorePast()} testid="past-restore">{t("past.restore")}</Button>
               </div>
             )}
-            {invalid && <div className="banner err" data-testid="invalid">{t("invalid.title")}{app.details && <><br /><small>{invalid}</small></>}</div>}
+            {invalid && (
+              <div className="banner err" data-testid="invalid">
+                {t("invalid.title")}{app.details && <><br /><small>{invalid}</small></>}
+                <div className="banner-actions">
+                  <Button size="small" onClick={() => void sendToAgent(t("invalid.ask", { problem: invalid }))} testid="invalid-ask">{t("invalid.fix")}</Button>
+                </div>
+              </div>
+            )}
           </div>
           <AgentDock project={project.root} control={dock} height={panels.dock} chips={chips} autoAsk={autoAsk}
             onHeight={(dockH) => setPanels((p) => ({ ...p, dock: dockH }))} onHeightDone={(dockH) => setApp({ panels: { ...panels, dock: dockH } })} />
@@ -676,7 +689,7 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
 
       <Dialog open={help} onClose={() => setHelp(false)} title={t("help.title")} actions={<Button variant="primary" onClick={() => setHelp(false)}>{t("close")}</Button>}>
         <dl className="shortcuts">
-          {(["select", "walkTo", "move", "release", "undo", "send", "views", "panel", "home"] as const).map((k) => (
+          {(["select", "walkTo", "move", "measure", "release", "undo", "send", "views", "panel", "home"] as const).map((k) => (
             <div key={k}><dt>{t(`help.${k}`)}</dt><dd>{t(`help.${k}.keys`, { mod: MOD })}</dd></div>
           ))}
         </dl>

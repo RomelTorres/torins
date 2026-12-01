@@ -159,6 +159,7 @@ export class Viewer {
   private skyEquirect: THREE.Texture | null = null; // the sky as loaded: what the path tracer lights with
   private skyPmrem: THREE.Texture | null = null;
   showRoof = true;
+  showFurniture = true;
   cutLevel = "";
   walking = false;
 
@@ -805,6 +806,12 @@ export class Viewer {
     this.applyVisibility();
   }
 
+  setFurniture(on: boolean): void {
+    this.showFurniture = on;
+    this.applyVisibility();
+    this.wake();
+  }
+
   private applyVisibility(): void {
     if (!this.root) return;
     const cutZ = this.cutLevel ? (this.levels.get(this.cutLevel) ?? Infinity) : Infinity;
@@ -817,6 +824,7 @@ export class Viewer {
       if (k === "roof" || k === "panel") vis = this.showRoof && !this.cutLevel;
       else if (k === "ceiling") vis = this.showRoof && (z === undefined || z < cutZ);
       else if (z !== undefined && z > cutZ + 0.01) vis = false;
+      if (k === "furniture" && !this.showFurniture) vis = false;
       o.visible = vis;
     });
   }
