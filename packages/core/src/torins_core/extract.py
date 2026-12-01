@@ -36,11 +36,24 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-import cv2
 import numpy as np
 
 from torins_core.project import SOURCES, Project
 from torins_core.tools import ToolError, ToolResult
+
+
+class _LazyCv2:
+    """cv2, imported on first use: photo and page work is rare, and importing OpenCV costs ~10 ms
+    that the sidecar would otherwise pay at startup."""
+
+    def __getattr__(self, name: str):
+        import cv2
+
+        return getattr(cv2, name)
+
+
+cv2 = _LazyCv2()
+
 
 HEIF_EXT = {".heic", ".heif"}
 RASTER_EXT = {".png", ".tif", ".tiff", ".bmp", ".jpg", ".jpeg", ".webp"} | HEIF_EXT
@@ -488,7 +501,9 @@ def _write_raw(ws: Sources, pid: str, img: np.ndarray) -> np.ndarray:
     return img
 
 
-ROTATIONS = {0: None, 90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
+# cv2.ROTATE_90_CLOCKWISE, ROTATE_180, ROTATE_90_COUNTERCLOCKWISE as numbers: naming them here would
+# import OpenCV when this module loads, which the lazy cv2 above is there to avoid
+ROTATIONS = {0: None, 90: 0, 180: 1, 270: 2}
 
 
 def _skew_matrix(size: tuple[int, int], angle: float) -> np.ndarray:

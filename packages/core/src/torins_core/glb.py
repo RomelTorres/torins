@@ -37,10 +37,18 @@ def _world_uvs(soup: np.ndarray, nrm: np.ndarray) -> np.ndarray:
     roof: along the eaves, up the slope, so tile rows run along the eaves)."""
     flat = np.abs(nrm[:, 2]) > 0.999
     h = np.stack([-nrm[:, 1], nrm[:, 0], np.zeros(len(nrm))], axis=1)
-    ln = np.linalg.norm(h, axis=1, keepdims=True)
+    ln = np.sqrt(np.einsum("ij,ij->i", h, h))[:, None]
     h = np.where(ln < 1e-6, np.array([[1.0, 0.0, 0.0]]), h / np.where(ln < 1e-6, 1, ln))
-    up = np.cross(nrm, h)  # in the plane, pointing up the slope (z for walls)
-    up = up / np.maximum(np.linalg.norm(up, axis=1, keepdims=True), 1e-9)
+    # nrm x h, element-wise (numpy's cross costs more in axis shuffling than in the work here)
+    up = np.stack(
+        (
+            nrm[:, 1] * h[:, 2] - nrm[:, 2] * h[:, 1],
+            nrm[:, 2] * h[:, 0] - nrm[:, 0] * h[:, 2],
+            nrm[:, 0] * h[:, 1] - nrm[:, 1] * h[:, 0],
+        ),
+        axis=1,
+    )
+    up = up / np.maximum(np.sqrt(np.einsum("ij,ij->i", up, up))[:, None], 1e-9)
     u = np.where(flat[:, None], soup[:, :, 0], np.einsum("mvk,mk->mv", soup, h))
     v = np.where(flat[:, None], soup[:, :, 1], np.einsum("mvk,mk->mv", soup, up))
     return np.stack([u, v], axis=2)  # (m, 3, 2)
@@ -107,7 +115,7 @@ def to_glb(parts: list[Part], materials: dict[str, dict], name: str = "House") -
             nrm, _ = tri_frames(soup)
             uv = _world_uvs(soup, nrm).reshape(-1, 2)
             pos = _yup(soup).reshape(-1, 3)
-            nor = _yup(np.repeat(nrm[:, None, :], 3, axis=1)).reshape(-1, 3)
+            nor = np.repeat(_yup(nrm), 3, axis=0)  # flat shading: the face normal on all three vertices
             prims.append(
                 {
                     "attributes": {

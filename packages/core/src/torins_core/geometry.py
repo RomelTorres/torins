@@ -62,26 +62,50 @@ def v2(p) -> np.ndarray:
     return np.array([p[0], p[1]], dtype=np.float64)
 
 
-def unit(v: np.ndarray) -> np.ndarray:
-    n = float(np.linalg.norm(v))
-    return v / n if n > 1e-12 else v
+def _x3(a, b):
+    """a x b as a 3-tuple (the hot paths here deal in 3-vectors, where numpy's call overhead
+    costs more than the work)."""
+    return (
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+
+
+def _norm3(x, y, z) -> float:
+    return math.sqrt(x * x + y * y + z * z)
 
 
 def cross2(a, b) -> float:
     return float(a[0] * b[1] - a[1] * b[0])
 
 
+def unit(v: np.ndarray) -> np.ndarray:
+    a = v if isinstance(v, np.ndarray) else np.asarray(v, dtype=np.float64)
+    if a.shape == (3,):
+        x, y, z = float(a[0]), float(a[1]), float(a[2])
+        n = _norm3(x, y, z)
+        return np.array([x / n, y / n, z / n]) if n > 1e-12 else a
+    if a.shape == (2,):
+        x, y = float(a[0]), float(a[1])
+        n = math.hypot(x, y)
+        return np.array([x / n, y / n]) if n > 1e-12 else a
+    n = float(np.linalg.norm(a))
+    return a / n if n > 1e-12 else a
+
+
 def newell(pts: np.ndarray) -> np.ndarray:
     """Unit normal of a planar 3D polygon (right-hand rule over the point order)."""
-    a, b = pts, np.roll(pts, -1, axis=0)
-    n = np.array(
-        [
-            np.sum((a[:, 1] - b[:, 1]) * (a[:, 2] + b[:, 2])),
-            np.sum((a[:, 2] - b[:, 2]) * (a[:, 0] + b[:, 0])),
-            np.sum((a[:, 0] - b[:, 0]) * (a[:, 1] + b[:, 1])),
-        ]
-    )
-    return unit(n)
+    k = len(pts)
+    nx = ny = nz = 0.0
+    for i in range(k):
+        x0, y0, z0 = pts[i]
+        x1, y1, z1 = pts[(i + 1) % k]
+        nx += (y0 - y1) * (z0 + z1)
+        ny += (z0 - z1) * (x0 + x1)
+        nz += (x0 - x1) * (y0 + y1)
+    n = _norm3(nx, ny, nz)
+    return np.array([nx / n, ny / n, nz / n]) if n > 1e-12 else np.array([0.0, 0.0, 1.0])
 
 
 def signed_area(poly2) -> float:
@@ -119,22 +143,55 @@ class Mesh:
 
 
 def _plane_basis(n: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    a = np.array([1.0, 0, 0]) if abs(n[0]) < 0.9 else np.array([0, 1.0, 0])
-    u = unit(np.cross(a, n))
-    return u, np.cross(n, u)  # u x v = n
+    nx, ny, nz = float(n[0]), float(n[1]), float(n[2])
+    if abs(nx) < 0.9:
+        u = _x3((1.0, 0.0, 0.0), (nx, ny, nz))
+    else:
+        u = _x3((0.0, 1.0, 0.0), (nx, ny, nz))
+    lu = _norm3(*u)
+    u = tuple(x / lu for x in u)
+    v = _x3((nx, ny, nz), u)  # n x u; with u unit and n unit, v is unit too
+    return np.array(u), np.array(v)  # u x v = n
+
+
+def _convex3(pts: np.ndarray, n: np.ndarray) -> bool:
+    """True when the planar polygon turns only one way about n (collinear points allowed)."""
+    k = len(pts)
+    nx, ny, nz = float(n[0]), float(n[1]), float(n[2])
+    sign = 0
+    for i in range(k):
+        x0, y0, z0 = pts[i]
+        x1, y1, z1 = pts[(i + 1) % k]
+        x2, y2, z2 = pts[(i + 2) % k]
+        e1x, e1y, e1z = x1 - x0, y1 - y0, z1 - z0
+        e2x, e2y, e2z = x2 - x1, y2 - y1, z2 - z1
+        d = (e1y * e2z - e1z * e2y) * nx + (e1z * e2x - e1x * e2z) * ny + (e1x * e2y - e1y * e2x) * nz
+        if d > 1e-12:
+            sign |= 1
+        elif d < -1e-12:
+            sign |= 2
+            if sign == 3:
+                return False
+    return True
 
 
 def _triangulate(poly3: np.ndarray, n: np.ndarray) -> np.ndarray:
     """Triangles (indices) of a planar polygon, CCW about n."""
-    u, v = _plane_basis(n)
-    p2 = np.stack([poly3 @ u, poly3 @ v], axis=1)
-    if len(p2) == 3:
+    k = len(poly3)
+    if k == 3:
         return np.array([[0, 1, 2]])
-    t = np.asarray(mf.triangulate([p2.astype(np.float64)]), dtype=np.int64).reshape(-1, 3)
-    if len(t):
-        a, b, c = p2[t[0, 0]], p2[t[0, 1]], p2[t[0, 2]]
-        if cross2(b - a, c - a) < 0:
-            t = t[:, ::-1]
+    if _convex3(poly3, n):  # the common case (rooms, treads, beams): a fan, no triangulator
+        t = np.array([[0, i, i + 1] for i in range(1, k - 1)], dtype=np.int64)
+    else:
+        u, v = _plane_basis(n)
+        p2 = np.stack([poly3 @ u, poly3 @ v], axis=1)
+        t = np.asarray(mf.triangulate([p2]), dtype=np.int64).reshape(-1, 3)
+        if not len(t):
+            return t
+    a, b, c = poly3[t[0, 0]], poly3[t[0, 1]], poly3[t[0, 2]]
+    e1, e2 = b - a, c - a
+    if ((e1[1] * e2[2] - e1[2] * e2[1]) * n[0] + (e1[2] * e2[0] - e1[0] * e2[2]) * n[1] + (e1[0] * e2[1] - e1[1] * e2[0]) * n[2]) < 0:
+        t = t[:, ::-1]
     return t
 
 
@@ -144,9 +201,10 @@ def sweep(base, offset) -> Mesh:
     if b.shape[1] == 2:
         b = np.concatenate([b, np.zeros((len(b), 1))], axis=1)
     off = np.asarray(offset, dtype=np.float64)
-    if np.dot(newell(b), off) < 0:
-        b = b[::-1].copy()
     m = newell(b)
+    if float(m @ off) < 0:
+        b = b[::-1].copy()
+        m = -m  # flipping the point order flips the normal
     k = len(b)
     tri = _triangulate(b, m)
     verts = np.concatenate([b, b + off])
@@ -170,16 +228,29 @@ def box(origin, a, b, la: float, lb: float, z0: float, z1: float) -> Mesh:
 
 def beam(a3, b3, size: float) -> Mesh | None:
     """Square bar from 3D point a to b."""
-    a3, b3 = np.asarray(a3, float), np.asarray(b3, float)
-    d = b3 - a3
-    if np.linalg.norm(d) < 1e-6:
+    ax, ay, az = float(a3[0]), float(a3[1]), float(a3[2])
+    bx, by, bz = float(b3[0]), float(b3[1]), float(b3[2])
+    dx, dy, dz = bx - ax, by - ay, bz - az
+    n = _norm3(dx, dy, dz)
+    if n < 1e-6:
         return None
-    d = unit(d)
-    up = np.array([0, 0, 1.0]) if abs(d[2]) < 0.95 else np.array([1.0, 0, 0])
-    u = unit(np.cross(d, up)) * size / 2
-    v = unit(np.cross(d, u)) * size / 2
-    ring = np.array([a3 - u - v, a3 + u - v, a3 + u + v, a3 - u + v])
-    return sweep(ring, b3 - a3)
+    dx, dy, dz = dx / n, dy / n, dz / n
+    up = (0.0, 0.0, 1.0) if abs(dz) < 0.95 else (1.0, 0.0, 0.0)
+    u = _x3((dx, dy, dz), up)
+    lu = _norm3(*u)
+    s = size / 2 / lu
+    u = (u[0] * s, u[1] * s, u[2] * s)  # already the half-size offset
+    v = _x3((dx, dy, dz), (u[0] / s, u[1] / s, u[2] / s))  # d x unit(u): unit, since d is unit and perpendicular
+    v = (v[0] * s, v[1] * s, v[2] * s)
+    ring = np.array(
+        [
+            [ax - u[0] - v[0], ay - u[1] - v[1], az - u[2] - v[2]],
+            [ax + u[0] - v[0], ay + u[1] - v[1], az + u[2] - v[2]],
+            [ax + u[0] + v[0], ay + u[1] + v[1], az + u[2] + v[2]],
+            [ax - u[0] + v[0], ay - u[1] + v[1], az - u[2] + v[2]],
+        ]
+    )
+    return sweep(ring, (dx * n, dy * n, dz * n))
 
 
 def subtract(m: Mesh, cutters: list[Mesh]) -> Mesh:
@@ -199,8 +270,16 @@ def subtract(m: Mesh, cutters: list[Mesh]) -> Mesh:
 
 def tri_frames(soup: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Unit normals and centroids of triangles (m, 3, 3)."""
-    n = np.cross(soup[:, 1] - soup[:, 0], soup[:, 2] - soup[:, 0])
-    ln = np.linalg.norm(n, axis=1, keepdims=True)
+    e1, e2 = soup[:, 1] - soup[:, 0], soup[:, 2] - soup[:, 0]
+    n = np.stack(
+        (
+            e1[:, 1] * e2[:, 2] - e1[:, 2] * e2[:, 1],
+            e1[:, 2] * e2[:, 0] - e1[:, 0] * e2[:, 2],
+            e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0],
+        ),
+        axis=1,
+    )
+    ln = np.sqrt(np.einsum("ij,ij->i", n, n))[:, None]
     return n / np.where(ln < 1e-15, 1, ln), soup.mean(axis=1)
 
 
@@ -228,12 +307,19 @@ def _parallel(w1, w2) -> bool:
 
 def _touch(p, w):
     """'end' if p is at an endpoint of w, 'mid' if on its interior, else None."""
-    s, e = v2(w["start"]), v2(w["end"])
-    if np.linalg.norm(p - s) < TOL or np.linalg.norm(p - e) < TOL:
+    # plain floats: called for every wall end against every wall, where numpy's per-call cost on
+    # 2-vectors outweighs the arithmetic
+    px, py = float(p[0]), float(p[1])
+    sx, sy = float(w["start"][0]), float(w["start"][1])
+    ex, ey = float(w["end"][0]), float(w["end"][1])
+    if math.hypot(px - sx, py - sy) < TOL or math.hypot(px - ex, py - ey) < TOL:
         return "end"
-    d = e - s
-    t = float(np.dot(p - s, d) / np.dot(d, d))
-    if 0 < t < 1 and np.linalg.norm(s + d * t - p) < TOL:
+    dx, dy = ex - sx, ey - sy
+    dd = dx * dx + dy * dy
+    if dd <= 0:
+        return None
+    t = ((px - sx) * dx + (py - sy) * dy) / dd
+    if 0 < t < 1 and math.hypot(sx + dx * t - px, sy + dy * t - py) < TOL:
         return "mid"
     return None
 

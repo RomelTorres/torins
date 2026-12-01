@@ -76,6 +76,7 @@ class Project:
         if not self.path.exists() or not (self.root / ".git").exists():
             raise ProjectError(f"{self.root} is not a Torins project (no {MODEL} or history)")
         self.repo = Repo(str(self.root))
+        self._version: tuple[bytes, int] | None = None  # (HEAD, commit count) of the last count
 
     # ------------------------------------------------------------------ create / open
     @classmethod
@@ -173,7 +174,12 @@ class Project:
     @property
     def version(self) -> int:
         """Number of commits: grows with every change, undo and redo."""
-        return sum(1 for _ in self.repo.get_walker(include=[self.repo.head()]))
+        # cached by HEAD: the agents' MCP server commits from another process, so a counter kept
+        # by this object alone would fall behind; reading HEAD is cheap, walking the history is not
+        head = self.repo.head()
+        if self._version is None or self._version[0] != head:
+            self._version = (head, sum(1 for _ in self.repo.get_walker(include=[head])))
+        return self._version[1]
 
     def log(self, limit: int = 50) -> list[dict]:
         out = []
@@ -189,13 +195,19 @@ class Project:
         commits = [e.commit for e in self.repo.get_walker(include=[self.repo.head()])][::-1]  # oldest first
         undo: list[Change] = []
         redo: list[Change] = []
+        prev_c = None  # the previous commit, whose blobs are this one's parent blobs
+        prev_b: Blobs | None = None
         for c in commits:
             if not c.parents:
+                prev_c, prev_b = c, self._blobs(c.id)
                 continue  # project creation
             msg = c.message.decode("utf-8", "replace")
             if f"\n{BASELINE}:" in msg:
+                prev_c, prev_b = c, self._blobs(c.id)
                 continue
-            before, after = self._blobs(c.parents[0]), self._blobs(c.id)
+            before = prev_b if (prev_c is not None and prev_c.id == c.parents[0]) else self._blobs(c.parents[0])
+            after = self._blobs(c.id)
+            prev_c, prev_b = c, after
             if f"\n{UNDO}:" in msg:
                 if undo:
                     redo.append(undo.pop())
@@ -261,7 +273,10 @@ class Project:
             porcelain.add(self.repo, [str(self.root / p) for p in present])
         if gone:
             porcelain.remove(self.repo, [str(self.root / p) for p in gone], cached=True)
-        porcelain.commit(self.repo, message=message.encode("utf-8"), author=IDENTITY, committer=IDENTITY)
+        before = self._version
+        new = porcelain.commit(self.repo, message=message.encode("utf-8"), author=IDENTITY, committer=IDENTITY)
+        if before is not None and self.repo[new].parents == [before[0]]:
+            self._version = (new, before[1] + 1)  # one more on top of the counted HEAD
 
 
 def _check(model: dict) -> House:
