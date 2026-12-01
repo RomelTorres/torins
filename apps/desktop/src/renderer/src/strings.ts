@@ -18,6 +18,8 @@ const en = {
   "home.empty.text": "Give it a name, then drop in your floor plans and photos. Or look around the sample house first.",
   "home.noMatch": "No house matches “{query}”.",
   "home.new.title": "New house",
+  "viewer.nogl.title": "The 3D view cannot start",
+  "viewer.nogl.text": "Your graphics driver does not offer WebGL 2 to Torins. Updating the graphics driver usually fixes this. Everything else (the agent, history, drawings, sources) still works.",
   "home.new.label": "What do you call it?",
   "home.new.placeholder": "My house",
   "home.new.ok": "Create",

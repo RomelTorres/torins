@@ -130,9 +130,12 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
     }, 1200);
   }, []);
 
+  const [noGl, setNoGl] = useState("");
   useEffect(() => {
     if (!host.current) return;
-    const v = new Viewer(host.current, {
+    let v: Viewer;
+    try {
+      v = new Viewer(host.current, {
       select: (p: Pick | null) => {
         if (!p) {
           setSel(null);
@@ -143,6 +146,11 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
       },
       mode: (m, locked) => setMode({ mode: m, locked }),
     });
+    } catch (e) {
+      // no WebGL (a blocklisted or missing graphics driver): say so rather than show a blank window
+      setNoGl(String((e as Error)?.message ?? e));
+      return;
+    }
     viewer.current = v;
     window.__viewer = v;
     v.onSources = setCredits;
@@ -427,7 +435,15 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
       <div className="workspace">
         <div className="stage">
           <div className="view-area">
-            <div className="viewport" ref={host} />
+            <div className="viewport" ref={host}>
+              {noGl && (
+                <div className="viewport-error" role="alert">
+                  <b>{t("viewer.nogl.title")}</b>
+                  <p>{t("viewer.nogl.text")}</p>
+                  <code>{noGl}</code>
+                </div>
+              )}
+            </div>
             {credits.length > 0 && view === "3d" && (
               <div className="credit" data-testid="credit">{t("assets.credit", { sources: credits.join(" · ") })}</div>
             )}

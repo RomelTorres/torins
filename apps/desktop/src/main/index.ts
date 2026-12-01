@@ -293,6 +293,10 @@ function buildMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+// Chromium blocklists some graphics drivers for WebGL 2 (software Mesa on older Ubuntu, some
+// virtual machines) although they draw Torins fine; without WebGL there is no 3D view at all.
+app.commandLine.appendSwitch("ignore-gpu-blocklist");
+
 app.whenReady().then(() => {
   store = new AppStore(app.getPath("userData"), app.getPath("documents"));
   sidecar = startSidecar();
