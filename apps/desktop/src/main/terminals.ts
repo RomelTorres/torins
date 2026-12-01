@@ -1,5 +1,6 @@
 // Agent terminals: the user's own CLI agents (Claude Code, OpenCode ...) in a real pty, in the
 // project folder, connected to the torins MCP server. Output streams to the renderer (xterm.js).
+import { log } from "./log.js";
 import { createRequire } from "node:module";
 import type { IPty } from "node-pty";
 import type { WebContents } from "electron";
@@ -49,7 +50,8 @@ export class Terminals {
     });
     this.live.set(id, p);
     p.onData((data) => this.target()?.send("torins:term", { id, data }));
-    p.onExit(({ exitCode }) => {
+    p.onExit(({ exitCode, signal }) => {
+      log("terminal-exit", `${id} code ${exitCode}${signal ? ` signal ${signal}` : ""}`);
       this.live.delete(id);
       this.target()?.send("torins:term", { id, exit: exitCode });
     });

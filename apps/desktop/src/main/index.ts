@@ -1,6 +1,6 @@
 // Electron main process: window, the core sidecar, the library of houses, dialogs, the menu,
 // and the IPC the renderer may use.
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from "electron";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, isAbsolute } from "node:path";
@@ -8,16 +8,25 @@ import { fileURLToPath } from "node:url";
 import type { AppState, MenuCommand, ProjectInfo, RpcMethod } from "../shared/ipc.js";
 import { AppStore } from "./appState.js";
 import { Sidecar, sidecarCommand } from "./sidecar.js";
+import { caller, initLog, log } from "./log.js";
 import { Terminals } from "./terminals.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 if (process.env.TORINS_USER_DATA) app.setPath("userData", resolve(process.env.TORINS_USER_DATA));
+initLog();
+crashReporter.start({ uploadToServer: false }); // minidumps in userData/Crashpad, never sent
+process.on("uncaughtException", (e) => log("main-error", e));
+process.on("unhandledRejection", (e) => log("main-rejection", e instanceof Error ? e : String(e)));
+app.on("child-process-gone", (_e, d) => log("process-gone", d)); // GPU, utility ... with reason and exit code
+app.on("render-process-gone", (_e, _wc, d) => log("page-gone", d));
+app.on("before-quit", () => log("quit", caller()));
+process.on("exit", (code) => log("exit", `code ${code}`));
 
 let sidecar: Sidecar | null = null;
 let win: BrowserWindow | null = null;
 let store: AppStore;
 let projectRoot: string | null = null;
-const terminals = new Terminals(() => win?.webContents);
+const terminals = new Terminals(() => (win && !win.isDestroyed() && !win.webContents.isDestroyed() ? win.webContents : undefined)); // none once the window is gone
 
 function argProject(): string | null {
   const i = process.argv.indexOf("--project");
@@ -44,7 +53,10 @@ function startSidecar(): Sidecar {
   assetDirs();
   const sc = new Sidecar(sidecarCommand(app.getAppPath()));
   sc.on("note", (note) => win?.webContents.send("torins:note", note));
-  sc.on("stderr", (s) => process.stderr.write(`[core] ${s}`));
+  sc.on("stderr", (s) => {
+    process.stderr.write(`[core] ${s}`);
+    log("core-stderr", String(s).trimEnd());
+  });
   return sc;
 }
 
@@ -74,6 +86,10 @@ function createWindow(): void {
     },
   });
   if (w?.maximized) win.maximize();
+  win.on("unresponsive", () => log("window", "not responding"));
+  win.on("responsive", () => log("window", "responding again"));
+  win.on("close", () => log("window", "closing", caller()));
+  win.on("closed", () => log("window", "closed"));
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) void shell.openExternal(url);
     return { action: "deny" };

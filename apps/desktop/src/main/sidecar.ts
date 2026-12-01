@@ -1,4 +1,5 @@
 // The Python core as a child process: JSON-RPC 2.0 over stdio, one message per line.
+import { log } from "./log.js";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
@@ -56,7 +57,8 @@ export class Sidecar extends EventEmitter<{ note: [SidecarNote]; stderr: [string
     this.proc.stdout.on("data", (chunk: string) => this.onData(chunk));
     this.proc.stderr.setEncoding("utf8");
     this.proc.stderr.on("data", (s: string) => this.emit("stderr", s));
-    this.proc.on("exit", (code) => {
+    this.proc.on("exit", (code, signal) => {
+      log("core-exit", `code ${code}${signal ? ` signal ${signal}` : ""}`);
       for (const p of this.pending.values()) p.reject(new Error(`core exited (${code}) during ${p.method}`));
       this.pending.clear();
       this.emit("note", { method: "sidecar.exited", params: { code } });
