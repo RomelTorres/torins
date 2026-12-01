@@ -190,6 +190,15 @@ try {
     await page.locator(tid("tool-roof")).click();
     await page.waitForTimeout(500);
   }
+  // record what each click did, for the failure message
+  await page.evaluate(() => {
+    const v = window.__viewer, log = (window.__clicks = []);
+    const sel = v.select.bind(v), clr = v.clearSelection.bind(v);
+    v.select = (node, hit) => { log.push(`pick:${node?.userData?.hg_kind}/${node?.userData?.hg_id}`); return sel(node, hit); };
+    v.clearSelection = () => { log.push("clear"); return clr(); };
+    v.canvas.addEventListener("pointerup", (e) => log.push(`up@${Math.round(e.clientX)},${Math.round(e.clientY)}`), true);
+    document.addEventListener("pointerup", (e) => { if (e.target !== v.canvas) log.push(`up-on:${e.target?.className || e.target?.tagName}`); }, true);
+  });
   for (let attempt = 0; attempt < 8 && selected !== "wall"; attempt++) {
     const pt = (await wallNow()) ?? (onWall.length ? onWall : targets)[attempt % Math.max(1, targets.length)];
     if (!pt) break;
@@ -205,7 +214,9 @@ try {
     const seen = await page.evaluate(([pts, w, h]) => pts.slice(0, 6).map(([x, y]) => window.__viewer.pickScreen(((x + 1) / 2) * w, ((1 - y) / 2) * h)?.kind ?? "-"), [targets, box.width, box.height]);
     const t = Date.now();
     const rpc = await page.evaluate(() => window.torins.rpc("select.enrich", { selection: { kind: "wall", id: "x" } }).then(() => "ok", (e) => String(e)));
-    fail(`could not select a wall by clicking (got: ${selected || "nothing"}; ${targets.length} targets, ${onWall.length} on a wall; under the first: ${seen.join(",")}; view ${Math.round(box.width)}x${Math.round(box.height)}; select.enrich now: ${rpc} in ${Date.now() - t} ms)`);
+    const clicks = await page.evaluate(() => (window.__clicks || []).slice(0, 12).join(" "));
+    await shot(page, "1-no-wall");
+    fail(`could not select a wall by clicking (clicks: ${clicks}; got: ${selected || "nothing"}; ${targets.length} targets, ${onWall.length} on a wall; under the first: ${seen.join(",")}; view ${Math.round(box.width)}x${Math.round(box.height)}; select.enrich now: ${rpc} in ${Date.now() - t} ms)`);
   }
   const label = await page.locator(".inspector-name").innerText();
   if (!/wall/i.test(label) || /\bw\d/.test(label)) fail(`the selection should be named in plain words, got "${label}"`);
