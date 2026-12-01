@@ -56,7 +56,7 @@ cv2 = _LazyCv2()
 
 
 HEIF_EXT = {".heic", ".heif"}
-RASTER_EXT = {".png", ".tif", ".tiff", ".bmp", ".jpg", ".jpeg", ".webp"} | HEIF_EXT
+RASTER_EXT = {".png", ".tif", ".tiff", ".bmp", ".jpg", ".jpeg", ".webp", ".avif"} | HEIF_EXT
 SOURCE_EXT = RASTER_EXT | {".pdf"}
 SOURCE_KINDS = "PDF, PNG, JPEG, TIFF, BMP, WebP, HEIC"
 NOT_IN_BROWSER = HEIF_EXT | {".tif", ".tiff"}  # Chromium cannot show these: such a photo gets a JPEG to display

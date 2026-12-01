@@ -213,7 +213,7 @@ ipcMain.handle("torins:addSourcesDialog", async () => {
   const r = await dialog.showOpenDialog(win!, {
     title: "Add plans and photos of the house",
     properties: ["openFile", "multiSelections"],
-    filters: [{ name: "Plans and photos", extensions: ["pdf", "png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp", "heic", "heif"] }],
+    filters: [{ name: "Plans and photos", extensions: ["pdf", "png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp", "avif", "heic", "heif"] }],
   });
   return r.canceled ? null : r.filePaths;
 });

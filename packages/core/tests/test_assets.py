@@ -215,3 +215,24 @@ def test_denoise_lightmap_keeps_islands_apart(tmp_path):
     assert dim.std() < 0.025  # smoother than the 0.05 noise
     assert np.allclose(out[34:60, 4:60], 2.0, rtol=0.02)
     assert out[31, 30].max() > 0  # the gap filled from both sides
+
+
+def test_avif_photos_are_read(tmp_path):
+    """AVIF (phones and websites save it): OpenCV cannot read it, Pillow can."""
+    import numpy as np
+    from PIL import Image
+
+    from torins_core.extract import RASTER_EXT, _read_image, guess_kind
+
+    f = tmp_path / "front.avif"
+    try:
+        Image.fromarray(np.full((40, 60, 3), (200, 120, 40), np.uint8)).save(f)
+    except (KeyError, OSError):
+        import pytest
+
+        pytest.skip("this Pillow cannot write AVIF")
+    assert ".avif" in RASTER_EXT
+    img = _read_image(f)
+    assert img is not None and img.shape == (40, 60, 3)
+    assert abs(int(img[..., 2].mean()) - 200) < 12  # BGR: red in the last channel
+    assert guess_kind(f) == "photo"

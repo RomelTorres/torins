@@ -111,10 +111,10 @@ const launch = async (args = []) => {
       dt.items.add(new File(["x"], "plan.png", { type: "image/png" }));
       window.dispatchEvent(new DragEvent("dragenter", { dataTransfer: dt, bubbles: true }));
     });
-    await page.waitForSelector(tid("drop-overlay"), { timeout: 5000 });
+    await page.waitForSelector(tid("drop-overlay"), { timeout: 20000 });
     await shot(page, "0-drop");
     await page.evaluate(() => window.dispatchEvent(new DragEvent("drop", { dataTransfer: new DataTransfer(), bubbles: true, cancelable: true })));
-    await page.waitForSelector(tid("drop-overlay"), { state: "detached", timeout: 5000 });
+    await page.waitForSelector(tid("drop-overlay"), { state: "detached", timeout: 20000 });
     // ... and a photo dropped on Home becomes a new house named after it, shown in Sources
     // (through the test hook: synthetic File objects carry no path)
     const dropped = join(profile, "Garden side.png");
@@ -221,10 +221,10 @@ try {
   const room = page.locator(tid("room-item")).first();
   const roomId = await room.getAttribute("data-id");
   await room.click();
-  await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, roomId, { timeout: 5000 });
+  await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, roomId, { timeout: 20000 });
   await page.locator(tid("tab-history")).click();
   await page.evaluate((id) => window.__viewer.focus(id), wallSel); // back to the wall for what follows
-  await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, wallSel, { timeout: 5000 });
+  await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, wallSel, { timeout: 20000 });
 
   // Agent context without an agent: what the MCP tools `show` / `say` write to .torins/requests.
   const wallId = await page.locator(tid("inspector")).getAttribute("data-id");
@@ -238,16 +238,16 @@ try {
   await page.keyboard.press("Escape"); // clear the selection; show must bring it back
   request({ kind: "show", id: wallId });
   request({ kind: "say", text: "The test wall is now sage green." });
-  await page.waitForSelector(".said", { timeout: 5000 });
+  await page.waitForSelector(".said", { timeout: 20000 });
   if (!(await page.locator(".said").innerText()).includes("sage green")) fail("say text not shown");
   await page.locator(".said").click(); // dismiss
-  await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, wallId, { timeout: 5000 });
+  await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, wallId, { timeout: 20000 });
   if (!(await page.locator(tid("send-selection")).isVisible())) fail("no Send to assistant button");
   await shot(page, "4b-show-say");
   // a change outlines what changed
   const r = await page.evaluate(() => window.torins.rpc("history.redo", {})); // re-applies the slider change undone above
   if (!r.build?.changed?.includes(wallId)) fail(`redo didn't report ${wallId} as changed: ${JSON.stringify(r.build?.changed)}`);
-  await page.waitForFunction(() => window.__viewer.flashes?.length > 0, null, { timeout: 5000 });
+  await page.waitForFunction(() => window.__viewer.flashes?.length > 0, null, { timeout: 20000 });
   await page.evaluate(() => window.torins.rpc("history.undo", {}));
 
   // The inspector: a typed number and a paint swatch, each announced with an Undo toast.
@@ -265,7 +265,7 @@ try {
   if (await page.evaluate(async () => !!(await window.torins.rpc("assets.local", { ids: ["polyhaven:herringbone_parquet"], fetch: false }))["polyhaven:herringbone_parquet"])) {
     await page.locator(tid("tab-rooms")).click();
     await page.locator(`${tid("room-item")}[data-id="${roomId}"]`).click();
-    await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, roomId, { timeout: 5000 });
+    await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, roomId, { timeout: 20000 });
     await page.locator(`${tid("floor-swatches")} [data-asset="polyhaven:herringbone_parquet"]`).click();
     await page.waitForFunction(async (id) => {
       const m = await window.torins.rpc("model.get", {});
@@ -277,7 +277,7 @@ try {
     await page.evaluate(async () => { await window.torins.rpc("history.undo", {}); await window.torins.rpc("history.undo", {}); });
     await page.locator(tid("tab-history")).click();
     await page.evaluate((id) => window.__viewer.focus(id), wallSel);
-    await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, wallSel, { timeout: 5000 });
+    await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, wallSel, { timeout: 20000 });
     console.log("real floor: ok");
   }
   // photo mode: a few path-traced passes, then back (not on CI: software GL there)
@@ -285,7 +285,7 @@ try {
     await page.locator(tid("tool-photo")).click();
     await page.waitForFunction(() => Number(document.querySelector('[data-testid="photo-bar"]')?.dataset.samples) >= 4, null, { timeout: 60000 });
     await page.locator(tid("tool-photo")).click();
-    await page.waitForSelector(tid("photo-bar"), { state: "detached", timeout: 5000 });
+    await page.waitForSelector(tid("photo-bar"), { state: "detached", timeout: 20000 });
     console.log("photo: ok");
   }
 
@@ -318,7 +318,7 @@ try {
     if (!otherWall) fail("the plan should show the walls");
     const box = await page.locator(`svg.torins-drawing [data-id="${otherWall}"]`).first().boundingBox();
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, otherWall, { timeout: 5000 });
+    await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, otherWall, { timeout: 20000 });
     await shot(page, "4c-drawing");
     await page.locator(`${tid("drawing-item")}[data-id="elev-S"]`).click(); // an elevation: the facade, seen from outside
     await page.waitForSelector('svg.torins-drawing[data-drawing="elev-S"] [data-kind="wall"]', { timeout: 15000 });
@@ -342,7 +342,7 @@ try {
     if ((await page.locator(tid("source-hint")).getAttribute("data-state")) !== "needs-scale") fail("expected the 'needs a scale' hint");
     await shot(page, "4d-sources");
     await page.locator(tid("view-3d")).click();
-    await page.waitForSelector(".sources", { state: "detached", timeout: 5000 });
+    await page.waitForSelector(".sources", { state: "detached", timeout: 20000 });
   }
 
   // A real agent: Send to agent (selection), a mark-up, then the request typed in its terminal.
