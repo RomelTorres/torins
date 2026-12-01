@@ -88,8 +88,10 @@ function createWindow(): void {
   if (w?.maximized) win.maximize();
   win.on("unresponsive", () => log("window", "not responding"));
   win.on("responsive", () => log("window", "responding again"));
-  win.on("close", () => log("window", "closing", caller()));
-  win.on("closed", () => log("window", "closed"));
+  let asked = false; // a close nobody asked for: the display server dropped the window (on Wayland:
+  // "Fatal Wayland communication error" on stderr, when the app was too slow to answer it)
+  win.on("close", () => { asked = true; log("window", "closing", caller()); });
+  win.on("closed", () => log("window", asked ? "closed" : "LOST: closed without a close request (display server connection lost?)"));
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) void shell.openExternal(url);
     return { action: "deny" };
