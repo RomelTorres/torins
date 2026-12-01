@@ -302,7 +302,7 @@ size, an HDRI sky, AgX and GTAO. Agents get `search_materials` / `use_material` 
 path-traces in the viewer (about 5 passes/s on an integrated Intel GPU, clean around 200). Furniture
 uses Poly Haven glTF models (real size measured from the geometry). Share carries the downloaded
 materials and models. Blender (found like the agents, 4.x or newer): "Final render" in photo mode
-makes a Cycles still of the same view (1920 px, 256 samples in about 40 s on the laptop GPU); indoor views get +2.5 EV, as
+makes a Cycles still of the same view (1920 px, 128 samples, about 12 s outside and 27 s inside on the laptop GPU); indoor views get +2.5 EV, as
 a photographer would. Still open in M6: baked lightmaps (walking views closer to photo mode), KTX2
 compression of the starter set, packaging `resources/assets` into the installers, and the in-depth
 test on the reference house. Known e2e flake: once in about four runs the selection jumped from the

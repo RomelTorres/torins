@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 
-import cv2
 import numpy as np
 
 from torins_core import assets
@@ -34,6 +33,8 @@ def search_materials(pj: Project, query: str, kind: str = "", limit: int = 8) ->
 
 def _sheet(pj: Project, name: str, ids: list[str]):
     """One numbered picture of the hits (in order), for the agent to look at."""
+    import cv2  # only when an agent searches: OpenCV costs the core ~13 ms at startup
+
     thumbs = []
     for aid in ids:
         data = assets.thumbnail(aid, 192)
@@ -76,6 +77,8 @@ def use_material(
         raise
     except Exception as e:  # offline, or the source is down
         raise ToolError(f"could not get {texture}: {e}. The built-in materials work offline (search_materials shows them first).") from e
+    import cv2
+
     meta = assets.meta(texture) or {}
     mid = material_id.strip() or f"{src}_{aid}".lower()
     img = cv2.imread(str(d / "color.jpg"))

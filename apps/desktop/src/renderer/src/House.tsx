@@ -39,7 +39,7 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
     if (!v || !el) return;
     const k = 1920 / Math.max(el.clientWidth, 1);
     setRendering(0);
-    api.rpc("render.still", { camera: v.planCamera, width: 1920, height: Math.round(el.clientHeight * k / 2) * 2, samples: 256 })
+    api.rpc("render.still", { camera: v.planCamera, width: 1920, height: Math.round(el.clientHeight * k / 2) * 2, samples: 128 })
       .catch((e) => { setRendering(null); failed(String(e)); });
   };
   useEffect(() => {

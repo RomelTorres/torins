@@ -151,6 +151,7 @@ def job(pj: Project, camera: dict, width: int, height: int, samples: int, out: P
         "width": int(width),
         "height": int(height),
         "samples": int(samples),
+        "noise": 0.02,  # with the GPU denoiser: 128 samples look like 256 at half the time
         "camera": camera,
         "sky": sky,
         "sun_dir": list(SUN_DIR),
@@ -166,7 +167,7 @@ def still(
     camera: dict,
     width: int = 1920,
     height: int = 1080,
-    samples: int = 256,
+    samples: int = 128,
     progress: Callable[[int, str], None] = lambda pct, text: None,
 ) -> Path:
     """Render a Cycles still into the house's renders/ folder. camera: {"position", "target" (plan

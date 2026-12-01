@@ -230,6 +230,12 @@ def main() -> None:
     scene.camera = co
     dev = cycles(scene, job["samples"])
     scene.cycles.use_denoising = True
+    scene.cycles.adaptive_threshold = float(job.get("noise", 0.01))
+    if dev != "CPU":
+        try:
+            scene.cycles.denoising_use_gpu = True  # OpenImageDenoise on the GPU: seconds less per still
+        except (AttributeError, TypeError):
+            pass
     scene.render.resolution_x, scene.render.resolution_y = job["width"], job["height"]
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"

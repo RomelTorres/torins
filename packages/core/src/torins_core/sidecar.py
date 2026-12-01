@@ -414,7 +414,7 @@ class Sidecar:
     def rpc_render_blender(self, refresh: bool = False) -> dict | None:
         return blender.find(refresh)
 
-    def rpc_render_still(self, camera: dict, width: int = 1920, height: int = 1080, samples: int = 256) -> dict:
+    def rpc_render_still(self, camera: dict, width: int = 1920, height: int = 1080, samples: int = 128) -> dict:
         """Start a Cycles still in the background: render.progress notes, then render.done."""
         if getattr(self, "_rendering", False):
             raise RpcError("a render is already running", -32602)

@@ -64,11 +64,32 @@ def main() -> None:
         nt.links.new(uv.outputs["UV"], tex.inputs["Vector"])
         nt.nodes.active = tex
         added.append((nt, uv, tex))
+    # Blender bakes selected objects one at a time, each pass over the whole image: bake one joined
+    # copy instead (same Lightmap UVs), the originals hidden meanwhile, and export the originals
+    bpy.ops.object.select_all(action="DESELECT")
+    copies = []
     for o in targets:
-        o.select_set(True)
-    bpy.context.view_layer.objects.active = targets[0]
+        c = o.copy()
+        c.data = o.data.copy()
+        scene.collection.objects.link(c)
+        copies.append(c)
+    for c in copies:
+        c.select_set(True)
+    bpy.context.view_layer.objects.active = copies[0]
+    if len(copies) > 1:
+        bpy.ops.object.join()
+    joined = bpy.context.view_layer.objects.active
+    for o in targets:
+        o.hide_render = True
+    bpy.ops.object.select_all(action="DESELECT")
+    joined.select_set(True)
+    bpy.context.view_layer.objects.active = joined
     bake = scene.render.bake
     bake.margin = 6
+    try:
+        bake.margin_type = "EXTEND"  # the default (adjacent faces) costs seconds per bake on big atlases
+    except (AttributeError, TypeError):
+        pass
     bake.use_clear = True
     # 1: the sky alone, direct and bounced
     S.say("progress", 10, f"baking the sky light on {dev}")
@@ -97,6 +118,9 @@ def main() -> None:
     for nt, uv, tex in added:
         nt.nodes.remove(uv)
         nt.nodes.remove(tex)
+    mesh = joined.data
+    bpy.data.objects.remove(joined, do_unlink=True)
+    bpy.data.meshes.remove(mesh)
     for o in parts["models"]:
         bpy.data.objects.remove(o, do_unlink=True)
     for o in scene.objects:
