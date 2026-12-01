@@ -301,7 +301,7 @@ function buildMenu(): void {
         { role: "toggleDevTools" },
       ],
     },
-    { label: "Help", submenu: [{ label: "Keyboard Shortcuts", accelerator: "F1", click: send("help") }] },
+    { label: "Help", submenu: [{ label: "How Torins Works", accelerator: "F1", click: send("help") }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }

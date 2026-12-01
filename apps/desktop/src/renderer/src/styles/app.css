@@ -272,3 +272,7 @@
 .connect-code pre { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; border-radius: var(--r-1); background: var(--surface-2, #0001);
   border: 1px solid var(--line); font-size: var(--t-xs); overflow: auto; max-height: 220px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .banner-actions { margin-top: 8px; display: flex; gap: 8px; }
+.how { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 20px; margin-bottom: 16px; }
+.how h3, .how-keys { margin: 0 0 4px; font-size: var(--t-s, 14px); color: var(--ink); }
+.how p { margin: 0; color: var(--ink-2); line-height: 1.45; }
+.how-keys { margin-top: 4px; margin-bottom: 8px; }

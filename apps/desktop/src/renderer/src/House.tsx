@@ -512,7 +512,7 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
             ...themeItems,
             "sep",
             { label: t("bar.details"), checked: app.details, onSelect: () => setApp({ details: !app.details }), testid: "toggle-details" },
-            { label: t("bar.shortcuts"), icon: Keyboard, onSelect: () => setHelp(true) },
+            { label: t("help.title"), icon: Keyboard, onSelect: () => setHelp(true), testid: "open-help" },
           ]} />
       </header>
 
@@ -687,7 +687,14 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
         )}
       </div>
 
-      <Dialog open={help} onClose={() => setHelp(false)} title={t("help.title")} actions={<Button variant="primary" onClick={() => setHelp(false)}>{t("close")}</Button>}>
+      <Dialog open={help} onClose={() => setHelp(false)} title={t("help.title")} wide testid="help"
+        actions={<Button variant="primary" onClick={() => setHelp(false)}>{t("close")}</Button>}>
+        <div className="how">
+          {(["build", "look", "change", "history", "share"] as const).map((k) => (
+            <section key={k}><h3>{t(`how.${k}`)}</h3><p>{t(`how.${k}.text`)}</p></section>
+          ))}
+        </div>
+        <h3 className="how-keys">{t("bar.shortcuts")}</h3>
         <dl className="shortcuts">
           {(["select", "walkTo", "move", "measure", "release", "undo", "send", "views", "panel", "home"] as const).map((k) => (
             <div key={k}><dt>{t(`help.${k}`)}</dt><dd>{t(`help.${k}.keys`, { mod: MOD })}</dd></div>
