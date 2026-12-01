@@ -99,6 +99,41 @@ def logged(runner: Callable[[str, dict], ToolResult], log_file) -> Callable[[str
     return run
 
 
+LOOKS_BEFORE_NUDGE = 20  # calls without a change while the model has no walls
+
+
+def nudged(runner: Callable[[str, dict], ToolResult], pj: Project) -> Callable[[str, dict], ToolResult]:
+    """runner, adding a note when an agent keeps looking at the plans and never builds: smaller
+    models measure every wall by hand before they commit to anything (39 minutes and 44 calls in
+    one run). A rough model is what the checking tools need; it is refined from there."""
+    state = {"version": None, "looks": 0}
+
+    def run(name: str, args: dict) -> ToolResult:
+        res = runner(name, args)
+        try:
+            version = pj.version
+            if version != state["version"]:
+                state["version"], state["looks"] = version, 0
+                return res
+            state["looks"] += 1
+            n = state["looks"]
+            if res.is_error or n < LOOKS_BEFORE_NUDGE or n % 10:
+                return res
+            if any(lv.get("walls") for lv in pj.load().get("levels", [])):
+                return res
+        except Exception:  # the note must never break a call
+            return res
+        res.text = (res.text or "") + (
+            f"\n\n[torins] {n} calls since the model last changed, and it has no walls yet. Build now with what you"
+            " have: calibrate_scale from one known size (a door is about 0.9 m), set_origin to put the page on a level,"
+            " then build_from_plan with approximate wall end points in page px (it straightens and joins them)."
+            " Then check with overlay_plan and fix what is off. A rough model to check beats exact measurements of an empty one."
+        )
+        return res
+
+    return run
+
+
 def _write(log_file, entry: dict) -> None:
     try:
         log_file.parent.mkdir(parents=True, exist_ok=True)
@@ -115,7 +150,7 @@ def server_for(root: str) -> Server:
 
     pj = Project(root)
     tools = project_tools()
-    runner = logged(lambda n, a: run_tool(tools, pj, n, a), pj.root / TOOL_LOG)
+    runner = nudged(logged(lambda n, a: run_tool(tools, pj, n, a), pj.root / TOOL_LOG), pj)
     return build_server(tool_specs(tools), runner, AGENT_PROMPT)
 
 
