@@ -185,7 +185,30 @@ export class Viewer {
     r.domElement.addEventListener("dblclick", this.onDbl);
     addEventListener("keydown", this.onKey);
     addEventListener("keyup", this.onKeyUp);
+    // Draw on demand: interaction and every call into the viewer wake it; idle, it redraws
+    // twice a second (for anything that changes without telling it, such as late textures).
+    for (const ev of ["pointerdown", "pointermove", "pointerup", "wheel"] as const) r.domElement.addEventListener(ev, () => this.wake(), { passive: true });
+    for (const k of Object.getOwnPropertyNames(Viewer.prototype)) {
+      const d = Object.getOwnPropertyDescriptor(Viewer.prototype, k);
+      if (k === "constructor" || k === "frame" || k === "wake" || typeof d?.value !== "function") continue;
+      const f = d.value as (...a: unknown[]) => unknown;
+      (this as unknown as Record<string, unknown>)[k] = (...a: unknown[]) => {
+        this.wake();
+        return f.apply(this, a);
+      };
+    }
+    THREE.DefaultLoadingManager.onLoad = () => this.wake();
     r.setAnimationLoop(() => this.frame());
+  }
+
+  private wakeUntil = 0;
+  private lastDraw = 0;
+  private lastPos = new THREE.Vector3(NaN, 0, 0);
+  private lastQuat = new THREE.Quaternion();
+
+  /** Draw every frame for the next `ms` (then idle). */
+  wake(ms = 1500): void {
+    this.wakeUntil = Math.max(this.wakeUntil, performance.now() + ms);
   }
 
   dispose(): void {
@@ -916,7 +939,18 @@ export class Viewer {
         this.flashes = [];
       }
     }
-    if (this.tracer) this.tracer.renderSample();
-    else this.composer.render();
+    if (this.tracer) {
+      this.tracer.renderSample();
+      return;
+    }
+    const now = performance.now();
+    const moved = !this.camera.position.equals(this.lastPos) || !this.camera.quaternion.equals(this.lastQuat);
+    const busy = moved || this.fly || this.flashes.length || (this.walking && this.walk.isLocked) || this.keys.size > 0 || now < this.wakeUntil;
+    if (!busy && now - this.lastDraw < 500) return;
+    if (moved) this.wake(300); // damping: let the camera settle
+    this.lastPos.copy(this.camera.position);
+    this.lastQuat.copy(this.camera.quaternion);
+    this.lastDraw = now;
+    this.composer.render();
   }
 }
