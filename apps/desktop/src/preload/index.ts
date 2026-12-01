@@ -19,6 +19,7 @@ const api: TorinsApi = {
     importZip: (path) => ipcRenderer.invoke("torins:library", "importZip", path),
     share: () => ipcRenderer.invoke("torins:library", "share"),
     exportDrawings: (ids, format) => ipcRenderer.invoke("torins:library", "exportDrawings", ids, format),
+    exportModel: (format) => ipcRenderer.invoke("torins:library", "exportModel", format),
     rename: (path, name) => ipcRenderer.invoke("torins:library", "rename", path, name),
     duplicate: (path) => ipcRenderer.invoke("torins:library", "duplicate", path),
     forget: (path) => ipcRenderer.invoke("torins:library", "forget", path),

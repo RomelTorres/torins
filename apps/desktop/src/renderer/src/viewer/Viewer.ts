@@ -37,7 +37,22 @@ export interface Pick {
 export interface ViewerEvents {
   select(pick: Pick | null): void;
   mode(mode: "orbit" | "walk", locked: boolean): void;
+  /** a measurement changed (model coordinates, metres); null when it was cleared */
+  measure?(m: Measurement | null): void;
 }
+
+export interface Measurement {
+  /** the points clicked so far (one or two) */
+  points: V3[];
+  /** straight-line distance, and its parts: across the ground and up */
+  distance?: number;
+  horizontal?: number;
+  vertical?: number;
+  /** what the points are on ("wall w3", "floor of Kitchen"…: kind and id) */
+  on: { kind: string; id: string }[];
+}
+
+export type ViewName = "top" | "front" | "back" | "left" | "right";
 
 const EYE = 1.6, RADIUS = 0.28, STEP = 0.45, SPEED = 1.6;
 const SOLID = new Set(["wall", "furniture", "railing", "window", "panel", "door"]);
@@ -617,6 +632,123 @@ export class Viewer {
     });
   }
 
+  // ------------------------------------------------------------------ measuring
+  measuring = false;
+  private measured: { point: THREE.Vector3; kind: string; id: string }[] = [];
+  private measureGroup = new THREE.Group();
+  private dotTexture?: THREE.CanvasTexture;
+
+  /** Click two points to measure between them; another click starts a new measurement. */
+  setMeasuring(on: boolean): void {
+    this.measuring = on;
+    if (on) this.stopWalk();
+    this.clearMeasure();
+    this.renderer.domElement.style.cursor = on ? "crosshair" : "";
+  }
+
+  clearMeasure(): void {
+    this.measured = [];
+    this.drawMeasure();
+  }
+
+  private addMeasurePoint(ndc: THREE.Vector2): void {
+    if (!this.root) return;
+    this.ray.setFromCamera(ndc, this.camera);
+    this.ray.far = Infinity;
+    const hit = this.ray.intersectObject(this.root, true).find((h) => isVisible(h.object) && hgOf(h.object));
+    if (!hit) return;
+    const node = hgOf(hit.object)!;
+    if (this.measured.length >= 2) this.measured = [];
+    this.measured.push({ point: hit.point.clone(), kind: String(node.userData.hg_kind ?? ""), id: String(node.userData.hg_id ?? "") });
+    this.drawMeasure();
+  }
+
+  private drawMeasure(): void {
+    const g = this.measureGroup;
+    for (const c of [...g.children]) {
+      g.remove(c);
+      (c as THREE.Mesh).geometry?.dispose();
+    }
+    if (!g.parent) this.scene.add(g);
+    const color = new THREE.Color("#e8590c");
+    const pts = this.measured.map((m) => m.point);
+    // round dots of a fixed size on screen (white rim, orange centre), drawn over everything
+    if (!this.dotTexture) {
+      const c = document.createElement("canvas");
+      c.width = c.height = 64;
+      const x = c.getContext("2d")!;
+      x.fillStyle = "#ffffff";
+      x.beginPath();
+      x.arc(32, 32, 30, 0, Math.PI * 2);
+      x.fill();
+      x.fillStyle = "#e8590c";
+      x.beginPath();
+      x.arc(32, 32, 20, 0, Math.PI * 2);
+      x.fill();
+      this.dotTexture = new THREE.CanvasTexture(c);
+      this.dotTexture.colorSpace = THREE.SRGBColorSpace;
+    }
+    const dots = new THREE.Points(
+      new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.PointsMaterial({ map: this.dotTexture, size: 16, sizeAttenuation: false, depthTest: false, transparent: true, alphaTest: 0.1 }),
+    );
+    dots.renderOrder = 1001;
+    g.add(dots);
+    if (pts.length === 2) {
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true }));
+      line.renderOrder = 999;
+      g.add(line);
+    }
+    const out: Measurement | null = this.measured.length
+      ? { points: this.measured.map((m) => toModel(m.point).map((v) => Math.round(v * 1000) / 1000) as V3), on: this.measured.map(({ kind, id }) => ({ kind, id })) }
+      : null;
+    if (out && pts.length === 2) {
+      const [a, b] = pts as [THREE.Vector3, THREE.Vector3];
+      out.distance = a.distanceTo(b);
+      out.horizontal = Math.hypot(b.x - a.x, b.z - a.z);
+      out.vertical = Math.abs(b.y - a.y);
+    }
+    this.events.measure?.(out);
+    this.wake();
+  }
+
+  // ------------------------------------------------------------------ views
+  /** Look at the whole house from above or straight from one side. */
+  viewFrom(name: ViewName): void {
+    if (!this.root) return;
+    this.stopWalk();
+    this.fly = null;
+    const box = new THREE.Box3();
+    this.root.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && hgOf(o)?.userData.hg_kind !== "ground") box.expandByObject(o);
+    });
+    if (box.isEmpty()) return;
+    const c = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    if (this.camera.fov !== 60) {
+      this.camera.fov = 60;
+      this.camera.updateProjectionMatrix();
+    }
+    const half = Math.tan((30 * Math.PI) / 180);
+    const fit = (w: number, h: number) => Math.max(h / 2 / half, w / 2 / half / this.camera.aspect) * 1.15;
+    const dir: Record<ViewName, THREE.Vector3> = {
+      top: new THREE.Vector3(0, 1, 0.0001),
+      front: new THREE.Vector3(0, 0, 1), // from the south (model -y)
+      back: new THREE.Vector3(0, 0, -1),
+      left: new THREE.Vector3(-1, 0, 0),
+      right: new THREE.Vector3(1, 0, 0),
+    };
+    const d = dir[name];
+    const dist =
+      name === "top" ? fit(size.x, size.z) + size.y / 2
+      : name === "front" || name === "back" ? fit(size.x, size.y) + size.z / 2
+      : fit(size.z, size.y) + size.x / 2;
+    this.orbit.target.copy(c);
+    this.camera.position.copy(c).addScaledVector(d, dist);
+    this.camera.lookAt(c);
+    this.orbit.update();
+  }
+
   frameAll(): void {
     if (!this.root) return;
     this.fly = null;
@@ -812,6 +944,10 @@ export class Viewer {
     const moved = Math.hypot(e.clientX - this.downAt[0], e.clientY - this.downAt[1]);
     this.downAt = null;
     if (moved > 4) return;
+    if (this.measuring && !this.walking) {
+      this.addMeasurePoint(this.ndcOf(e));
+      return;
+    }
     if (this.walking && !this.walk.isLocked) {
       this.walk.lock();
       return;

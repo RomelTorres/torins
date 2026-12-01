@@ -235,6 +235,37 @@ class Project:
         self._restore(ch.after, ch.before, f"Redo: {ch.message}\n\n{REDO}: {ch.sha}")
         return ch.message
 
+    def _commit_id(self, sha: str) -> bytes:
+        """The full id of a version in this house's history, from its id or the start of it."""
+        sha = sha.strip().lower()
+        if len(sha) >= 4:
+            for e in self.repo.get_walker(include=[self.repo.head()]):
+                if e.commit.id.decode().startswith(sha):
+                    return e.commit.id
+        raise ProjectError(f"no version {sha!r} in this house's history")
+
+    def model_at(self, sha: str) -> dict:
+        """The model as it was at a version of the history (to look at it, not to edit it)."""
+        blob = self._blob(self._commit_id(sha))
+        if blob is None:
+            raise ProjectError("that version has no model")
+        return json.loads(blob)
+
+    def restore(self, sha: str) -> str:
+        """Make the model what it was at a version, as a new change: nothing in between is lost
+        (it stays in the history, and undo takes the restore back). Plans, photos and drawings
+        stay as they are now. Returns the restored version's message."""
+        cid = self._commit_id(sha)
+        blob = self._blob(cid)
+        if blob is None:
+            raise ProjectError("that version has no model")
+        message = self.repo[cid].message.decode("utf-8", "replace").strip().split("\n")[0]
+        if blob == self._blob(self.repo.head()):
+            raise ProjectError("the model is already like that")
+        self.path.write_bytes(blob)
+        self._commit(f"Back to the version “{message}”", [MODEL])
+        return message
+
     def fold(self, into: bytes, message: str) -> bool:
         """Make the last commit part of the one before it (``into``): one commit with the newer
         files and ``message``. Only when HEAD sits directly on ``into`` and ``into`` is an ordinary

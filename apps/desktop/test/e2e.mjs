@@ -235,7 +235,8 @@ try {
   await page.waitForTimeout(1200);
   const top = page.locator(".history li").first();
   if (!/^update /.test(await top.getAttribute("data-detail"))) fail(`expected an update in the history, got "${await top.innerText()}"`);
-  if (!/wall of .+: height [\d.]+ → [\d.]+ m$/.test(await top.innerText())) fail(`the history should read like a sentence, got "${await top.innerText()}"`);
+  const said = await top.locator("button > span").first().innerText();
+  if (!/wall of .+: height [\d.]+ → [\d.]+ m$/.test(said)) fail(`the history should read like a sentence, got "${said}"`);
   const added = (await page.locator(".history li").count()) - before;
   if (added !== 1) fail(`one slider adjustment should be one history entry, got ${added}`);
   await shot(page, "3-taller");

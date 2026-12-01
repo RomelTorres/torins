@@ -148,10 +148,22 @@
 .chips { display: flex; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); }
 .chip { border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 3px 12px; font: inherit; font-size: var(--t-sm); cursor: pointer; }
 .chip:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
-.history li { position: relative; padding: 4px 0 4px 16px; color: var(--ink-2); overflow-wrap: anywhere; }
+.history li { position: relative; padding: 0 0 0 16px; color: var(--ink-2); overflow-wrap: anywhere; }
 .history li::before { content: ""; position: absolute; left: 3px; top: 11px; width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
-.history li:first-child { color: var(--ink); }
-.history li:first-child::before { background: var(--accent); }
+.history li button { all: unset; box-sizing: border-box; display: flex; gap: 8px; justify-content: space-between; align-items: baseline; width: 100%;
+  padding: 4px 6px; margin-left: -6px; border-radius: var(--r-1); cursor: pointer; }
+.history li button:hover { background: var(--surface-2, var(--accent-soft)); color: var(--ink); }
+.history li button:focus-visible { outline: 2px solid var(--accent); }
+.history li button small { flex: none; color: var(--ink-3); font-size: var(--t-xs); }
+.history li[aria-current] { color: var(--ink); }
+.history li[aria-current]::before { background: var(--accent); }
+.past { position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 12px;
+  width: min(720px, calc(100% - 32px)); padding: 12px 14px; border-radius: var(--r-3); background: var(--surface); border: 1px solid var(--accent);
+  box-shadow: var(--shadow-2); color: var(--ink-2); }
+.past > div { flex: 1; min-width: 0; }
+.past b { color: var(--ink); }
+.past small { color: var(--ink-3); }
+.past .tag { font-size: var(--t-xs); padding: 1px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
 .history li code { display: block; color: var(--ink-3); font-size: var(--t-xs); }
 .shortcuts { margin: 0; display: grid; gap: 6px; }
 .shortcuts > div { display: flex; justify-content: space-between; gap: var(--s-4); }
@@ -246,3 +258,16 @@
 .drawing-host.with-scan .drawing-svg { z-index: 1; }
 .drawing-host.hide-dims .layer-dims, .drawing-host.hide-labels .layer-labels, .drawing-host.hide-furniture .layer-furniture,
 .drawing-host.hide-roof .layer-roof, .drawing-host.hide-stairs .layer-stairs, .drawing-host.hide-sections .layer-sections { display: none; }
+
+.measure { position: absolute; left: 16px; bottom: 72px; z-index: 6; width: 260px; padding: 12px 14px; border-radius: var(--r-3);
+  background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-2); display: grid; gap: 6px; }
+.measure-head { display: flex; align-items: center; gap: 6px; color: var(--ink); }
+.measure-head b { flex: 1; }
+.measure-big { font-size: 26px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.measure-actions { display: flex; gap: 8px; margin-top: 4px; }
+.measure p { margin: 0; }
+
+.connect p { margin: 0 0 8px; }
+.connect-code { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 12px; }
+.connect-code pre { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; border-radius: var(--r-1); background: var(--surface-2, #0001);
+  border: 1px solid var(--line); font-size: var(--t-xs); overflow: auto; max-height: 220px; white-space: pre-wrap; overflow-wrap: anywhere; }

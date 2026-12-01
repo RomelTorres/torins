@@ -5,11 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import { Bot, ChevronDown, Plus, RotateCcw, Settings, X } from "lucide-react";
+import { Bot, ChevronDown, Copy, Plug, Plus, RotateCcw, Settings, X } from "lucide-react";
 import type { AgentInfo, AgentSettings } from "../../shared/ipc";
 import { useApp } from "./App";
 import { t } from "./strings";
-import { Button, IconButton, Splitter } from "./ui";
+import { Button, Dialog, IconButton, Splitter, toast } from "./ui";
 import { clean } from "./util";
 
 const api = window.torins;
@@ -224,6 +224,8 @@ export function AgentDock(props: {
   }
 
   const ready = agents.filter((a) => a.ready);
+  const [connect, setConnect] = useState<{ config: string; folder: string } | null>(null);
+  const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => toast({ text: t("connect.copied"), tone: "ok" }));
   const open = sessions.length > 0 && !collapsed;
   return (
     <>
@@ -274,12 +276,33 @@ export function AgentDock(props: {
               <input type="checkbox" checked={settings.preapprove_tools} onChange={(e) => void change({ preapprove_tools: e.target.checked })} />
               {t("dock.preapprove")}
             </label>
+            <Button size="small" icon={Plug} testid="connect-other"
+              onClick={() => void api.rpc("agents.connect", {}).then(setConnect, (e) => setError(clean(e)))}>{t("connect.open")}</Button>
           </div>
         )}
         {error && <div className="dock-error" data-testid="dock-error">{error}</div>}
         {busy && <div className="dock-busy">{t("dock.starting")}</div>}
         <div className="terms" ref={holder} />
       </div>
+      <Dialog open={!!connect} onClose={() => setConnect(null)} title={t("connect.title")} wide testid="connect-dialog"
+        actions={<Button variant="primary" onClick={() => setConnect(null)}>{t("close")}</Button>}>
+        {connect && (
+          <div className="connect">
+            <p>{t("connect.text")}</p>
+            <div className="connect-code">
+              <pre data-testid="connect-config">{connect.config}</pre>
+              <Button size="small" icon={Copy} onClick={() => copy(connect.config)}>{t("connect.copy")}</Button>
+            </div>
+            <p className="muted">{t("connect.where")}</p>
+            <p>{t("connect.folder")}</p>
+            <div className="connect-code">
+              <pre>{connect.folder}</pre>
+              <Button size="small" icon={Copy} onClick={() => copy(connect.folder)}>{t("connect.copy")}</Button>
+            </div>
+            <p className="muted">{t("connect.live")}</p>
+          </div>
+        )}
+      </Dialog>
     </>
   );
 }

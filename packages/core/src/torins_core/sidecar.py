@@ -295,6 +295,26 @@ class Sidecar:
         msg = self._project().redo()
         return {"text": f"Redid: {msg}", "build": self._changed(f"Redid: {msg}")}
 
+    def rpc_history_show(self, sha: str) -> dict:
+        """An earlier version of the model, built to look at; nothing is saved or changed."""
+        pj = self._project()
+        try:
+            m = pj.model_at(sha)
+        except ProjectError as e:
+            raise RpcError(str(e), -32602) from e
+        model = validate(m).model_dump(mode="json")
+        out = glb.write(geometry.build(model), model["materials"], pj.cache / "history.glb", model.get("name") or pj.name)
+        return {"glb": str(out), "model": model}
+
+    def rpc_history_restore(self, sha: str) -> dict:
+        pj = self._project()
+        try:
+            msg = pj.restore(sha)
+        except ProjectError as e:
+            raise RpcError(str(e), -32602) from e
+        text = f"Back to the version “{msg}”"
+        return {"text": text, "is_error": False, "build": self._changed(text)}
+
     def rpc_history_log(self, limit: int = 50) -> dict:
         pj = self._project()
         undo, redo = pj.stacks()
@@ -334,6 +354,14 @@ class Sidecar:
 
     def rpc_agents_list(self) -> list[dict]:
         return [a.__dict__ for a in agents.detect(self.pj.root if self.pj else None)]
+
+    def rpc_agents_connect(self) -> dict:
+        """What another agent app (Claude Desktop, Cursor, VS Code…) needs to use this house's
+        tools: the MCP server entry for its settings, and the house folder."""
+        root = self._project().root
+        cmd = agents.mcp_command(root)
+        entry = {"command": cmd[0], "args": cmd[1:]}
+        return {"config": json.dumps({"mcpServers": {agents.SERVER_NAME: entry}}, indent=2), "folder": str(root)}
 
     def rpc_agents_prepare(self, agent: str, resume: bool = False) -> dict:
         return agents.launch_dict(agents.prepare(agent, self._project().root, resume))

@@ -182,9 +182,12 @@ export interface RpcMethods {
   "history.undo": [Record<string, never>, EditResult];
   "history.redo": [Record<string, never>, EditResult];
   "history.log": [{ limit?: number }, HistoryLog];
+  "history.show": [{ sha: string }, { glb: string; model: import("@torins/schema").House }];
+  "history.restore": [{ sha: string }, EditResult];
   "select.enrich": [{ selection: Selection }, Selection];
   "select.clear": [Record<string, never>, null];
   "agents.list": [Record<string, never>, AgentInfo[]];
+  "agents.connect": [Record<string, never>, { config: string; folder: string }];
   "markup.save": [
     { png_base64: string; marks: (Selection & { shape: string })[]; note?: string },
     { number: number; image: string; elements: { kind: string; id: string; room?: string; face_room?: string; hits: number }[] },
@@ -280,6 +283,8 @@ export interface LibraryApi {
   share(): Promise<string | null>;
   /** Export drawings (asks where): one PDF, or a folder of SVG files. Paths written, or null. */
   exportDrawings(ids: string[], format: "pdf" | "svg"): Promise<string[] | null>;
+  /** The 3D model as GLB (Blender, other 3D programs) or the house model itself (house.json). */
+  exportModel(format: "glb" | "json"): Promise<string | null>;
   rename(path: string, name: string): Promise<void>;
   duplicate(path: string): Promise<void>;
   /** Take it off the list; the folder stays. */

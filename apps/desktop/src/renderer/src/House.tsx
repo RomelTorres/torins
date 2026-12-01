@@ -1,5 +1,5 @@
 // One house: the 3D view, drawings and sources, the selection and history, and the assistant.
-import { Aperture, Box, Check, Download, SunMedium, DraftingCompass, Footprints, House as HouseIcon, Images, Keyboard, Monitor, Moon, PanelRight, PenLine, Redo2, Rotate3d, Settings, Sun, Undo2 } from "lucide-react";
+import { Aperture, Box, Eye, Upload, History as HistoryIcon, Ruler, X, Check, Download, SunMedium, DraftingCompass, Footprints, House as HouseIcon, Images, Keyboard, Monitor, Moon, PanelRight, PenLine, Redo2, Rotate3d, Settings, Sun, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { House as Model } from "@torins/schema";
 import type { HistoryLog, ProjectInfo, Selection } from "../../shared/ipc";
@@ -8,10 +8,10 @@ import { useApp } from "./App";
 import { Inspector, selectionRef } from "./Inspector";
 import { Markup, type MarkPick } from "./Markup";
 import { Sources } from "./Sources";
-import { MOD, t, type StringKey } from "./strings";
+import { MOD, ago, t, type StringKey } from "./strings";
 import { Button, Dialog, EmptyState, IconButton, Menu, Segmented, Splitter, toast } from "./ui";
 import { clean } from "./util";
-import { Viewer, type Pick } from "./viewer/Viewer";
+import { Viewer, type Measurement, type Pick, type ViewName } from "./viewer/Viewer";
 import { Drawings } from "./Drawings";
 import { SHOW_SOURCES, addSources } from "./Drop";
 import { NextStepsList, RoomList, pending, suggestions, useNext } from "./Guide";
@@ -28,6 +28,11 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
   const viewer = useRef<Viewer | null>(null);
   const [house, setHouse] = useState<Model>(project.model);
   const [sel, setSel] = useState<Selection | null>(null);
+  /** an earlier version shown in the 3D view (view only), from the history */
+  const [past, setPast] = useState<HistoryLog["entries"][number] | null>(null);
+  const [measure, setMeasure] = useState<Measurement | null | false>(false); // false: not measuring
+  const pastRef = useRef(past);
+  pastRef.current = past;
   const [credits, setCredits] = useState<string[]>([]);
   const assetFailShown = useRef(false);
   const [photo, setPhoto] = useState<number | null>(null); // samples so far while in photo mode
@@ -137,6 +142,7 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
     try {
       v = new Viewer(host.current, {
       select: (p: Pick | null) => {
+        if (pastRef.current) return; // an earlier version is view only
         if (!p) {
           setSel(null);
           void api.rpc("select.clear", {}).catch(() => {});
@@ -145,6 +151,7 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
         void api.rpc("select.enrich", { selection: p }).then(setSel, () => setSel(p));
       },
       mode: (m, locked) => setMode({ mode: m, locked }),
+      measure: (m) => setMeasure(m),
     });
     } catch (e) {
       // no WebGL (a blocklisted or missing graphics driver): say so rather than show a blank window
@@ -179,6 +186,7 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
           const p = note.params as { version: number; glb: string; ms: number; message: string; changed?: string[] };
           if (p.version < version.current) return;
           version.current = p.version;
+          setPast(null); // the house changed: show it as it is now
           const model = await api.rpc("model.get", {});
           setHouse(model);
           setInvalid(null);
@@ -299,6 +307,9 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
       } else if (mod && e.key === "Enter") {
         e.preventDefault();
         sendSelection();
+      } else if (e.key === "Escape" && measure !== false) {
+        if (measure) viewer.current?.clearMeasure();
+        else stopMeasuring();
       } else if (e.key === "Escape" && mode.mode === "orbit" && !marking) viewer.current?.clearSelection();
     };
     addEventListener("keydown", onKey);
@@ -326,6 +337,74 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
     addEventListener(SHOW_SOURCES, show);
     return () => removeEventListener(SHOW_SOURCES, show);
   });
+
+  // ---------------------------------------------------------------- measuring and views
+  const startMeasuring = () => {
+    setPhoto(null);
+    viewer.current?.stopPhoto();
+    viewer.current?.setMeasuring(true);
+    setMeasure(null);
+  };
+  const stopMeasuring = () => {
+    viewer.current?.setMeasuring(false);
+    setMeasure(false);
+  };
+  const metres = (v: number) => `${v.toFixed(2)} m`;
+  const sendMeasure = (m: Measurement) => {
+    const at = (i: number) => {
+      const o = m.on[i];
+      const p = m.points[i]!.map((v) => v.toFixed(2)).join(", ");
+      return `(${p})${o?.id ? ` on ${o.kind} ${o.id}` : ""}`;
+    };
+    void sendToAgent(`[Measured ${metres(m.distance ?? 0)} (across ${metres(m.horizontal ?? 0)}, up ${metres(m.vertical ?? 0)}) from ${at(0)} to ${at(1)}, model coordinates in m]`);
+  };
+  const VIEWS: ViewName[] = ["top", "front", "back", "left", "right"];
+
+  // ---------------------------------------------------------------- earlier versions
+  const lookAt = (e: HistoryLog["entries"][number], i: number) =>
+    guard(async () => {
+      if (i === 0) return backToNow();
+      const r = await api.rpc("history.show", { sha: e.sha });
+      setView("3d");
+      viewer.current?.stopWalk();
+      viewer.current?.clearSelection();
+      setSel(null);
+      await viewer.current?.load(r.model, await api.readFile(r.glb));
+      setPast(e);
+      saved();
+    });
+  const backToNow = async () => {
+    setPast(null);
+    await show(project.glb, house);
+    saved();
+  };
+  const restorePast = () =>
+    guard(async () => {
+      if (!past) return;
+      const r = await api.rpc("history.restore", { sha: past.sha });
+      setPast(null);
+      toast({ text: r.text, tone: "ok" });
+      saved();
+    });
+
+  const exported = (path: string | null | undefined) => {
+    if (path) toast({ text: t("drawings.exported", { path }), tone: "ok", action: { label: t("share.reveal"), run: () => void api.library.reveal(path) } });
+  };
+  const exportItems = [
+    { heading: t("export.3d") },
+    { label: t("export.glb"), onSelect: () => void guard(async () => { exported(await api.library.exportModel("glb")); saved(); }), testid: "export-glb" },
+    { label: t("export.picture"), onSelect: () => { setView("3d"); void savePicture(); } },
+    { heading: t("export.drawings") },
+    { label: t("drawings.export.all"), onSelect: () => void guard(async () => {
+      const ids = (await api.rpc("drawings.list", {})).drawings.map((d) => d.id);
+      const paths = ids.length ? await api.library.exportDrawings(ids, "pdf") : null;
+      exported(paths?.[0]);
+      saved();
+    }) },
+    { heading: t("export.whole") },
+    { label: t("export.zip"), onSelect: () => void share(), testid: "export-zip" },
+    { label: t("export.json"), onSelect: () => void guard(async () => { exported(await api.library.exportModel("json")); saved(); }) },
+  ];
 
   const share = async () => {
     const close = toast({ text: t("share.working"), tone: "info", ms: 600000 });
@@ -419,6 +498,7 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
           {status.tone === "ok" && <Check aria-hidden />}
           <span className="status-text">{app.details && status.detail ? status.detail : status.text}</span>
         </span>
+        <Menu trigger={<Button variant="ghost" icon={Upload} testid="export">{t("export.menu")}</Button>} items={exportItems} />
         <IconButton icon={Undo2} label={t("bar.undo")} keys={`${MOD}+Z`} onClick={() => void undo()} disabled={!log?.can_undo} testid="undo" />
         <IconButton icon={Redo2} label={t("bar.redo")} keys={`${MOD}+Shift+Z`} onClick={() => void redo()} disabled={!log?.can_redo} testid="redo" />
         <IconButton icon={PanelRight} label={t("bar.panel")} keys={`${MOD}+\\`} selected={panels.sideOpen} onClick={togglePanel} testid="toggle-panel" />
@@ -487,6 +567,10 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
                   <Button variant="ghost" selected={roof} tip={t("tools.roof.tip")} testid="tool-roof"
                     onClick={() => { setRoof(!roof); viewer.current?.setRoof(!roof); }}>{t("tools.roof")}</Button>
                   <span className="sep" />
+                  <Menu align="start" trigger={<Button variant="ghost" icon={Eye} tip={t("tools.views.tip")} testid="tool-views">{t("tools.views")}</Button>}
+                    items={VIEWS.map((v) => ({ label: t(`views.${v}`), onSelect: () => viewer.current?.viewFrom(v), testid: `view-${v}` }))} />
+                  <Button variant="ghost" icon={Ruler} selected={measure !== false} tip={t("tools.measure.tip")} testid="tool-measure"
+                    onClick={() => (measure === false ? startMeasuring() : stopMeasuring())}>{t("tools.measure")}</Button>
                   <Button variant="ghost" icon={PenLine} tip={t("tools.markup.tip")} testid="tool-markup"
                     onClick={() => { viewer.current?.stopWalk(); setMarking(true); }}>{t("tools.markup")}</Button>
                 </div>
@@ -503,6 +587,38 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
             {view === "drawings" && (
               <Drawings bump={sourcesBump} selected={sel?.id ?? null} onCurrent={setDrawing} onPick={(id) => { if (!viewer.current?.focus(id)) failed(t("drawings.notIn3d")); }}
                 onStatus={(text, tone) => (tone === "err" ? failed(text) : tone === "busy" ? setStatus({ tone, text }) : (saved(text), toast({ text, tone: "ok" })))} />
+            )}
+            {view === "3d" && measure !== false && (
+              <div className="measure" data-testid="measure">
+                <div className="measure-head">
+                  <Ruler size={16} aria-hidden /> <b>{t("tools.measure")}</b>
+                  <IconButton icon={X} label={t("close")} onClick={stopMeasuring} />
+                </div>
+                {measure?.distance !== undefined ? (
+                  <>
+                    <div className="measure-big" data-testid="measure-distance">{metres(measure.distance)}</div>
+                    <div className="muted">{t("measure.parts", { across: metres(measure.horizontal ?? 0), up: metres(measure.vertical ?? 0) })}</div>
+                    <div className="measure-actions">
+                      <Button size="small" onClick={() => viewer.current?.clearMeasure()}>{t("measure.again")}</Button>
+                      <Button size="small" variant="primary" onClick={() => sendMeasure(measure)}>{t("panel.send")}</Button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="muted">{t(measure ? "measure.second" : "measure.first")}</p>
+                )}
+              </div>
+            )}
+            {past && (
+              <div className="past" role="status" data-testid="past">
+                <HistoryIcon size={18} aria-hidden />
+                <div>
+                  <b>{t("past.title")}</b> <span className="tag">{t("past.viewOnly")}</span>
+                  <div>{past.message} · {ago(past.time)}</div>
+                  <small>{t("past.text")}</small>
+                </div>
+                <Button onClick={() => void guard(backToNow)} testid="past-now">{t("past.now")}</Button>
+                <Button variant="primary" onClick={() => void restorePast()} testid="past-restore">{t("past.restore")}</Button>
+              </div>
             )}
             {invalid && <div className="banner err" data-testid="invalid">{t("invalid.title")}{app.details && <><br /><small>{invalid}</small></>}</div>}
           </div>
@@ -539,9 +655,13 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
                   <>
                     {log && log.entries.length <= 1 && <p className="muted">{t("panel.history.empty")}</p>}
                     <ol className="history" data-testid="history">
-                      {log?.entries.map((e) => (
-                        <li key={e.sha} title={new Date(e.time * 1000).toLocaleString()} data-detail={e.detail}>
-                          <span>{e.message}</span>
+                      {log?.entries.map((e, i) => (
+                        <li key={e.sha} data-detail={e.detail} aria-current={(past ? past.sha === e.sha : i === 0) || undefined}>
+                          <button type="button" title={`${new Date(e.time * 1000).toLocaleString()} · ${t(i === 0 ? "past.nowTip" : "past.lookTip")}`}
+                            onClick={() => void lookAt(e, i)}>
+                            <span>{e.message}</span>
+                            <small>{i === 0 ? t("past.current") : ago(e.time)}</small>
+                          </button>
                           {app.details && e.detail && <code>{e.detail}</code>}
                         </li>
                       ))}

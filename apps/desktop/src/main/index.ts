@@ -2,7 +2,7 @@
 // and the IPC the renderer may use.
 import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from "electron";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { copyFile, readFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AppState, MenuCommand, ProjectInfo, RpcMethod } from "../shared/ipc.js";
@@ -177,6 +177,19 @@ const library = {
     }
     if (!dest) return null;
     return (await sidecar!.call("drawings.export", { ids, dest, format })).paths;
+  },
+  exportModel: async (format: "glb" | "json"): Promise<string | null> => {
+    if (!projectRoot) throw new Error("open a house first");
+    const name = basename(projectRoot).replace(/\.house$/, "");
+    const r = await dialog.showSaveDialog(win!, {
+      title: format === "glb" ? "Export the 3D model" : "Export the house model",
+      defaultPath: join(app.getPath("documents"), format === "glb" ? `${name}.glb` : `${name}.house.json`),
+      filters: format === "glb" ? [{ name: "glTF binary", extensions: ["glb"] }] : [{ name: "House model", extensions: ["json"] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    const src = format === "glb" ? (await sidecar!.call("model.build", {})).glb : join(projectRoot, "house.json");
+    await copyFile(src, r.filePath);
+    return r.filePath;
   },
   rename: async (path: string, name: string) => void (await sidecar!.call("library.rename", { path, name })),
   duplicate: async (path: string) => void (await sidecar!.call("library.duplicate", { path })),
