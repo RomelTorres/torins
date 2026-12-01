@@ -46,6 +46,50 @@ def _get(item, keys: tuple[str, ...], default=None):
     return default
 
 
+def _detected(pj: Project, page: str, which) -> list[dict]:
+    """Walls from the page's last detect_walls: all straight candidates ("detected") or those with
+    the given numbers. Ends are carried to the centre line of the wall they run into, so corners
+    and T-junctions close; thickness comes from the detected band."""
+    f = pj.cache / "detected" / f"{page}.json"
+    if not f.exists():
+        raise ToolError(f"run detect_walls on {page} first: walls='detected' builds what it found")
+    found = json.loads(f.read_text(encoding="utf-8"))["walls"]
+    if which == "detected":
+        idx = [i for i, s in enumerate(found) if s["o"] in ("h", "v") and s["t"]]
+        # walls share a few thicknesses; a band far thicker or thinner than the long ones is furniture,
+        # a car or a parasol drawn in the wall colour
+        long_t = sorted(found[i]["t"] for i in idx if found[i]["len"] > 4 * found[i]["t"]) or sorted(found[i]["t"] for i in idx)
+        if long_t:
+            med = long_t[len(long_t) // 2]
+            idx = [i for i in idx if 0.45 * med <= found[i]["t"] <= 2.2 * med]
+    else:
+        idx = [int(i) for i in which]
+        bad = [i for i in idx if not 0 <= i < len(found) or found[i]["o"] not in ("h", "v")]
+        if bad:
+            raise ToolError(f"no straight wall candidate {bad} in the last detect_walls of {page} (0..{len(found) - 1}, h or v)")
+    segs = [{"o": found[i]["o"], "a": list(found[i]["a"]), "b": list(found[i]["b"]), "t": float(found[i]["t"] or 6), "n": i} for i in idx]
+    for s in segs:
+        ax = 0 if s["o"] == "h" else 1  # the coordinate along the wall
+        for end in ("a", "b"):
+            p = s[end]
+            best = None
+            for o in segs:
+                if o["o"] == s["o"]:
+                    continue
+                at = o["a"][ax]  # the crossing wall's centre line
+                lo, hi = sorted((o["a"][1 - ax], o["b"][1 - ax]))
+                if not lo - s["t"] <= p[1 - ax] <= hi + s["t"]:
+                    continue
+                d = abs(at - p[ax])
+                if d <= (o["t"] + s["t"]) / 2 + 4 and (best is None or d < best[0]):
+                    best = (d, at)
+            if best:
+                p[ax] = best[1]
+    return [
+        {"id": f"w{s['n']}", "start": s["a"], "end": s["b"], "thickness_px": s["t"]} for s in segs if math.dist(s["a"], s["b"]) > s["t"]
+    ]
+
+
 def _wall_items(walls) -> list[dict]:
     out = []
     for i, w in enumerate(walls or []):
@@ -161,7 +205,7 @@ def _openings(m: dict, lv: dict, items, to_m) -> list[str]:
 def build_from_plan(
     pj: Project,
     page: str,
-    walls: list | None = None,
+    walls: list | str | None = None,
     openings: list | None = None,
     level_id: str = "",
     thickness: float = 0.24,
@@ -172,7 +216,9 @@ def build_from_plan(
 
     walls: [id, [x, y], [x, y], thickness_m] or {"id", "start", "end", "thickness"?, "height"?,
     "finish"?}, end points in page px on the wall's centre line. Nearly level or plumb walls are
-    straightened; ends within join_px of each other become one corner.
+    straightened; ends within join_px of each other become one corner. walls="detected" builds
+    every straight candidate of the page's last detect_walls (a quick first model to correct), and
+    a list of numbers, e.g. [0, 3, 7], builds just those candidates.
     openings: {"kind": door|window|opening, "at": [x, y] centre px (or "edges": [[x, y], [x, y]],
     its two ends, which also give the width), "width"? m, "height"? m, "sill_height"? m, "id"?,
     "wall_id"? (else the nearest wall)}. Defaults: doors 2.01 m high, windows 1.26 m at 0.9 m.
@@ -191,11 +237,20 @@ def build_from_plan(
         x, y = _to_model(p, pt)
         return (round(x, 3), round(y, 3))
 
+    if isinstance(walls, str) and walls != "detected":
+        raise ToolError("walls: a list of walls, a list of detect_walls numbers, or 'detected'")
+    detected = walls == "detected" or (isinstance(walls, list) and bool(walls) and all(isinstance(i, int) for i in walls))
+    if walls == "detected" or (isinstance(walls, list) and walls and all(isinstance(i, int) for i in walls)):
+        walls = _detected(pj, page, walls)
+        for w in walls:
+            w["thickness"] = round(max(0.08, w.pop("thickness_px") / px_m), 2)
     m = pj.load()
     lv = _level(m, lid, create=True)
     new = []
     for w in _wall_items(walls):
-        wid = str(w.get("id") or _free_id(m, "w"))
+        wid = str(w.get("id") or "")
+        if not wid or detected:
+            wid = _free_id(m, wid or "w")
         _new_id(m, wid)
         a, b = _snap(list(to_m(w["start"])), list(to_m(w["end"])))
         wall = {"id": wid, "start": a, "end": b, "thickness": float(w.get("thickness", thickness))}

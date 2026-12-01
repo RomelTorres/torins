@@ -9,6 +9,7 @@ read and recover from.
 from __future__ import annotations
 
 import inspect
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -29,6 +30,15 @@ def run_tool(tools: dict, ctx, name: str, args: dict) -> ToolResult:
     if fn is None:
         return ToolResult(f"unknown tool {name!r}", is_error=True)
     sig = inspect.signature(fn)
+    args = dict(args)
+    for k, v in args.items():  # a list or object sent as JSON text (some clients and models do)
+        p = sig.parameters.get(k)
+        ann = str(p.annotation) if p else ""
+        if isinstance(v, str) and (ann.startswith("list") or ann.startswith("dict")) and v.strip()[:1] in ("[", "{"):
+            try:
+                args[k] = json.loads(v)
+            except ValueError:
+                pass
     try:
         sig.bind(ctx, **args)
     except TypeError as e:
@@ -69,8 +79,15 @@ def tool_specs(tools: dict) -> list[dict]:
             elif "list[str]" in ann:
                 schema = {"type": "array", "items": {"type": "string"}}
             else:
-                base = ann.split("|")[0].strip()
-                schema = {"type": type_map.get(base, "string")}
+                kinds = [k.strip() for k in ann.split("|") if k.strip() != "None"]
+                if kinds and kinds[0].startswith("list") and "str" in kinds:
+                    schema = {"anyOf": [{"type": "array"}, {"type": "string"}]}
+                elif kinds and kinds[0].startswith("list[dict"):
+                    schema = {"type": "array", "items": {"type": "object"}}
+                elif kinds and kinds[0].startswith("list"):
+                    schema = {"type": "array"}
+                else:
+                    schema = {"type": type_map.get(kinds[0] if kinds else "", "string")}
             if name == "write_model" and pname == "model":
                 schema = {"type": "object", "description": "Complete house model (see `housegen schema`)."}
             props[pname] = schema

@@ -123,12 +123,13 @@ def nudged(runner: Callable[[str, dict], ToolResult], pj: Project) -> Callable[[
                 return res
         except Exception:  # the note must never break a call
             return res
-        res.text = (res.text or "") + (
-            f"\n\n[torins] {n} calls since the model last changed, and it has no walls yet. Build now with what you"
-            " have: calibrate_scale from one known size (a door is about 0.9 m), set_origin to put the page on a level,"
-            " then build_from_plan with approximate wall end points in page px (it straightens and joins them)."
-            " Then check with overlay_plan and fix what is off. A rough model to check beats exact measurements of an empty one."
+        note = (
+            f"[torins] {n} calls since the model last changed, and it still has no walls. Stop measuring and build"
+            " a first model now, then correct it: calibrate_scale from one known size (a door is about 0.9 m),"
+            " set_origin(page, origin_px, level_id), detect_walls(page), then build_from_plan(page, walls='detected')."
+            " overlay_plan shows what is off; fix it with move_wall_point, remove_element or more build_from_plan."
         )
+        res.text = note + "\n\n" + (res.text or "")
         return res
 
     return run

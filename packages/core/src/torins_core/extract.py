@@ -1493,10 +1493,18 @@ def detect_walls(
 
     raw: list[dict] = []
     solid_any = np.zeros_like(bw)
+    # The line that keeps one direction's walls must be longer than a wall is thick, or it fits
+    # across the other direction's walls too and a whole outline stays one piece: the typical
+    # thickness is twice the distance to the edge along the bands' middles.
+    first = solid_for("h")
+    dist = cv2.distanceTransform(first, cv2.DIST_L2, 5)
+    ridge = (dist >= cv2.dilate(dist, np.ones((3, 3), np.uint8))) & (dist > 1)
+    typical = 2 * float(np.median(dist[ridge])) if ridge.any() else 0.0
+    Lr = max(L, int(1.6 * typical) + 1)
     for orient in ("h", "v"):
-        sol = solid_for(orient)
+        sol = first if orient == "h" else solid_for(orient)
         solid_any |= sol
-        runs = cv2.morphologyEx(sol, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (L, 1) if orient == "h" else (1, L)))
+        runs = cv2.morphologyEx(sol, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (Lr, 1) if orient == "h" else (1, Lr)))
         n, lab, stats, _ = cv2.connectedComponentsWithStats(runs, 8)
         for i in range(1, n):
             x, y, w, h, _a = stats[i]
@@ -1628,6 +1636,17 @@ def detect_walls(
             f"  g{j} {gp['o']} at {round(gp['c'], 1)} from {round(gp['s'], 1)} to {round(gp['e'], 1)} width {gp['e'] - gp['s']:.0f}px{m(gp['e'] - gp['s'])}"
         )
     rows.append("Check gaps visually: a door shows a swing arc, a window thin parallel sill lines.")
+    keep = [s_ for s_ in out if s_["o"] in ("h", "v")]
+    try:
+        f = pj.cache / "detected" / f"{page}.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"page": page, "walls": out}, default=float), encoding="utf-8")
+        rows.append(
+            f"First model: build_from_plan(page='{page}', walls='detected') builds the {len(keep)} straight candidates as walls"
+            " (or walls=[0, 3, 7] for some of them), ends joined to the walls they meet. Then overlay_plan and fix what is off."
+        )
+    except (OSError, TypeError, ValueError):
+        pass
     return ToolResult("\n".join(rows), [path])
 
 

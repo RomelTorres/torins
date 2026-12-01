@@ -167,3 +167,24 @@ def test_a_page_in_colour_uses_its_wall_colour_by_default(pj):
     assert kinds[:4] == [".", "W", "G", "W"]
     # "none" keeps the greyscale detector
     assert "the page is in colour" not in run(pj, "detect_walls", page="d0p1", wall_color="none").text.splitlines()[0]
+
+
+def test_a_first_model_straight_from_detect_walls(pj):
+    assert "detect_walls" in run(pj, "build_from_plan", ok=False, page="d0p1", walls="detected").text
+    found = run(pj, "detect_walls", page="d0p1")
+    assert "walls='detected'" in found.text
+    r = run(pj, "build_from_plan", page="d0p1", walls="detected")
+    walls = pj.load()["levels"][0]["walls"]
+    assert len(walls) >= 4, r.text
+    xs = sorted({round(c, 1) for w in walls for c in (w["start"][0], w["end"][0])})
+    ys = sorted({round(c, 1) for w in walls for c in (w["start"][1], w["end"][1])})
+    # the box's walls, their ends carried to the centre lines they meet: corners at 0 / 10 and 0 / 6 m
+    assert xs[0] == pytest.approx(0, abs=0.1) and xs[-1] == pytest.approx(10, abs=0.1)
+    assert ys[0] == pytest.approx(0, abs=0.1) and ys[-1] == pytest.approx(6, abs=0.1)
+    assert all(w["thickness"] == pytest.approx(0.3, abs=0.06) for w in walls)
+    assert all(w["id"].startswith("w") for w in walls)
+
+
+def test_lists_sent_as_text_are_read(pj):
+    run(pj, "build_from_plan", page="d0p1", walls='[["s", [200, 1000], [1200, 1000]]]')
+    assert pj.load()["levels"][0]["walls"][0]["id"] == "s"
