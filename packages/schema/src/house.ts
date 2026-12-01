@@ -343,6 +343,9 @@ export interface Panel {
    * Provenance of this element
    */
   source?: Provenance | null;
+  /**
+   * Depth behind the face (a pillar or a step block: its height)
+   */
   thickness?: number;
 }
 /**
@@ -366,16 +369,20 @@ export interface Roof {
   eave_z2?: number | null;
   edge_material?: string;
   /**
-   * Plan-view polygons cut out of this face (dormers, skylights, chimneys)
+   * gable over any outline: outline edges (i = outline[i]->outline[i+1]) that are gable ends; default: the wings' ends
+   */
+  gable_edges?: number[] | null;
+  /**
+   * Plan-view polygons cut out of this face (dormers, chimneys); what rises through them is not trimmed
    */
   holes?: [number, number][][];
   id: string;
   kind?: "face" | "gable" | "hip" | "shed" | "flat";
   material?: string;
   /**
-   * parametric: plan rectangle the roof covers, overhangs included
+   * parametric: plan rectangle the roof covers, overhangs included (hip/flat: any right-angled outline)
    */
-  outline?: [[number, number], [number, number], [number, number], [number, number]] | null;
+  outline?: [[number, number], [number, number], [number, number], [number, number], ...[number, number][]] | null;
   /**
    * gable: pitch of the other side
    */
@@ -395,6 +402,14 @@ export interface Roof {
    * gable/hip: ridge height (instead of pitch_deg)
    */
   ridge_z?: number | null;
+  /**
+   * shed over any outline: the low edge
+   */
+  shed_edge?: number | null;
+  /**
+   * Plan-view polygons of roof windows: cut out of the roof, glass is a panel; ceilings below are still trimmed
+   */
+  skylights?: [number, number][][];
   /**
    * Provenance of this element
    */

@@ -185,6 +185,11 @@ try {
     for (let gy = -0.8; gy <= 0.8; gy += 0.1) for (let gx = -0.8; gx <= 0.8; gx += 0.1) if (isWall([gx, gy])) return [gx, gy];
     return null;
   }, [targets, box.width, box.height]);
+  // seen from above, a house can be all roof: take the roof off, as a user would, and look again
+  if (!(await wallNow()) && (await page.locator(tid("tool-roof")).count())) {
+    await page.locator(tid("tool-roof")).click();
+    await page.waitForTimeout(500);
+  }
   for (let attempt = 0; attempt < 8 && selected !== "wall"; attempt++) {
     const pt = (await wallNow()) ?? (onWall.length ? onWall : targets)[attempt % Math.max(1, targets.length)];
     if (!pt) break;
