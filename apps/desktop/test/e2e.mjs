@@ -196,13 +196,16 @@ try {
     const [x, y] = pt;
     await page.mouse.click(box.x + ((x + 1) / 2) * box.width, box.y + ((1 - y) / 2) * box.height);
     // a slow machine (CI's software GL) can take seconds to pick and show the inspector
-    await page.waitForFunction(() => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-kind") === "wall", null, { timeout: 3000 }).catch(() => {});
+    // the first one waits longest: the core may still be busy with what opening the house queued
+    await page.waitForFunction(() => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-kind") === "wall", null, { timeout: attempt === 0 ? 10000 : 3000 }).catch(() => {});
     selected = await page.locator(tid("inspector")).getAttribute("data-kind", { timeout: 500 }).catch(() => "");
     if (selected === "wall") break;
   }
   if (selected !== "wall") {
     const seen = await page.evaluate(([pts, w, h]) => pts.slice(0, 6).map(([x, y]) => window.__viewer.pickScreen(((x + 1) / 2) * w, ((1 - y) / 2) * h)?.kind ?? "-"), [targets, box.width, box.height]);
-    fail(`could not select a wall by clicking (got: ${selected || "nothing"}; ${targets.length} targets, ${onWall.length} on a wall; under the first: ${seen.join(",")}; view ${Math.round(box.width)}x${Math.round(box.height)})`);
+    const t = Date.now();
+    const rpc = await page.evaluate(() => window.torins.rpc("select.enrich", { selection: { kind: "wall", id: "x" } }).then(() => "ok", (e) => String(e)));
+    fail(`could not select a wall by clicking (got: ${selected || "nothing"}; ${targets.length} targets, ${onWall.length} on a wall; under the first: ${seen.join(",")}; view ${Math.round(box.width)}x${Math.round(box.height)}; select.enrich now: ${rpc} in ${Date.now() - t} ms)`);
   }
   const label = await page.locator(".inspector-name").innerText();
   if (!/wall/i.test(label) || /\bw\d/.test(label)) fail(`the selection should be named in plain words, got "${label}"`);
