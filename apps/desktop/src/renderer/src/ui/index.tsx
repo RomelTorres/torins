@@ -157,26 +157,43 @@ let nextId = 1;
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 
-/** Show a short message bottom right; errors stay longer. Returns a function that removes it. */
+const timers = new Map<number, ReturnType<typeof setTimeout>>();
+const remove = (id: number) => {
+  clearTimeout(timers.get(id));
+  timers.delete(id);
+  live = live.filter((x) => x.id !== id);
+  emit();
+};
+const life = (t: Live) => t.ms ?? (t.tone === "err" ? 9000 : t.action ? 10000 : 4500);
+
+/** Show a short message bottom right; errors and ones with a button (Undo) stay longer, and none
+ *  goes while the pointer is on it. Returns a function that removes it. */
 export function toast(spec: ToastSpec | string): () => void {
   const t: Live = { id: nextId++, ...(typeof spec === "string" ? { text: spec } : spec) };
+  for (const old of live.slice(0, -3)) clearTimeout(timers.get(old.id));
   live = [...live.slice(-3), t];
   emit();
-  const close = () => { live = live.filter((x) => x.id !== t.id); emit(); };
-  setTimeout(close, t.ms ?? (t.tone === "err" ? 9000 : 4500));
-  return close;
+  timers.set(t.id, setTimeout(() => remove(t.id), life(t)));
+  return () => remove(t.id);
 }
+
+const hold = (id: number) => clearTimeout(timers.get(id));
+const release = (id: number) => {
+  if (!live.some((x) => x.id === id)) return;
+  clearTimeout(timers.get(id));
+  timers.set(id, setTimeout(() => remove(id), 2500));
+};
 
 export function Toasts() {
   const list = useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => live);
   return (
     <div className="toasts" role="status" aria-live="polite">
       {list.map((t) => (
-        <div key={t.id} className={cx("toast", t.tone ?? "info")} data-testid={`toast-${t.tone ?? "info"}`}>
+        <div key={t.id} className={cx("toast", t.tone ?? "info")} data-testid={`toast-${t.tone ?? "info"}`} onMouseEnter={() => hold(t.id)} onMouseLeave={() => release(t.id)}>
           {t.tone === "ok" ? <CircleCheck aria-hidden /> : t.tone === "err" ? <CircleAlert aria-hidden /> : <Info aria-hidden />}
           <span className="toast-text">{t.text}</span>
-          {t.action && <Button size="small" onClick={() => { t.action!.run(); live = live.filter((x) => x.id !== t.id); emit(); }}>{t.action.label}</Button>}
-          <Button size="small" variant="ghost" icon={X} aria-label="Dismiss" onClick={() => { live = live.filter((x) => x.id !== t.id); emit(); }} />
+          {t.action && <Button size="small" onClick={() => { t.action!.run(); remove(t.id); }}>{t.action.label}</Button>}
+          <Button size="small" variant="ghost" icon={X} aria-label="Dismiss" onClick={() => remove(t.id)} />
         </div>
       ))}
     </div>

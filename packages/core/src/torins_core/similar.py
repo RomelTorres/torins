@@ -1,7 +1,7 @@
 """How alike two surfaces look: a patch of a photo against material thumbnails.
 
 No learned model: colour (CIELAB mean and spread; the hue counts more than the brightness, which a
-photo's light changes most) and pattern (gradient directions, local binary patterns and edge density
+photo's light changes most) and pattern (gradient directions, rotation-invariant local binary patterns and edge density
 at three scales, compared across neighbouring scales because a photo's scale is unknown). The two
 are combined so that pattern leads: colour only decides between patterns about equally close.
 """
@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 
 SIZE = 128  # pixels the pattern is measured on
-_UNIFORM = None  # LBP code -> bin (the 58 uniform patterns + 1 for the rest), made on first use
+_UNIFORM = None  # LBP code -> bin, made on first use (rotation-invariant uniform: 0..8 set bits, 9 = the rest)
 
 
 def _cv2():
@@ -51,15 +51,16 @@ def colour_distance(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def _uniform() -> np.ndarray:
+    """Rotation-invariant uniform LBP ("riu2"): a uniform code (at most two 0/1 changes around the
+    circle: an edge, a corner, a line end, a flat spot) counts by how many neighbours are brighter,
+    which does not change when the surface is turned; every other code is noise and shares bin 9."""
     global _UNIFORM
     if _UNIFORM is None:
-        table = np.full(256, 58, np.int64)
-        k = 0
+        table = np.full(256, 9, np.int64)
         for code in range(256):
             bits = [(code >> i) & 1 for i in range(8)]
             if sum(bits[i] != bits[(i + 1) % 8] for i in range(8)) <= 2:
-                table[code] = k
-                k += 1
+                table[code] = sum(bits)
         _UNIFORM = table
     return _UNIFORM
 
@@ -77,7 +78,7 @@ def _level(g: np.ndarray) -> np.ndarray:
     code = np.zeros(c.shape, np.int64)
     for i, (dy, dx) in enumerate(((-1, -1), (-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1))):
         code |= (g[1 + dy : g.shape[0] - 1 + dy, 1 + dx : g.shape[1] - 1 + dx] >= c).astype(np.int64) << i
-    lbp = np.bincount(_uniform()[code].ravel(), minlength=59).astype(np.float64)
+    lbp = np.bincount(_uniform()[code].ravel(), minlength=10).astype(np.float64)
     lbp /= lbp.sum()
     edges = np.array([(mag > 0.5).mean(), mag.mean() / 4])
     return np.concatenate([hog, lbp, edges])

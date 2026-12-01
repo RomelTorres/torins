@@ -8,6 +8,7 @@
 // OUT_DIR/keys is typed into the agent's terminal ("ENTER", "ESC", "UP", "DOWN" or text), for
 // answering a question the agent asks.
 import { _electron as electron } from "playwright";
+import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -55,6 +56,24 @@ const term = async (key) => {
   else await page.keyboard.type(key);
 };
 const camera = setInterval(frame, every);
+// the agent's own record of the run (its reasoning, tool calls and answers), next to the film
+const exportSession = () => {
+  const dir = house || (existsSync(join(out, "Houses")) ? join(out, "Houses", readdirSync(join(out, "Houses")).find((d) => d.endsWith(".house")) ?? "") : "");
+  try {
+    if (agent === "opencode") {
+      const list = execFileSync("opencode", ["session", "list", "--format", "json"], { cwd: dir, encoding: "utf8", timeout: 60000 });
+      const id = JSON.parse(list)[0]?.id;
+      if (id) writeFileSync(join(out, "agent-session.json"), execFileSync("opencode", ["session", "export", id], { cwd: dir, encoding: "utf8", timeout: 60000, maxBuffer: 1 << 28 }));
+    } else if (agent === "claude") {
+      const proj = join(process.env.HOME, ".claude", "projects", resolve(dir).replace(/[^A-Za-z0-9]/g, "-"));
+      const f = readdirSync(proj).filter((x) => x.endsWith(".jsonl")).map((x) => join(proj, x));
+      for (const x of f) writeFileSync(join(out, `agent-session-${x.split("/").pop()}`), readFileSync(x));
+    }
+    log("agent session saved");
+  } catch (e) {
+    log("agent session not saved:", String(e).slice(0, 200));
+  }
+};
 try {
   page = await app.firstWindow();
   // one size for every frame: a window resized mid-run makes the film jump
@@ -134,6 +153,7 @@ try {
     const q = flat.match(/(Do you want to [^?]{0,120}\?)/)?.[1] ?? "";
     if (q && q !== prompted) { prompted = q; log("AGENT ASKS:", flat.slice(-600)); }
     if (/usage limit|limit reached|resets at/i.test(flat.slice(-400))) { log("LIMIT:", flat.slice(-300)); break; }
+    if (/\[(OpenCode|Claude Code|Codex)[^\]]* ended \(/.test(flat.slice(-300))) { log("AGENT EXITED:", flat.slice(-300)); break; }
     if (tick % 12 === 0) { s = await state(); log("model", JSON.stringify(s)); }
     if (s && s.walls >= 10 && Date.now() - quietSince > 240000) { log("agent quiet for 4 min: done"); break; }
   }
@@ -141,6 +161,7 @@ try {
   log("final model", JSON.stringify(s));
   log("history", JSON.stringify(await page.evaluate(async () => (await window.torins.rpc("history.log", { limit: 200 })).entries.map((e) => e.message)).catch(() => [])));
   log("terminal", (await termText()).replace(/\s+/g, " ").slice(-1500));
+  exportSession();
 
   // the finale: the overview, slowly turning, filmed densely
   clearInterval(camera);

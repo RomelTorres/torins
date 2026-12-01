@@ -9,7 +9,9 @@ tools (get_selection, show) that connect the agent to the open Torins window.
 from __future__ import annotations
 
 import base64
+import json
 import sys
+import time
 from collections.abc import Callable
 
 import anyio
@@ -54,12 +56,67 @@ def build_server(specs: list[dict], runner: Callable[[str, dict], ToolResult], i
     return Server(SERVER_NAME, version=__version__, instructions=instructions, on_list_tools=list_tools, on_call_tool=call_tool)
 
 
+TOOL_LOG = ".torins/agent-tools.jsonl"  # one line per tool call, for studying how an agent worked
+TOOL_LOG_MAX = 20_000_000  # bytes; then the old file is kept as .1
+
+
+def _short(v, n: int = 400):
+    """Arguments for the log: long strings (pasted text, base64) cut, structure kept."""
+    if isinstance(v, str):
+        return v if len(v) <= n else f"{v[:n]}… ({len(v)} chars)"
+    if isinstance(v, dict):
+        return {k: _short(x, n) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_short(x, n) for x in v[:50]] + ([f"… ({len(v)} items)"] if len(v) > 50 else [])
+    return v
+
+
+def logged(runner: Callable[[str, dict], ToolResult], log_file) -> Callable[[str, dict], ToolResult]:
+    """runner, writing each call to log_file: time, tool, arguments, duration, error, the start of
+    the answer and how many pictures it had. A failing log never fails the call."""
+
+    def run(name: str, args: dict) -> ToolResult:
+        t0 = time.time()
+        try:
+            res = runner(name, args)
+        except Exception as e:
+            _write(log_file, {"t": t0, "tool": name, "args": _short(args), "ms": round((time.time() - t0) * 1000), "raised": repr(e)[:400]})
+            raise
+        _write(
+            log_file,
+            {
+                "t": t0,
+                "tool": name,
+                "args": _short(args),
+                "ms": round((time.time() - t0) * 1000),
+                "error": bool(res.is_error),
+                "text": (res.text or "")[:600],
+                "images": len(res.images),
+            },
+        )
+        return res
+
+    return run
+
+
+def _write(log_file, entry: dict) -> None:
+    try:
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        if log_file.exists() and log_file.stat().st_size > TOOL_LOG_MAX:
+            log_file.replace(log_file.with_name(log_file.name + ".1"))
+        with log_file.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False, default=str) + "\n")
+    except OSError:
+        pass
+
+
 def server_for(root: str) -> Server:
     from torins_core.agents import AGENT_PROMPT
 
     pj = Project(root)
     tools = project_tools()
-    return build_server(tool_specs(tools), lambda n, a: run_tool(tools, pj, n, a), AGENT_PROMPT)
+    runner = logged(lambda n, a: run_tool(tools, pj, n, a), pj.root / TOOL_LOG)
+    return build_server(tool_specs(tools), runner, AGENT_PROMPT)
 
 
 async def _main(root: str) -> None:
