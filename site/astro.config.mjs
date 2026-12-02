@@ -23,6 +23,7 @@ export default defineConfig({
       sidebar: [
         { label: "Start here", translations: { de: "Erste Schritte", es: "Primeros pasos" }, items: ["install", "getting-started"] },
         { label: "Guides", translations: { de: "Anleitungen", es: "Guías" }, items: [{ autogenerate: { directory: "guides" } }] },
+        { label: "Reference", translations: { de: "Referenz", es: "Referencia" }, items: [{ autogenerate: { directory: "reference" } }] },
         { label: "About", translations: { de: "Über", es: "Acerca de" }, items: ["about"] },
       ],
       head: [

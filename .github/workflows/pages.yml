@@ -5,7 +5,9 @@ name: site
 on:
   push:
     branches: [main]
-    paths: ["site/**", "docs/media/**", "logo/**", ".github/workflows/pages.yml"]
+    # the reference pages come from the agent tools, the schema and the app's strings
+    paths: ["site/**", "docs/media/**", "logo/**", "scripts/site_data.py", "packages/core/src/**",
+            "packages/schema/generated/**", "apps/desktop/src/renderer/src/strings*.ts", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -22,6 +24,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Reference pages from the code
+        run: |
+          (cd packages/core && uv sync --locked)
+          uv run --project packages/core python scripts/site_data.py
       - uses: actions/setup-node@v4
         with:
           node-version: 22

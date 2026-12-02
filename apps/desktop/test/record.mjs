@@ -106,6 +106,33 @@ try {
     for (let i = 0; i < 12; i++) await shot(100);
   }
 
+  if (scenes.includes("shots")) {
+    // stills for the website's guides: out/shots/<name>.png
+    const dir = join(out, "shots");
+    mkdirSync(dir, { recursive: true });
+    const still = async (name, wait = 800) => { await page.waitForTimeout(wait); await page.screenshot({ path: join(dir, `${name}.png`) }); };
+    const esc = () => page.keyboard.press("Escape");
+    await page.locator(tid("view-sources")).click();
+    await page.locator(tid("source-item")).first().click();
+    await still("sources", 2500);
+    await page.locator(tid("view-3d")).click();
+    await view([c[0] - r * 0.62, c[1] - r * 0.88, r * 0.36], [c[0], c[1], 0.8]);
+    await page.locator(tid("tab-history")).click();
+    await still("history", 2500);
+    await page.locator(tid("export")).click();
+    await still("export");
+    await esc();
+    await page.locator(tid("settings")).click();
+    await page.locator(tid("open-help")).click();
+    await still("help");
+    await esc();
+    await page.locator(tid("agent-settings")).click();
+    await page.locator(tid("connect-other")).click();
+    await page.locator(tid("connect-dialog")).waitFor({ timeout: 15000 });
+    await still("connect");
+    await esc();
+  }
+
   if (scenes.includes("walk")) {
     // in through the front door, the hall, the kitchen, the living room, out onto the terrace
     const path = [

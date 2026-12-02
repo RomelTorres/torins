@@ -84,12 +84,23 @@ const exportSession = () => {
 try {
   page = await app.firstWindow();
   // one size for every frame: a window resized mid-run makes the film jump
-  await app.evaluate(({ BrowserWindow }) => {
-    const w = BrowserWindow.getAllWindows()[0];
-    w.unmaximize();
-    w.setSize(1400, 900);
-    w.setResizable(false);
-  });
+  const lockSize = () =>
+    app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows()[0];
+      w.unmaximize();
+      w.setResizable(true);
+      w.setSize(1400, 900);
+      w.setResizable(false);
+    });
+  await lockSize();
+  // a tiling window manager may squeeze the window afterwards (the terminal then wraps every word)
+  for (let i = 0; i < 10; i++) {
+    await page.waitForTimeout(1000);
+    const w = await page.evaluate(() => window.innerWidth);
+    if (w >= 1300) break;
+    log(`window is ${w} px wide: resizing`);
+    await lockSize();
+  }
   if (resumeMsg) {
     await page.waitForSelector(tid("house"), { timeout: 120000 });
     log("house open (resume):", await page.locator(tid("house-name")).innerText());
