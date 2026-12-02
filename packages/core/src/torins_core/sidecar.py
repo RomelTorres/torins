@@ -31,7 +31,7 @@ import traceback
 from pathlib import Path
 
 from torins_core import __version__ as core_version
-from torins_core import agents, assets, blender, bridge, drawings, extract, geometry, glb, guide, imports, library, stairs
+from torins_core import agents, assets, blender, bridge, drawings, extract, geometry, glb, guide, imports, library, params, stairs
 from torins_core.diff import changed_ids
 from torins_core.edit import EDIT_TOOLS, _find, run_edit_tool
 from torins_core.material_tools import MATERIAL_TOOLS
@@ -160,6 +160,10 @@ class Sidecar:
                             self.notify("app.show", {"id": req.get("id")})
                         elif req.get("kind") == "say":
                             self.notify("app.say", {"text": str(req.get("text", ""))})
+                        elif req.get("kind") == "ask":
+                            self.notify("app.ask", {"id": req.get("id"), "questions": req.get("questions", [])})
+                        elif req.get("kind") == "ask_done":
+                            self.notify("app.askDone", {"id": req.get("id")})
                     if pj.dirty():
                         # An agent's tool writes then commits; only commit edits that stay put for a poll.
                         h = hashlib.sha1(pj.path.read_bytes()).hexdigest()
@@ -252,6 +256,19 @@ class Sidecar:
         out = glb.write(geometry.build(model), model["materials"], pj.cache / "preview.glb", model.get("name") or pj.name)
         return {"glb": str(out), "model": model, "ms": round((time.perf_counter() - t0) * 1000, 1)}
 
+    def rpc_model_preview_param(self, parameter_id: str, value: float) -> dict:
+        """Build the model with a parameter (slider) at ``value``, without saving (live drags)."""
+        pj = self._project()
+        m = pj.load()
+        try:
+            params.apply(m, parameter_id, value)
+        except ToolError as e:
+            raise RpcError(str(e), -32602) from e
+        t0 = time.perf_counter()
+        model = validate(m).model_dump(mode="json")
+        out = glb.write(geometry.build(model), model["materials"], pj.cache / "preview.glb", model.get("name") or pj.name)
+        return {"glb": str(out), "model": model, "ms": round((time.perf_counter() - t0) * 1000, 1)}
+
     def rpc_edit_run(self, tool: str, args: dict | None = None, group: str = "") -> dict:
         """group: edits of one adjustment (a slider dragged or stepped on one element) share it, and
         follow-ups within a minute fold into its history entry, however slowly they arrive."""
@@ -325,6 +342,10 @@ class Sidecar:
         sel = enrich(self.model or {"levels": []}, selection)
         bridge.write_state(pj.root, sel)  # agents read it with get_selection
         return sel
+
+    def rpc_ask_answer(self, ask_id: str, answers: list, dismissed: bool = False) -> None:
+        """The user's clicks on an ask_user card, for the agent's waiting tool call."""
+        bridge.write_answer(self._project().root, ask_id, answers, dismissed)
 
     def rpc_select_clear(self) -> None:
         bridge.write_state(self._project().root, None)

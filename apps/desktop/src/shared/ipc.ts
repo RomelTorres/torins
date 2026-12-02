@@ -180,6 +180,8 @@ export interface RpcMethods {
   "model.get": [Record<string, never>, import("@torins/schema").House];
   "model.build": [Record<string, never>, BuildInfo];
   "model.preview": [{ element_id: string; fields: Record<string, unknown> }, { glb: string; model: import("@torins/schema").House; ms: number }];
+  "ask.answer": [{ ask_id: string; answers: (string | null)[]; dismissed?: boolean }, null];
+  "model.preview_param": [{ parameter_id: string; value: number }, { glb: string; model: import("@torins/schema").House; ms: number }];
   "edit.run": [{ tool: string; args?: Record<string, unknown>; group?: string }, EditResult];
   "history.undo": [Record<string, never>, EditResult];
   "history.redo": [Record<string, never>, EditResult];
@@ -261,7 +263,7 @@ export interface SourcesInfo {
 export type RpcMethod = keyof RpcMethods;
 
 export interface SidecarNote {
-  method: "model.changed" | "model.invalid" | "sources.progress" | "build.failed" | "sidecar.exited" | "app.show" | "app.say" | "sources.changed" | "assets.ready" | "render.progress" | "render.done" | "bake.done";
+  method: "model.changed" | "model.invalid" | "sources.progress" | "build.failed" | "sidecar.exited" | "app.show" | "app.say" | "app.ask" | "app.askDone" | "sources.changed" | "assets.ready" | "render.progress" | "render.done" | "bake.done";
   params: Record<string, unknown>;
 }
 

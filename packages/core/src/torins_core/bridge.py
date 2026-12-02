@@ -5,6 +5,7 @@ agent, including one running in a terminal:
 
 * ``app.json``      written by the app (sidecar): the current selection, enriched with its room
 * ``requests/*.json`` written by tools (``show``): picked up by the sidecar, sent to the window
+* ``answers/<id>.json`` written by the app: the user's answers to an ``ask_user`` card
 * ``markups/N.png`` + ``N.json``  the user's mark-ups (view snapshot with drawings, and the
   elements under the marks), sent to an agent with "Send to agent"
 """
@@ -19,6 +20,7 @@ from pathlib import Path
 APP = "app.json"
 REQUESTS = "requests"
 MARKUPS = "markups"
+ANSWERS = "answers"
 
 
 def _dir(root: Path) -> Path:
@@ -41,13 +43,35 @@ def read_state(root: Path) -> dict:
         return {"selection": None}
 
 
-def request(root: Path, kind: str, **params) -> None:
+def request(root: Path, kind: str, **params) -> Path:
+    """Queue a request for the window; returns its file, which is gone once the app took it."""
     d = _dir(root) / REQUESTS
     d.mkdir(exist_ok=True)
     p = d / f"{time.time_ns()}-{uuid.uuid4().hex[:6]}.json"
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps({"kind": kind, **params}), encoding="utf-8")
     tmp.replace(p)
+    return p
+
+
+def write_answer(root: Path, ask_id: str, answers: list, dismissed: bool = False) -> None:
+    """The user's answers to an ask_user card (written by the app)."""
+    d = _dir(root) / ANSWERS
+    d.mkdir(exist_ok=True)
+    p = d / f"{ask_id}.json"
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"answers": answers, "dismissed": dismissed}), encoding="utf-8")
+    tmp.replace(p)
+
+
+def take_answer(root: Path, ask_id: str) -> dict | None:
+    p = _dir(root) / ANSWERS / f"{ask_id}.json"
+    try:
+        out = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    p.unlink(missing_ok=True)
+    return out
 
 
 def take_requests(root: Path) -> list[dict]:

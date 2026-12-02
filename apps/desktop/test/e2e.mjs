@@ -283,15 +283,42 @@ try {
   await page.locator(".said").click(); // dismiss
   await page.waitForFunction((id) => document.querySelector('[data-testid="inspector"]')?.getAttribute("data-id") === id, wallId, { timeout: 20000 });
   if (!(await page.locator(tid("send-selection")).isVisible())) fail("no Send to assistant button");
+  const topIs = (re) => page.waitForFunction((src) => new RegExp(src).test(document.querySelector(".history li")?.dataset.detail ?? ""), re.source, { timeout: 15000 });
   await shot(page, "4b-show-say");
   // a change outlines what changed
   const r = await page.evaluate(() => window.torins.rpc("history.redo", {})); // re-applies the slider change undone above
   if (!r.build?.changed?.includes(wallId)) fail(`redo didn't report ${wallId} as changed: ${JSON.stringify(r.build?.changed)}`);
   await page.waitForFunction(() => window.__viewer.flashes?.length > 0, null, { timeout: 20000 });
   await page.evaluate(() => window.torins.rpc("history.undo", {}));
+  // ask_user: the assistant's questions, answered with clicks (the suggested answer is chosen already)
+  request({ kind: "ask", id: "e2eask", questions: [
+    { question: "How many storeys?", options: ["One", "Two"], recommended: 0 },
+    { question: "Roof shape?", options: ["Gable", "Hip"], recommended: 1 },
+  ] });
+  await page.waitForSelector(tid("ask"), { timeout: 20000 });
+  await page.locator(tid("ask-0-1")).click();
+  await shot(page, "4c-ask");
+  await page.locator(tid("ask-send")).click();
+  const answerFile = join(resolve(project), ".torins", "answers", "e2eask.json");
+  for (let i = 0; i < 50 && !existsSync(answerFile); i++) await page.waitForTimeout(100);
+  const answered = existsSync(answerFile) ? JSON.parse(readFileSync(answerFile, "utf8")) : null;
+  if (JSON.stringify(answered?.answers) !== JSON.stringify(["Two", "Hip"])) fail(`ask answers: ${JSON.stringify(answered)}`);
+  // a parameter: one slider in the Adjust tab
+  const addedParam = await page.evaluate(() => window.torins.rpc("edit.run", { tool: "add_parameter", args: {
+    name: "Sofa width", min: 1.6, max: 3, targets: [{ element: "sofa", field: "size.0" }] } }));
+  if (addedParam.is_error) fail(`add_parameter: ${addedParam.text}`);
+  await page.locator(tid("tab-adjust")).click();
+  await page.locator(tid("number-param_sofa_width")).fill("2.6");
+  await page.locator(tid("number-param_sofa_width")).press("Enter");
+  const sofaWidth = () => page.evaluate(() => window.torins.rpc("model.get", {}).then((m) => m.levels.flatMap((l) => l.furniture).find((f) => f.id === "sofa").size[0]));
+  let sofa = 0;
+  for (let i = 0; i < 60 && Math.abs((sofa = await sofaWidth()) - 2.6) > 1e-6; i++) await page.waitForTimeout(250);
+  if (Math.abs(sofa - 2.6) > 1e-6) fail(`the sofa slider set width ${sofa}`);
+  await page.locator(tid("tab-history")).click();
+  await topIs(/set parameter param_sofa_width/);
+  await shot(page, "4d-adjust");
 
   // The inspector: a typed number and a paint swatch, each announced with an Undo toast.
-  const topIs = (re) => page.waitForFunction((src) => new RegExp(src).test(document.querySelector(".history li")?.dataset.detail ?? ""), re.source, { timeout: 15000 });
   await page.locator(tid("number-thickness")).fill("0.25");
   await page.locator(tid("number-thickness")).press("Enter");
   await topIs(/thickness/);

@@ -63,8 +63,14 @@ How to work:
 - After you change the house, call say once with a one-sentence summary for the user (it is shown
   in the window and, with voice on, read aloud), e.g. "The north wall of the living room is now
   sage green."
-- Simple edits need no confirmation. Ask one short question only if a request is ambiguous in a
-  way that matters. Reply in one or two short sentences, in the user's language.
+- Simple edits need no confirmation. When something open changes the result a lot (before a
+  build from plans: storeys, roof shape, which size is right), ask once with ask_user: up to four
+  questions with answers the user clicks, your recommendation marked. Never ask a second round
+  before the user has seen a result; choose sensible defaults for the rest and name them.
+- When the user wants to try sizes ("make the table adjustable", "different window heights"), or
+  after a change they may want to fine-tune, add_parameter gives them a slider (Adjust tab) that
+  can move several fields at once: a table's width and the chairs beside it.
+- Reply in one or two short sentences, in the user's language.
 """
 
 PROJECT_IGNORES = ["AGENTS.md", "opencode.json", "GEMINI.md", ".gemini/"]

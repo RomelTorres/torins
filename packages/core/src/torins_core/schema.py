@@ -324,6 +324,33 @@ DEFAULT_MATERIALS: dict[str, Material] = {
 }
 
 
+class ParamTarget(_Model):
+    element: Id
+    field: str = Field(..., description="Field path, e.g. 'width', 'size.0', 'position.1', 'polygon.2.0'")
+    scale: float = 1.0
+    offset: float = Field(0.0, description="field = offset + scale * value")
+
+
+class Parameter(_Model):
+    """A size the user can change with a slider: it sets each target's field to offset + scale *
+    value, so one slider can resize a table and move its chairs along."""
+
+    id: Id
+    name: str
+    value: float
+    min: float
+    max: float
+    step: float = Field(0.01, gt=0)
+    unit: Literal["m", "deg", ""] = "m"
+    targets: list[ParamTarget] = Field(..., min_length=1)
+
+    @model_validator(mode="after")
+    def _range(self) -> Parameter:
+        if not self.min < self.max:
+            raise ValueError(f"parameter {self.id}: min must be below max")
+        return self
+
+
 class House(_Model):
     schema_version: Literal[2] = 2
     name: str = "House"
@@ -334,6 +361,7 @@ class House(_Model):
     roofs: list[Roof] = []
     panels: list[Panel] = []
     cameras: list[Camera] = []
+    parameters: list[Parameter] = Field([], description="Sliders the user can drag (add_parameter)")
 
     @model_validator(mode="after")
     def _check_references(self) -> House:

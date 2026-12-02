@@ -16,6 +16,10 @@ export interface House {
   meta?: Meta;
   name?: string;
   panels?: Panel[];
+  /**
+   * Sliders the user can drag (add_parameter)
+   */
+  parameters?: Parameter[];
   roofs?: Roof[];
   schema_version?: 2;
 }
@@ -347,6 +351,42 @@ export interface Panel {
    * Depth behind the face (a pillar or a step block: its height)
    */
   thickness?: number;
+}
+/**
+ * A size the user can change with a slider: it sets each target's field to offset + scale *
+ * value, so one slider can resize a table and move its chairs along.
+ *
+ * This interface was referenced by `House`'s JSON-Schema
+ * via the `definition` "Parameter".
+ */
+export interface Parameter {
+  id: string;
+  max: number;
+  min: number;
+  name: string;
+  step?: number;
+  /**
+   * @minItems 1
+   */
+  targets: [ParamTarget, ...ParamTarget[]];
+  unit?: "m" | "deg" | "";
+  value: number;
+}
+/**
+ * This interface was referenced by `House`'s JSON-Schema
+ * via the `definition` "ParamTarget".
+ */
+export interface ParamTarget {
+  element: string;
+  /**
+   * Field path, e.g. 'width', 'size.0', 'position.1', 'polygon.2.0'
+   */
+  field: string;
+  /**
+   * field = offset + scale * value
+   */
+  offset?: number;
+  scale?: number;
 }
 /**
  * A roof: parametric (gable, hip, shed, flat over a rectangular ``outline``) or one

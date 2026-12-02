@@ -267,6 +267,11 @@ def summary(pj: Project) -> ToolResult:
                 f"  furniture {f['id']} ({f.get('kind', 'box')}) in {f.get('room_id')}: {f['description']!r} "
                 f"at {f['position'][:2]} size {f['size']} material={f.get('material')}"
             )
+    if m.get("parameters"):
+        from torins_core.params import describe_parameters
+
+        lines.append("\nparameters (sliders in the Adjust tab):")
+        lines.extend("  " + x for x in describe_parameters(m))
     lines.append(
         "\nmaterials: "
         + ", ".join(
@@ -1109,6 +1114,11 @@ EDIT_TOOLS = {
         redo,
     )
 }
+
+
+from torins_core.params import PARAM_TOOLS  # noqa: E402  (params uses the helpers above)
+
+EDIT_TOOLS.update(PARAM_TOOLS)
 
 
 def run_edit_tool(pj: Project, name: str, args: dict) -> ToolResult:

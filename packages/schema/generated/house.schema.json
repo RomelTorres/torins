@@ -688,6 +688,101 @@
       "title": "Panel",
       "type": "object"
     },
+    "ParamTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "element": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Element",
+          "type": "string"
+        },
+        "field": {
+          "description": "Field path, e.g. 'width', 'size.0', 'position.1', 'polygon.2.0'",
+          "title": "Field",
+          "type": "string"
+        },
+        "offset": {
+          "default": 0.0,
+          "description": "field = offset + scale * value",
+          "title": "Offset",
+          "type": "number"
+        },
+        "scale": {
+          "default": 1.0,
+          "title": "Scale",
+          "type": "number"
+        }
+      },
+      "required": [
+        "element",
+        "field"
+      ],
+      "title": "ParamTarget",
+      "type": "object"
+    },
+    "Parameter": {
+      "additionalProperties": false,
+      "description": "A size the user can change with a slider: it sets each target's field to offset + scale *\nvalue, so one slider can resize a table and move its chairs along.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "max": {
+          "title": "Max",
+          "type": "number"
+        },
+        "min": {
+          "title": "Min",
+          "type": "number"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "step": {
+          "default": 0.01,
+          "exclusiveMinimum": 0,
+          "title": "Step",
+          "type": "number"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/$defs/ParamTarget"
+          },
+          "minItems": 1,
+          "title": "Targets",
+          "type": "array"
+        },
+        "unit": {
+          "default": "m",
+          "enum": [
+            "m",
+            "deg",
+            ""
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "value",
+        "min",
+        "max",
+        "targets"
+      ],
+      "title": "Parameter",
+      "type": "object"
+    },
     "Provenance": {
       "additionalProperties": false,
       "description": "Where an element came from, so the UI can show it and people can check it.",
@@ -1408,6 +1503,15 @@
         "$ref": "#/$defs/Panel"
       },
       "title": "Panels",
+      "type": "array"
+    },
+    "parameters": {
+      "default": [],
+      "description": "Sliders the user can drag (add_parameter)",
+      "items": {
+        "$ref": "#/$defs/Parameter"
+      },
+      "title": "Parameters",
       "type": "array"
     },
     "roofs": {

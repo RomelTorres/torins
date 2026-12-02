@@ -2407,6 +2407,9 @@ or look for source code. model_schema lists the model's fields.
    other, with the printed title and scale; photos as facade (with the facing), aerial, interior
    or other. note_source is for free remarks. A file taken for the wrong thing: set_source_kind;
    one that does not belong here: remove_source.
+   Then, once, ask_user what the sources leave open and that changes the model a lot (how many
+   storeys, the roof shape when no elevation or photo shows it, written sizes that disagree with
+   the drawing), each with your recommendation, and go on: do not wait to know everything.
 2. A phone photo of a paper plan: rectify_page with the sheet's four corners first. Then
    normalize_page each floor plan so all levels share one orientation (same facade the same way).
 3. calibrate_scale with dimension lines along both axes (the dimensions are the truth; German

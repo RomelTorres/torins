@@ -15,6 +15,8 @@ import { Viewer, type Measurement, type Pick, type ViewName } from "./viewer/Vie
 import { Drawings } from "./Drawings";
 import { SHOW_SOURCES, addSources } from "./Drop";
 import { NextStepsList, RoomList, pending, suggestions, useNext } from "./Guide";
+import { ParamList } from "./Params";
+import { AskCard, type AskSpec } from "./Ask";
 
 const api = window.torins;
 
@@ -85,12 +87,13 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
   const [roof, setRoof] = useState(true);
   const [furniture, setFurniture] = useState(true);
   const [said, setSaid] = useState<string | null>(null);
+  const [ask, setAsk] = useState<AskSpec | null>(null);
   const [marking, setMarking] = useState(false);
   const [view, setView] = useState<View>("3d");
   const [sourcesBump, setSourcesBump] = useState(0);
   const [help, setHelp] = useState(false);
   const [panels, setPanels] = useState(app.panels);
-  const [sideTab, setSideTab] = useState<"next" | "rooms" | "history">("next");
+  const [sideTab, setSideTab] = useState<"next" | "rooms" | "adjust" | "history">("next");
   const [drawing, setDrawing] = useState<string | null>(null);
   const [source, setSource] = useState<{ kind: "page" | "photo"; id: string } | null>(null);
   const next = useNext(sourcesBump);
@@ -235,6 +238,10 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
           setSaid(String(note.params.text));
           clearTimeout(saidTimer.current);
           saidTimer.current = setTimeout(() => setSaid(null), 12000);
+        } else if (note.method === "app.ask") {
+          setAsk(note.params as unknown as AskSpec);
+        } else if (note.method === "app.askDone") {
+          setAsk((a) => (a && a.id === note.params.id ? null : a));
         } else if (note.method === "model.invalid") {
           setInvalid(String(note.params.message));
         } else if (note.method === "build.failed" || note.method === "sidecar.exited") {
@@ -425,17 +432,18 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
 
   // ---------------------------------------------------------------- live editing from the inspector
   const inflight = useRef(false);
-  const queued = useRef<{ id: string; fields: Record<string, unknown> } | null>(null);
-  const preview = useCallback(
-    async (id: string, fields: Record<string, unknown>) => {
-      queued.current = { id, fields };
+  type Built = { glb: string; model: Model; ms: number };
+  const queued = useRef<(() => Promise<Built>) | null>(null);
+  const previewWith = useCallback(
+    async (build: () => Promise<Built>) => {
+      queued.current = build;
       if (inflight.current) return; // latest value wins; one build at a time
       inflight.current = true;
       try {
         while (queued.current) {
           const q = queued.current;
           queued.current = null;
-          const r = await api.rpc("model.preview", { element_id: q.id, fields: q.fields });
+          const r = await q();
           await show(r.glb, r.model, false, false);
           setStatus({ tone: "busy", text: t("status.working"), detail: t("status.preview", { ms: r.ms }) });
         }
@@ -446,6 +454,14 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
       }
     },
     [show], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const preview = useCallback(
+    (id: string, fields: Record<string, unknown>) => previewWith(() => api.rpc("model.preview", { element_id: id, fields })),
+    [previewWith],
+  );
+  const previewParam = useCallback(
+    (id: string, value: number) => previewWith(() => api.rpc("model.preview_param", { parameter_id: id, value })),
+    [previewWith],
   );
   /** A change made in the app: announced with Undo once it is saved. */
   const changed = async () => {
@@ -460,6 +476,14 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
       // one group per element and field: a slider stepped on a slow machine still makes one entry
       const group = `inspector:${id}:${Object.keys(fields).sort().join(",")}`;
       const r = await api.rpc("edit.run", { tool: "update_element", args: { element_id: id, fields }, group });
+      if (r.is_error && !/nothing changed/.test(r.text)) throw new Error(r.text);
+      if (r.is_error) saved();
+      else await changed();
+    });
+  const commitParam = (id: string, value: number) =>
+    guard(async () => {
+      queued.current = null;
+      const r = await api.rpc("edit.run", { tool: "set_parameter", args: { parameter_id: id, value }, group: `param:${id}` });
       if (r.is_error && !/nothing changed/.test(r.text)) throw new Error(r.text);
       if (r.is_error) saved();
       else await changed();
@@ -609,6 +633,11 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
               </>
             )}
             {marking && viewer.current && <Markup viewer={viewer.current} onSend={sendMarkup} onClose={() => setMarking(false)} />}
+            {ask && (
+              <AskCard key={ask.id} ask={ask}
+                onAnswer={(answers) => { void api.rpc("ask.answer", { ask_id: ask.id, answers }).catch(failed); setAsk(null); toast({ text: t("ask.sent"), tone: "ok" }); }}
+                onDismiss={() => { void api.rpc("ask.answer", { ask_id: ask.id, answers: [], dismissed: true }).catch(failed); setAsk(null); }} />
+            )}
             {said && <div className="said" data-testid="said" onClick={() => setSaid(null)} title={t("said.tip")}>{said}</div>}
             {view === "sources" && (
               <Sources house={house} bump={sourcesBump} onSend={(text) => void sendToAgent(text)}
@@ -683,6 +712,7 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
                     options={[
                       { value: "next", label: t("panel.next"), testid: "tab-next" },
                       { value: "rooms", label: t("panel.rooms"), testid: "tab-rooms" },
+                      { value: "adjust", label: t("panel.adjust"), testid: "tab-adjust" },
                       { value: "history", label: t("panel.history"), testid: "tab-history" },
                     ]} />
                 </div>
@@ -690,6 +720,7 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
                 {sideTab === "rooms" && (
                   <RoomList house={house} selected={sel?.id ?? null} onPick={(id) => { go("3d"); if (!viewer.current?.focus(id)) failed(t("drawings.notIn3d")); }} />
                 )}
+                {sideTab === "adjust" && <ParamList house={house} onPreview={previewParam} onCommit={commitParam} onAsk={(text) => void sendToAgent(text)} />}
                 {sideTab === "history" && (
                   <>
                     {log && log.entries.length <= 1 && <p className="muted">{t("panel.history.empty")}</p>}

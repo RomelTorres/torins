@@ -278,3 +278,29 @@
 .how h3, .how-keys { margin: 0 0 4px; font-size: var(--t-s, 14px); color: var(--ink); }
 .how p { margin: 0; color: var(--ink-2); line-height: 1.45; }
 .how-keys { margin-top: 4px; margin-bottom: 8px; }
+
+/* Adjust tab: the parameter's name over its slider (names are longer than field labels) */
+.params { padding: 4px 0; }
+.params .slider { grid-template-columns: 1fr auto; row-gap: 2px; margin: 10px 0; }
+.params .slider > span:first-child { grid-column: 1 / -1; font-weight: 500; }
+.params .small { font-size: var(--t-sm, 12px); margin-top: 12px; }
+.params-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 8px 0; }
+.params-empty > svg { color: var(--ink-3); }
+.params-empty p { margin: 0; }
+
+/* ask_user: the assistant's questions, over every view (z above drawings and sources) */
+.ask { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 8; width: min(520px, calc(100% - 32px));
+  max-height: calc(100% - 32px); overflow: auto; padding: 14px 16px; border-radius: var(--r-3); background: var(--surface);
+  border: 1px solid var(--accent-line); box-shadow: var(--shadow-3); display: grid; gap: 12px; animation: rise .16s ease-out; }
+.ask-head { display: flex; align-items: center; gap: 8px; color: var(--accent); }
+.ask-head b { color: var(--ink); flex: 1; }
+.ask-q { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ask-q legend { font-weight: 500; color: var(--ink); padding: 0; margin-bottom: 8px; }
+.ask-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.ask-option { display: inline-flex; align-items: baseline; gap: 6px; padding: 6px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font: inherit; }
+.ask-option:hover { border-color: var(--accent-line); }
+.ask-option.on { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
+.ask-option small { color: var(--ink-3); font-size: 11px; }
+.ask-option.on small { color: var(--accent); }
+.ask-actions { display: flex; justify-content: flex-end; gap: 8px; }

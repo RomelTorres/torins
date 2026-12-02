@@ -154,7 +154,7 @@ function StairChecks(props: { id: string; house: House }) {
   );
 }
 
-function Slider(props: { spec: FieldSpec; initial: number; onInput: (v: number) => void; onCommit: (v: number) => void }) {
+export function Slider(props: { spec: FieldSpec; title?: string; initial: number; onInput: (v: number) => void; onCommit: (v: number) => void }) {
   const { spec } = props;
   const [v, setV] = useState(props.initial);
   const latest = useRef(props.initial);
@@ -175,7 +175,7 @@ function Slider(props: { spec: FieldSpec; initial: number; onInput: (v: number) 
   useEffect(() => () => clearTimeout(timer.current), []);
   return (
     <label className="slider">
-      <span>{t(spec.label)}</span>
+      <span>{props.title ?? t(spec.label)}</span>
       <input type="range" min={spec.min} max={spec.max} step={spec.step} value={v} data-testid={`slider-${spec.key}`}
         onChange={(e) => { const n = +e.target.value; setV(n); latest.current = n; dirty.current = true; props.onInput(n); }}
         onPointerUp={done} onKeyUp={soon} onBlur={done} />
