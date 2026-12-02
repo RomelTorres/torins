@@ -149,8 +149,11 @@ def test_poor_camera_fits_are_flagged():
     assert "POOR FIT" in fit_warnings(ph, {"rms_px": 26.7, "position": [0, -20, 12]})[0]
     assert "IMPLAUSIBLE" in fit_warnings(ph, {"rms_px": 5.0, "position": [0, -20, 0.6]})[0]
     # a drone camera level with the gutters, however small its error (run 3's ph1)
-    level = {"rms_px": 5.0, "position": [-15.6, 27.1, 4.2], "forward": [0.7, -0.71, -0.04]}
-    assert "IMPLAUSIBLE" in fit_warnings(ph, level, eaves=2.95)[0]
+    low = {"rms_px": 5.0, "position": [-15.6, 27.1, 3.4], "forward": [0.7, -0.71, -0.04]}
+    assert "IMPLAUSIBLE" in fit_warnings(ph, low, eaves=2.95)[0]
+    level = {**low, "position": [-15.6, 27.1, 5.5]}  # a drone just above the gutters, looking level: can be
+    assert fit_warnings(ph, level, eaves=2.95) == []
+    assert "IMPLAUSIBLE" in fit_warnings(ph, {**level, "forward": [0.6, -0.6, 0.5]}, eaves=2.95)[0]  # looking up
     assert fit_warnings(ph, {**level, "position": [-15.6, 27.1, 12], "forward": [0.6, -0.6, -0.5]}, eaves=2.95) == []
 
 

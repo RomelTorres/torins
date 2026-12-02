@@ -2106,7 +2106,7 @@ def fit_warnings(ph: dict, cam: dict, eaves: float = 0.0) -> list[str]:
         )
     z = float(cam["position"][2])
     pitch = math.degrees(math.asin(max(-1.0, min(1.0, float(cam.get("forward", (0, 0, -1))[2])))))
-    if ph.get("type") == "aerial" and (z < max(4.0, eaves + 1.0) or pitch > -8):
+    if ph.get("type") == "aerial" and (z < max(4.0, eaves + 1.0) or pitch > 2):
         out.append(
             f"  IMPLAUSIBLE CAMERA: {z:.1f} m above the ground, looking {abs(pitch):.0f} deg {'down' if pitch < 0 else 'up'}, for an"
             f" aerial photo, which looks down from above the eaves ({eaves:.1f} m). Guessed heights bend it: put every point whose"
@@ -2574,9 +2574,11 @@ install packages or look for source code. model_schema lists the model's fields.
    focal length comes from the file when the camera wrote it), then refine_photo_camera. Check
    project_model: the walls should sit on the photo's walls. Only corners at a floor and plan
    corners are exact: every height you guess (a window head, a door taken as 2.1 m, an eave) goes
-   in free_z, or it bends the camera. A drone photo looks down from above the eaves; a camera
-   level with the gutters is wrong however small its error. Heights from sections, or from the
-   photo (locate_on_photo on a wall plane, triangulate between two photos).
+   in free_z, or it bends the camera. A drone photo looks down from above the eaves. Along a
+   facade seen at a slant a few pixels are metres: place things along it (a dormer, a chimney)
+   from the photo that sees that side most squarely, and by what is beside them (the gable's
+   verge, the window below, the chimney), not from a slanting view's numbers. Heights from
+   sections, or from the photo (locate_on_photo on a wall plane, triangulate between two photos).
 9. The roof, as described and photographed: add_house_roof puts one roof over the house from its
    walls, any right-angled shape (L, T, U): kind hip (Walmdach), gable (Satteldach, gable walls
    raised), shed (Pultdach) or flat; exclude_rooms for a part with its own roof (a garage, a
