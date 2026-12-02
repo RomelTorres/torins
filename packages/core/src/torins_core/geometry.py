@@ -28,7 +28,7 @@ from torins_core.rooms import slabs as room_slabs
 
 # Raise when the same model builds into different shapes (bakes made before are then stale).
 # 2: floors and ceilings reach the walls (rooms.slabs).
-GEOMETRY_VERSION = 8  # 8: the house facade material; 7: outside faces with no finish are the facade render; 6: unset doors open into the room, wide ones shut; 2: floors and ceilings reach the walls; 3: terraces too, roofs over any outline; 4: trims under valleys; 5: terraces grow only toward walls, raised floors stand on a plinth
+GEOMETRY_VERSION = 9  # 9: roof windows get their glass from the roof; 8: the house facade material; 7: outside faces with no finish are the facade render; 6: unset doors open into the room, wide ones shut; 2: floors and ceilings reach the walls; 3: terraces too, roofs over any outline; 4: trims under valleys; 5: terraces grow only toward walls, raised floors stand on a plinth
 
 TOL = 0.02  # m: endpoint snapping tolerance for wall junctions
 FRAME_W = 0.05  # window/door frame profile width
@@ -281,6 +281,14 @@ def subtract(m: Mesh, cutters: list[Mesh]) -> Mesh:
     if not len(t) and len(m.tris):
         return Mesh(v, t)  # fully cut away
     return Mesh(v, t)
+
+
+def intersect(m: Mesh, other: Mesh) -> Mesh:
+    try:
+        out = mf.Manifold.batch_boolean([m.manifold(), other.manifold()], mf.OpType.Intersect).to_mesh()
+    except Exception:
+        return Mesh(np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64))
+    return Mesh(np.asarray(out.vert_properties, dtype=np.float64)[:, :3], np.asarray(out.tri_verts, dtype=np.int64).reshape(-1, 3))
 
 
 def tri_frames(soup: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -790,6 +798,13 @@ def roof_part(rf, slab: Mesh, n: np.ndarray) -> Part:
     p.add(mat, soup[top | ridge])
     p.add(rf.get("underside_material") or "wood_panel", soup[bottom])
     p.add(rf.get("edge_material") or "frame_white", soup[~(top | ridge | bottom)])
+    if rf.get("skylights"):  # the glass of each roof window, in this face's plane wherever the face is now
+        t = rf.get("thickness", 0.3)
+        pane = sweep(pts - n * (t - 0.04), n * max(t - 0.12, 0.04))
+        for h in rf["skylights"]:
+            g = intersect(pane, prism(h, -100, 100))
+            if len(g.tris):
+                p.add("glass", g.soup())
     return p
 
 
@@ -891,6 +906,8 @@ def build(house: dict) -> list[Part]:
                 whole.add(rf.get("material") or "roof_tile", m.soup())
         parts.append(whole)
     for pn in house.get("panels", []):
+        if pn["id"].startswith("skylight") and pn.get("material") == "glass":
+            continue  # a roof window's glass, from before the roof made it itself
         parts.append(panel_part(pn))
 
     def trim(m: Mesh) -> Mesh:

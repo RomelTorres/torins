@@ -220,8 +220,14 @@ def finish_check(pj: Project) -> str:
     except Exception:
         house = ""
     todo = []
-    walls = [w for lv in m.get("levels", []) for w in lv.get("walls", [])]
-    if not m.get("facade") and not any((w.get("finish") or {}).get("left") or (w.get("finish") or {}).get("right") for w in walls):
+    from torins_core.geometry import default_face
+
+    bare = 0  # outside faces that show the default render
+    for lv in m.get("levels", []):
+        for w in lv.get("walls", []):
+            fin = w.get("finish") or {}
+            bare += sum(1 for side, k in ((1, "left"), (-1, "right")) if not fin.get(k) and default_face(w, lv, side) == "plaster_exterior")
+    if not m.get("facade") and bare >= 4:
         todo.append(
             "the facade: every outside wall is still the default render. set_facade(material) in one step (brick_red, plaster_exterior,"
             " or match_material on a photo), set_wall_finish for walls that differ (wood cladding on a gable)"

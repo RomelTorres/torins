@@ -60,6 +60,157 @@
       "title": "Camera",
       "type": "object"
     },
+    "Dormer": {
+      "additionalProperties": false,
+      "description": "How a dormer was made (add_dormer): kept on the dormer's roof, so the dormer is rebuilt when\nits main roof changes and removed as one.",
+      "properties": {
+        "cheek_material_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_\\-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cheek Material Id"
+        },
+        "front": {
+          "description": "Outside face of the front, left to right from outside",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Front",
+          "type": "array"
+        },
+        "front_height": {
+          "description": "Top of the front above the level floor",
+          "exclusiveMinimum": 0,
+          "title": "Front Height",
+          "type": "number"
+        },
+        "hole": {
+          "default": [],
+          "description": "The hole it cuts in the main roof",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Hole",
+          "type": "array"
+        },
+        "kind": {
+          "default": "shed",
+          "enum": [
+            "shed",
+            "gable"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "level_id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "Level Id",
+          "type": "string"
+        },
+        "on": {
+          "description": "The main roof it sits in",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "title": "On",
+          "type": "string"
+        },
+        "pitch_deg": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 80,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pitch Deg"
+        },
+        "sill_height": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sill Height"
+        },
+        "walls": {
+          "default": [],
+          "description": "Its front and cheek walls",
+          "items": {
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_\\-]+$",
+            "type": "string"
+          },
+          "title": "Walls",
+          "type": "array"
+        },
+        "window_height": {
+          "default": 1.2,
+          "exclusiveMinimum": 0,
+          "title": "Window Height",
+          "type": "number"
+        },
+        "window_width": {
+          "default": 1.0,
+          "exclusiveMinimum": 0,
+          "title": "Window Width",
+          "type": "number"
+        },
+        "windows": {
+          "default": 1,
+          "maximum": 8,
+          "minimum": 0,
+          "title": "Windows",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "on",
+        "level_id",
+        "front",
+        "front_height"
+      ],
+      "title": "Dormer",
+      "type": "object"
+    },
     "FurnitureItem": {
       "additionalProperties": false,
       "properties": {
@@ -864,6 +1015,18 @@
       "additionalProperties": false,
       "description": "A roof: parametric (gable, hip, shed, flat over a rectangular ``outline``) or one\nhand-made planar face (``kind = \"face\"``, its top surface as 3D ``points``).\n\nWalls and ceilings that reach above a roof's underside are trimmed to it, so gable walls can\nsimply be modelled taller than the roof. See roofs.py for the parameters.",
       "properties": {
+        "dormer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Dormer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set when this roof is a dormer's (add_dormer)"
+        },
         "eave_z": {
           "anyOf": [
             {
@@ -1089,7 +1252,7 @@
         },
         "skylights": {
           "default": [],
-          "description": "Plan-view polygons of roof windows: cut out of the roof, glass is a panel; ceilings below are still trimmed",
+          "description": "Plan-view polygons of roof windows: cut out of the roof, with glass in the roof's plane; ceilings below are still trimmed",
           "items": {
             "items": {
               "maxItems": 2,

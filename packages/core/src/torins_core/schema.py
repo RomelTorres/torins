@@ -153,6 +153,25 @@ class Level(_Model):
     )
 
 
+class Dormer(_Model):
+    """How a dormer was made (add_dormer): kept on the dormer's roof, so the dormer is rebuilt when
+    its main roof changes and removed as one."""
+
+    on: Id = Field(..., description="The main roof it sits in")
+    level_id: Id
+    front: list[Point] = Field(..., min_length=2, max_length=2, description="Outside face of the front, left to right from outside")
+    front_height: float = Field(..., gt=0, description="Top of the front above the level floor")
+    kind: Literal["shed", "gable"] = "shed"
+    pitch_deg: float | None = Field(None, gt=0, lt=80)
+    windows: int = Field(1, ge=0, le=8)
+    window_width: float = Field(1.0, gt=0)
+    window_height: float = Field(1.2, gt=0)
+    sill_height: float | None = None
+    cheek_material_id: Id | None = None
+    walls: list[Id] = Field([], description="Its front and cheek walls")
+    hole: list[Point] = Field([], description="The hole it cuts in the main roof")
+
+
 class Roof(_Model):
     """A roof: parametric (gable, hip, shed, flat over a rectangular ``outline``) or one
     hand-made planar face (``kind = "face"``, its top surface as 3D ``points``).
@@ -190,8 +209,10 @@ class Roof(_Model):
         [], description="Plan-view polygons cut out of this face (dormers, chimneys); what rises through them is not trimmed"
     )
     skylights: list[list[Point]] = Field(
-        [], description="Plan-view polygons of roof windows: cut out of the roof, glass is a panel; ceilings below are still trimmed"
+        [],
+        description="Plan-view polygons of roof windows: cut out of the roof, with glass in the roof's plane; ceilings below are still trimmed",
     )
+    dormer: Dormer | None = Field(None, description="Set when this roof is a dormer's (add_dormer)")
 
     @property
     def normal(self) -> tuple[float, float, float]:

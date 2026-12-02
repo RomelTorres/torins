@@ -3,6 +3,7 @@
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[3] / "spec"))
@@ -72,10 +73,13 @@ def test_skylight(pj):
     m = pj.load()
     rf = m["roofs"][0]
     assert len(rf["skylights"]) == 1
-    glass = next(p for p in m["panels"] if p["material"] == "glass")
-    zs = [q[2] for q in glass["points"]]
-    assert max(zs) - min(zs) > 0.3  # it lies in the sloping face
-    _parts(pj)
+    glass = [tri for p in _parts(pj) if p.kind == "roof" for tri in p.groups.get("glass", [])]
+    zs = np.concatenate(glass)[:, :, 2]
+    assert zs.max() - zs.min() > 0.3  # it lies in the sloping face
+    # a steeper roof: the glass goes with it
+    edit.update_element(pj, "roof", {"pitch_deg": 45})
+    glass2 = [tri for p in _parts(pj) if p.kind == "roof" for tri in p.groups.get("glass", [])]
+    assert np.concatenate(glass2)[:, :, 2].max() > zs.max() + 0.1
     with pytest.raises(Exception, match="not under roof"):
         edit.add_skylight(pj, "roof", [50, 50])
 
@@ -101,7 +105,7 @@ def test_dormer(tmp_path, kind):
     m = pj.load()
     main = next(r for r in m["roofs"] if r["id"] == "roof")
     assert len(main["holes"]) == 1
-    assert any(r["id"] == "dormer_roof" and r["kind"] == kind for r in m["roofs"])
+    assert any(r["id"] == "dormer" and r["kind"] == kind and r["dormer"]["on"] == "roof" for r in m["roofs"])
     lv = m["levels"][0]
     cheeks = [w for w in lv["walls"] if "cheek" in w["id"]]
     assert len(cheeks) == 2 and all("roof_tile" in w["finish"].values() for w in cheeks)
@@ -144,3 +148,31 @@ def test_poor_camera_fits_are_flagged():
     assert fit_warnings(ph, {"rms_px": 5.0, "position": [0, -20, 12]}) == []
     assert "POOR FIT" in fit_warnings(ph, {"rms_px": 26.7, "position": [0, -20, 12]})[0]
     assert "IMPLAUSIBLE" in fit_warnings(ph, {"rms_px": 5.0, "position": [0, -20, 0.6]})[0]
+
+
+def test_a_dormer_is_one_element_that_follows_its_roof(tmp_path):
+    pj = _gable(tmp_path)
+    edit.add_dormer(pj, "roof", "L0", [[3, 0], [6, 0]], front_height=4.0, windows=2)
+    m = pj.load()
+    depth0 = abs(next(w for w in m["levels"][0]["walls"] if w["id"] == "dormer_cheek")["end"][1])
+    # a steeper main roof: the dormer is rebuilt, reaching less far back
+    res = edit.update_element(pj, "roof", {"pitch_deg": 50})
+    assert "dormers rebuilt" in res.text
+    m = pj.load()
+    depth1 = abs(next(w for w in m["levels"][0]["walls"] if w["id"] == "dormer_cheek")["end"][1])
+    assert depth1 < depth0
+    assert len(next(r for r in m["roofs"] if r["id"] == "roof")["holes"]) == 1  # the old hole went with the old dormer
+    # its own settings
+    edit.update_element(pj, "dormer", {"windows": 1, "front_height": 4.3})
+    m = pj.load()
+    assert len([o for o in m["levels"][0]["openings"] if o["wall_id"] == "dormer_front"]) == 1
+    # a change that does not fit keeps the dormer as it was
+    with pytest.raises(Exception, match="as it was"):
+        edit.update_element(pj, "dormer", {"front_height": 1.0})
+    # removed whole: walls, windows, roof and the hole
+    edit.remove_element(pj, "dormer")
+    m = pj.load()
+    assert not any(w["id"].startswith("dormer") for w in m["levels"][0]["walls"])
+    assert not any(o["wall_id"].startswith("dormer") for o in m["levels"][0]["openings"])
+    assert [r["id"] for r in m["roofs"]] == ["roof"] and not m["roofs"][0]["holes"]
+    _parts(pj)

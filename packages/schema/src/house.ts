@@ -416,6 +416,10 @@ export interface ParamTarget {
  */
 export interface Roof {
   /**
+   * Set when this roof is a dormer's (add_dormer)
+   */
+  dormer?: Dormer | null;
+  /**
    * Height of the top surface at the eaves along outline[0]-outline[1]
    */
   eave_z?: number | null;
@@ -463,7 +467,7 @@ export interface Roof {
    */
   shed_edge?: number | null;
   /**
-   * Plan-view polygons of roof windows: cut out of the roof, glass is a panel; ceilings below are still trimmed
+   * Plan-view polygons of roof windows: cut out of the roof, with glass in the roof's plane; ceilings below are still trimmed
    */
   skylights?: [number, number][][];
   /**
@@ -476,6 +480,46 @@ export interface Roof {
    */
   trims?: boolean;
   underside_material?: string;
+}
+/**
+ * How a dormer was made (add_dormer): kept on the dormer's roof, so the dormer is rebuilt when
+ * its main roof changes and removed as one.
+ *
+ * This interface was referenced by `House`'s JSON-Schema
+ * via the `definition` "Dormer".
+ */
+export interface Dormer {
+  cheek_material_id?: string | null;
+  /**
+   * Outside face of the front, left to right from outside
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  front: [[number, number], [number, number]];
+  /**
+   * Top of the front above the level floor
+   */
+  front_height: number;
+  /**
+   * The hole it cuts in the main roof
+   */
+  hole?: [number, number][];
+  kind?: "shed" | "gable";
+  level_id: string;
+  /**
+   * The main roof it sits in
+   */
+  on: string;
+  pitch_deg?: number | null;
+  sill_height?: number | null;
+  /**
+   * Its front and cheek walls
+   */
+  walls?: string[];
+  window_height?: number;
+  window_width?: number;
+  windows?: number;
 }
 /**
  * This interface was referenced by `House`'s JSON-Schema

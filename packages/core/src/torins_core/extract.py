@@ -2151,6 +2151,8 @@ def calibrate_photo(
     res = np.linalg.norm(proj - arr[:, :2], axis=1)
     ph["points"] = [{"px": [float(a), float(b)], "xyz": [float(c) for c in r[2:]], "label": lab, "error_px": round(float(e), 1)}
                     for (a, b, *_), r, lab, e in zip(arr.tolist(), arr, labels, res, strict=True)]  # fmt: skip
+    if f_fixed:
+        cam["focal_known"] = True  # refine_photo_camera keeps it
     ph["camera"] = cam
     ws.save(f"Camera of {photo}")
     diag = max(ph["size"])

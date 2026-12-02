@@ -423,8 +423,8 @@ def refine_photo_camera(pj: Project, photo: str, fix_focal: bool = False) -> Too
     """Fine-tune a photo's camera so the model's edges (outside corners, wall tops and bases,
     window and door frames, roof edges) fall on the photo's edges. Needs a rough camera first
     (calibrate_photo with 4-6 landmarks is enough). Keeps the result only if it fits better; the
-    clicked points still count, a little. Then check with project_model. fix_focal: keep the
-    focal length (when it came from the file)."""
+    clicked points still count, a little. Then check with project_model. The focal length stays
+    as it is when it came from the file or from focal_35mm; fix_focal keeps it in any case."""
     from torins_core.extract import Sources, _need_camera, project_model
 
     ws = Sources(pj)
@@ -435,8 +435,14 @@ def refine_photo_camera(pj: Project, photo: str, fix_focal: bool = False) -> Too
     anchors = None
     if ph.get("points"):
         anchors = (np.array([q["px"] for q in ph["points"]]), np.array([q["xyz"] for q in ph["points"]]))
+    fix_focal = fix_focal or bool(cam.get("focal_known"))  # from the file or the agent: a fact, not a guess
     new, before, after = refine_with_visibility(cam, img, m, anchors, fix_f=fix_focal)
+    if cam.get("focal_known"):
+        new["focal_known"] = True
     moved = math.dist(new["position"], cam["position"])
+    low = 4.0 if ph.get("type") == "aerial" else 0.3
+    if float(new["position"][2]) < low <= float(cam["position"][2]):
+        return ToolResult(f"{photo}: the edge fit put the camera {new['position'][2]:.1f} m above the ground, which cannot be; camera kept")
     if after >= before - 0.05:
         return ToolResult(f"{photo}: no better fit found (mean distance of model edges to photo edges {before:.1f} px); camera kept")
     ph["camera"] = new
