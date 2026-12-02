@@ -549,6 +549,15 @@ def model_schema(pj: Project, part: str = "") -> ToolResult:
     return ToolResult("\n".join(rows))
 
 
+def _ascii_id(name: str) -> str:
+    """'Küche' -> 'kueche', 'Baño' -> 'bano': ids are ASCII letters, digits, _ and -."""
+    import unicodedata
+
+    s = name.lower().translate(str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"}))
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+    return "_".join("".join(c if c.isalnum() else " " for c in s).split())[:24] or "room"
+
+
 def add_rooms(pj: Project, level_id: str = "", rooms: list | None = None, page: str = "") -> ToolResult:
     """Rooms from the walls: every space the walls of a level enclose becomes a room, shaped to the
     walls. Name them by pointing into each: rooms=[{"name": "Kitchen", "at": [x, y]}, ...], a point
@@ -585,6 +594,9 @@ def add_rooms(pj: Project, level_id: str = "", rooms: list | None = None, page: 
             raise ToolError(f"room {i}: give {{'name': ..., 'at': [x, y]}}, got {r!r}")
         pt = to_m(r["at"])
         hit = next((k for k, poly in enumerate(sp) if point_in_poly(pt, poly)), None)
+        if hit is None and page:  # plan metres given with a page (read off the standard sheet): take them as metres
+            raw = (float(r["at"][0]), float(r["at"][1]))
+            hit = next((k for k, poly in enumerate(sp) if point_in_poly(raw, poly)), None)
         if hit is None:
             rows.append(f"  skipped {r['name']!r}: {[round(v, 2) for v in pt]} m is in no enclosed space (inside a wall, or outside)")
             continue
@@ -605,7 +617,7 @@ def add_rooms(pj: Project, level_id: str = "", rooms: list | None = None, page: 
                 k += 1
             name = f"Room {k}"
             k += 1
-        rid = _free_id(m, "room_" + "_".join("".join(c if c.isalnum() else " " for c in name.lower()).split())[:24])
+        rid = _free_id(m, "room_" + _ascii_id(name))
         _new_id(m, rid)
         lv.setdefault("rooms", []).append({"id": rid, "name": name, "polygon": poly})
         rows.append(f"  {rid}: {name!r}, {abs(_signed(poly)):.1f} m2")

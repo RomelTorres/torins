@@ -99,37 +99,60 @@ def logged(runner: Callable[[str, dict], ToolResult], log_file) -> Callable[[str
     return run
 
 
-LOOKS_BEFORE_NUDGE = 20  # calls without a change while the model has no walls
+LOOKS_BEFORE_NUDGE = 20  # calls at one stage of a build (no walls, no rooms, no roof) before a note
+
+
+def _stage(model: dict) -> str:
+    """How far a house build has come: walls, then rooms, then a roof."""
+    levels = model.get("levels", [])
+    if not any(lv.get("walls") for lv in levels):
+        return "walls"
+    if not any(lv.get("rooms") for lv in levels):
+        return "rooms"
+    if not model.get("roofs"):
+        return "roof"
+    return "done"
+
+
+_NUDGE = {
+    "walls": (
+        "it still has no walls. Stop measuring and build a first model now, then correct it: calibrate_scale"
+        " from one known size (a door is about 0.9 m), set_origin(page, origin_px, level_id), detect_walls(page),"
+        " then build_from_plan(page, walls='detected', openings='detected')."
+    ),
+    "rooms": (
+        "the walls stand but there are no rooms. Add them now: add_rooms(page, rooms=[{'name': ..., 'at': [x, y]}]),"
+        " a point in each room (its label on the plan). Wall details come after the whole house stands."
+    ),
+    "roof": (
+        "walls and rooms stand but there is no roof. Put it on now with add_house_roof (kind from the photos or"
+        " your questions; exclude_rooms for a garage with its own roof), then stairs. Small corrections to walls"
+        " and openings come after the whole house stands."
+    ),
+}
 
 
 def nudged(runner: Callable[[str, dict], ToolResult], pj: Project) -> Callable[[str, dict], ToolResult]:
-    """runner, adding a note when an agent keeps looking at the plans and never builds: smaller
-    models measure every wall by hand before they commit to anything (39 minutes and 44 calls in
-    one run). A rough model is what the checking tools need; it is refined from there."""
-    state = {"version": None, "looks": 0}
+    """runner, adding a note when an agent keeps working at one stage of a build and does not move on:
+    smaller models measure every wall by hand before they commit to anything (39 minutes and 44 calls
+    in one run), or polish the walls for an hour and never put the roof on. A whole rough house is
+    what the checks need; it is refined from there."""
+    state = {"stage": None, "calls": 0}
 
     def run(name: str, args: dict) -> ToolResult:
         res = runner(name, args)
         try:
-            version = pj.version
-            if version != state["version"]:
-                state["version"], state["looks"] = version, 0
+            stage = _stage(pj.load())
+            if stage != state["stage"]:
+                state["stage"], state["calls"] = stage, 0
                 return res
-            state["looks"] += 1
-            n = state["looks"]
-            if res.is_error or n < LOOKS_BEFORE_NUDGE or n % 10:
-                return res
-            if any(lv.get("walls") for lv in pj.load().get("levels", [])):
+            state["calls"] += 1
+            n = state["calls"]
+            if stage == "done" or res.is_error or n < LOOKS_BEFORE_NUDGE or n % 10:
                 return res
         except Exception:  # the note must never break a call
             return res
-        note = (
-            f"[torins] {n} calls since the model last changed, and it still has no walls. Stop measuring and build"
-            " a first model now, then correct it: calibrate_scale from one known size (a door is about 0.9 m),"
-            " set_origin(page, origin_px, level_id), detect_walls(page), then build_from_plan(page, walls='detected')."
-            " overlay_plan shows what is off; fix it with move_wall_point, remove_element or more build_from_plan."
-        )
-        res.text = note + "\n\n" + (res.text or "")
+        res.text = f"[torins] {n} calls at this step of the build, and {_NUDGE[stage]}\n\n" + (res.text or "")
         return res
 
     return run

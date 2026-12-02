@@ -253,8 +253,10 @@ def test_add_rooms_names_the_spaces_the_walls_enclose(pj):
     kitchen = next(x for x in rooms if x["name"] == "Kitchen")
     assert _area(kitchen["polygon"]) == pytest.approx((4 - 0.15 - 0.06) * (6 - 0.3), abs=0.05)
     assert "skipped 'Nowhere'" in r.text and "1 unnamed" in r.text
+    r = run(pj, "add_rooms", page="d0p1", rooms=[{"name": "Wohnküche", "at": [7.0, 3.0]}])  # metres with a page; an umlaut
+    assert "renamed 'Room 1' -> 'Wohnküche'" in r.text
     r = run(pj, "add_rooms", page="d0p1", rooms=[{"name": "Living room", "at": [900, 700]}])  # names the rest
-    assert "renamed 'Room 1' -> 'Living room'" in r.text
+    assert "renamed 'Wohnküche' -> 'Living room'" in r.text
     assert sorted(x["name"] for x in pj.load()["levels"][0]["rooms"]) == ["Kitchen", "Living room"]
 
 
@@ -268,3 +270,14 @@ def test_an_opening_given_across_the_wall_is_explained(pj):
 
 def _area(poly):
     return abs(sum(poly[i - 1][0] * poly[i][1] - poly[i][0] * poly[i - 1][1] for i in range(len(poly)))) / 2
+
+
+def test_room_ids_are_ascii():
+    from torins_core.plan_build import _ascii_id
+
+    assert (
+        _ascii_id("Küche") == "kueche"
+        and _ascii_id("Baño") == "bano"
+        and _ascii_id("WC / Dusche") == "wc_dusche"
+        and _ascii_id("★") == "room"
+    )
