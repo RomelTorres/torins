@@ -2072,6 +2072,30 @@ def view_photo(pj: Project, photo: str, crop: list[float] | None = None, max_siz
     )
 
 
+POOR_FIT = 0.8  # % of the photo's long side: above it a camera misplaces roofs and heights
+
+
+def fit_warnings(ph: dict, cam: dict) -> list[str]:
+    """Why a photo's camera should not be trusted yet, as lines for the agent."""
+    out = []
+    pct = cam["rms_px"] / max(ph["size"]) * 100
+    if pct > POOR_FIT:
+        out.append(
+            f"  POOR FIT ({pct:.1f}% of the photo, aim under {POOR_FIT}%): do not place roofs, dormers or heights from this camera yet."
+            " Check the flagged points (a corner of the neighbour's half, a mirrored facade, a hedge instead of the wall),"
+            " add 2-3 landmarks off the ground plane on another face (ridge ends, eave corners, a gable tip), calibrate again."
+        )
+    z = float(cam["position"][2])
+    if ph.get("type") == "aerial" and z < 4:
+        out.append(
+            f"  IMPLAUSIBLE CAMERA: {z:.1f} m above the ground for an aerial photo. The landmarks are mislabelled or too few off the"
+            " ground: fix them before using this photo."
+        )
+    elif z < 0.3:
+        out.append(f"  IMPLAUSIBLE CAMERA: {z:.1f} m above the ground; a photo is taken from about 1.6 m or higher. Fix the landmarks.")
+    return out
+
+
 def calibrate_photo(
     pj: Project,
     photo: str,
@@ -2142,6 +2166,7 @@ def calibrate_photo(
         lines.append(f"  [{i}] {p['label']}: px {p['px']} xyz {[round(v, 3) for v in p['xyz']]}{solved} error {e:.1f} px{flag}")
     if planar:
         lines.append("  warning: the points are nearly in one plane, so the focal length is weakly determined; add points off that plane")
+    lines += fit_warnings(ph, cam)
     res2 = project_model(pj, photo)
     return ToolResult("\n".join(lines) + "\n" + res2.text, res2.images)
 
@@ -2525,15 +2550,16 @@ install packages or look for source code. model_schema lists the model's fields.
    walls, any right-angled shape (L, T, U): kind hip (Walmdach), gable (Satteldach, gable walls
    raised), shed (Pultdach) or flat; exclude_rooms for a part with its own roof (a garage, a
    cross gable: then a second add_house_roof with only_rooms, or add_roof over one rectangle),
-   cover_rooms for a covered terrace; a dormer is its walls (add_wall) under a small add_roof,
-   a roof window add_skylight. Right after each
+   cover_rooms for a covered terrace; each dormer with add_dormer (front, cheeks, its roof,
+   windows, the hole in the main roof: one step), a roof window add_skylight. Right after each
    roof, project_model on the fitted photos and fix ridge_z / eave_z / pitch_deg / overhang until
    it sits on the photo's roof. Stairs with add_stair + fit_stair_well. Floor above the garden:
    set_ground, then add_entrance_steps. Missed bits: add_wall, add_openings (at plan metres),
    add_pillar, add_skylight. Many at once: add_furniture_list, update_elements (e.g. all window
    frames: kind="windows").
-10. Then the rest from the photos: windows and doors as built, facade and roof materials
-   (match_material), porch and canopy; interiors and furniture from the interior photos.
+10. Then the rest from the photos: the facade in one step (set_facade: brick_red, plaster_exterior
+   or match_material), single walls that differ (set_wall_finish), roof material, windows and
+   doors as built, porch, balcony, chimney and canopy; interiors and furniture from the interior photos.
    Re-calibrate after big changes. Record assumptions (source / confidence fields, set_notes) and
    say what is uncertain."""
 

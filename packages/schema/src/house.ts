@@ -3,6 +3,10 @@
 export interface House {
   cameras?: Camera[];
   /**
+   * Material of every outside wall face with no finish of its own (set_facade); unset: the exterior render
+   */
+  facade?: string | null;
+  /**
    * Terrain height; levels below it are basements
    */
   ground_elevation?: number;

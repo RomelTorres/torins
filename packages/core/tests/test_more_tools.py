@@ -87,3 +87,60 @@ def test_bad_arguments_list_the_accepted_ones(pj):
     assert res.is_error and "accepted" in res.text and "pitch_deg" in res.text
     res = edit.run_edit_tool(pj, "add_house_roof", {"kind": "hip", "pitch": 30})
     assert "did you mean pitch_deg" in res.text
+
+
+def _gable(tmp_path):
+    return Project(roof_gallery.make(tmp_path, "rect", "gable"))
+
+
+@pytest.mark.parametrize("kind", ["shed", "gable"])
+def test_dormer(tmp_path, kind):
+    pj = _gable(tmp_path)
+    res = edit.add_dormer(pj, "roof", "L0", [[3, 0], [6, 0]], front_height=4.0, kind=kind, windows=2)
+    assert "dormer_front" in res.text
+    m = pj.load()
+    main = next(r for r in m["roofs"] if r["id"] == "roof")
+    assert len(main["holes"]) == 1
+    assert any(r["id"] == "dormer_roof" and r["kind"] == kind for r in m["roofs"])
+    lv = m["levels"][0]
+    cheeks = [w for w in lv["walls"] if "cheek" in w["id"]]
+    assert len(cheeks) == 2 and all("roof_tile" in w["finish"].values() for w in cheeks)
+    wins = [o for o in lv["openings"] if o["wall_id"] == "dormer_front"]
+    assert len(wins) == 2
+    roof_at_front = max(z for f in roofs_faces(main) if (z := edit._z_on(f, 4.5, 0.05)) is not None)
+    assert all(o["sill_height"] > roof_at_front for o in wins)  # above the main roof, seen from outside
+    _parts(pj)
+    with pytest.raises(Exception, match="front_height"):
+        edit.add_dormer(pj, "roof", "L0", [[7, 0], [9, 0]], front_height=1.5)
+
+
+def roofs_faces(rf):
+    from torins_core import roofs
+
+    return roofs.faces(rf)
+
+
+def test_facade_and_gable_walls(tmp_path):
+    pj = _gable(tmp_path)
+    m = pj.load()
+    m["roofs"] = []
+    for w in m["levels"][0]["walls"]:
+        w.pop("height", None)
+    pj.save(m, "no roof")
+    res = edit.add_roof(pj, "r", "gable", [[-0.5, -0.5], [11.5, -0.5], [11.5, 8.5], [-0.5, 8.5]], eave_z=2.9, pitch_deg=40)
+    assert "walls raised" in res.text  # the two gable ends rise to the roof
+    walls = [p for p in _parts(pj) if p.kind == "wall"]
+    assert all("brick_red" not in p.groups for p in walls)
+    edit.set_facade(pj, "brick_red")
+    walls = [p for p in _parts(pj) if p.kind == "wall"]
+    assert pj.load()["facade"] == "brick_red"
+    assert all("brick_red" in p.groups and "plaster_exterior" not in p.groups for p in walls)  # gable ends too
+
+
+def test_poor_camera_fits_are_flagged():
+    from torins_core.extract import fit_warnings
+
+    ph = {"size": [1600, 1200], "type": "aerial"}
+    assert fit_warnings(ph, {"rms_px": 5.0, "position": [0, -20, 12]}) == []
+    assert "POOR FIT" in fit_warnings(ph, {"rms_px": 26.7, "position": [0, -20, 12]})[0]
+    assert "IMPLAUSIBLE" in fit_warnings(ph, {"rms_px": 5.0, "position": [0, -20, 0.6]})[0]

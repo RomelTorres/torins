@@ -576,9 +576,33 @@ def add_roof(
         info = roofs.describe(rf)
     except roofs.RoofError as e:
         raise ToolError(str(e)) from e
+    raised = []
+    if kind in ("gable", "shed"):
+        lv = _level_under(m, rf, info["top_z"])
+        if lv is not None:
+            raised = _raise_under(lv, rf, info["top_z"])
     m.setdefault("roofs", []).append(rf)
     _save(pj, m, f"Added a {kind} roof", f"add {kind} roof {rf['id']}")
-    return ToolResult(f"added {kind} roof {rf['id']}: ridge/top {info['top_z']} m, pitch {info['pitch_deg']} deg")
+    text = f"added {kind} roof {rf['id']}: ridge/top {info['top_z']} m, pitch {info['pitch_deg']} deg"
+    if raised:
+        text += f"\nwalls raised to meet the roof (gable ends): {', '.join(raised)}"
+    return ToolResult(text)
+
+
+def _level_under(m: dict, rf: dict, top_z: float) -> dict | None:
+    """The top level with walls under a roof: the one whose gable walls rise to it."""
+    fs = roofs.faces(rf)
+    best = None
+    for lv in m.get("levels", []):
+        if lv.get("elevation", 0.0) >= top_z:
+            continue
+        if any(
+            any(_z_on(f, (w["start"][0] + w["end"][0]) / 2, (w["start"][1] + w["end"][1]) / 2) is not None for f in fs)
+            for w in lv.get("walls", [])
+        ):
+            if best is None or lv.get("elevation", 0.0) > best.get("elevation", 0.0):
+                best = lv
+    return best
 
 
 def house_outline(level: dict, exclude_rooms=(), cover_rooms=(), overhang: float = 0.5, only_rooms=()) -> list[list[float]]:
@@ -950,6 +974,172 @@ def add_skylight(
     return ToolResult(f"added a {width} x {length} m roof window in {roof_id} at [{x}, {y}]")
 
 
+def set_facade(pj: Project, material_id: str) -> ToolResult:
+    """The material of the whole outside of the house: every outside wall face without a finish of
+    its own (gable walls and dormer fronts too), in one step. E.g. brick_red for red clinker,
+    plaster_exterior for render, or a material from use_material / match_material. Single walls
+    that differ: set_wall_finish."""
+    m = pj.load()
+    _mat(m, material_id)
+    before = m.get("facade")
+    m["facade"] = material_id
+    _save(pj, m, f"Facade: now {pretty(material_id)}", f"facade {before} -> {material_id}")
+    own = sum(
+        1
+        for lv in m.get("levels", [])
+        for w in lv.get("walls", [])
+        if (w.get("finish") or {}).get("left") or (w.get("finish") or {}).get("right")
+    )
+    note = f" ({own} walls keep a finish of their own: set_wall_finish to change them)" if own else ""
+    return ToolResult(f"facade -> {material_id}: every outside wall face without a finish of its own{note}")
+
+
+def add_dormer(
+    pj: Project,
+    roof_id: str,
+    level_id: str,
+    front: list[list[float]],
+    front_height: float = 2.3,
+    kind: str = "shed",
+    pitch_deg: float | None = None,
+    windows: int = 1,
+    window_width: float = 1.0,
+    window_height: float = 1.2,
+    sill_height: float | None = None,
+    cheek_material_id: str = "",
+    dormer_id: str = "dormer",
+) -> ToolResult:
+    """A dormer (Gaube) in one step: its front wall with windows, the two side walls (cheeks), its
+    own small roof, and the hole in the main roof under it. Windows are spread evenly over the
+    front; sill_height (above the floor) defaults to just above the main roof. front = the two plan points [x, y] of
+    the outside face of the dormer front, left and right as seen from outside (often on the outer
+    wall line below); front_height = top of the front wall above level_id's floor (the attic);
+    kind shed (Schleppgaube, a wide flat dormer, default pitch 12) or gable (Giebelgaube, pitch
+    ~40). The dormer runs back into roof_id until its roof meets it. The front takes the facade;
+    the cheeks the main roof's material unless cheek_material_id is given."""
+    m = pj.load()
+    rf = next((r for r in m.get("roofs", []) if r["id"] == roof_id), None)
+    if rf is None:
+        raise ToolError(f"no roof {roof_id!r}; roofs: {', '.join(r['id'] for r in m.get('roofs', [])) or 'none'}")
+    if kind not in ("shed", "gable"):
+        raise ToolError("kind: shed or gable")
+    lv = _level(m, level_id)
+    f0, f1 = np.asarray(front[0][:2], dtype=float), np.asarray(front[1][:2], dtype=float)
+    width = float(np.linalg.norm(f1 - f0))
+    if width < 0.8:
+        raise ToolError("the front is under 0.8 m wide")
+    u = (f1 - f0) / width
+    fs = roofs.faces(rf)
+
+    def zm(q) -> float | None:  # the main roof's top over plan point q
+        zs = [z for f in fs if (z := _z_on(f, float(q[0]), float(q[1]))) is not None]
+        return max(zs) if zs else None
+
+    mid = (f0 + f1) / 2
+    n = np.array([-u[1], u[0]])
+    a, b = zm(mid + n * 0.6), zm(mid - n * 0.6)
+    if a is None and b is None:
+        raise ToolError(f"the front {front} is not under roof {roof_id}")
+    if b is not None and (a is None or b > a):
+        n = -n  # n points into the house, up the main roof
+    z0 = float(lv.get("elevation", 0.0))
+    rt = 0.2  # the dormer roof's thickness
+    top = z0 + float(front_height)
+    pitch = float(pitch_deg) if pitch_deg is not None else (12.0 if kind == "shed" else 40.0)
+    tp = math.tan(math.radians(pitch))
+    over, side = 0.3, 0.15
+    z_front = zm(mid + n * 0.02)
+    if z_front is not None and z_front >= top + rt:
+        raise ToolError(f"the main roof is at {z_front:.2f} m over the front: front_height must reach above {z_front - z0:.2f} m")
+
+    def meet(z_of_s) -> float:  # how far back the dormer reaches: where the main roof comes up to it
+        s = 0.05
+        while s < 20:
+            z = zm(mid + n * s)
+            if z is None:
+                raise ToolError("the dormer runs past the main roof's ridge before meeting it: lower front_height or pitch_deg")
+            if z >= z_of_s(s):
+                return s
+            s += 0.02
+        raise ToolError("the dormer never meets the main roof")
+
+    ridge = None
+    if kind == "shed":
+        depth = meet(lambda s: top + rt + s * tp)
+        back = depth + 0.1
+        outline = [f0 - u * side - n * over, f1 + u * side - n * over, f1 + u * side + n * back, f0 - u * side + n * back]
+        drf = {"kind": "shed", "eave_z": round(top + rt - over * tp, 3), "eave_z2": round(top + rt + back * tp, 3)}
+        wall_top = top + rt + back * tp
+    else:
+        ridge = top + rt + (width / 2 + side) * tp
+        depth = meet(lambda s: top + rt)
+        back = meet(lambda s: ridge) + 0.1
+        outline = [f0 - u * side - n * over, f0 - u * side + n * back, f1 + u * side + n * back, f1 + u * side - n * over]
+        drf = {"kind": "gable", "eave_z": round(top + rt, 3), "pitch_deg": pitch}
+        wall_top = ridge
+    did = next(d for k in range(1, 1000) if _free_id(m, f"{(d := dormer_id if k == 1 else f'{dormer_id}_{k}')}_front") == f"{d}_front")
+    rmat = rf.get("material") or "roof_tile"
+    drf = {"id": _free_id(m, f"{did}_roof"), "outline": [[round(float(q[0]), 3), round(float(q[1]), 3)] for q in outline], **drf}
+    drf.update({"material": rmat, "thickness": rt})
+    try:
+        roofs.describe(drf)
+    except roofs.RoofError as e:
+        raise ToolError(str(e)) from e
+    hole = [f0 - n * 0.01, f1 - n * 0.01, f1 + n * depth, f0 + n * depth]
+    rf.setdefault("holes", []).append([[round(float(q[0]), 3), round(float(q[1]), 3)] for q in hole])
+    t = 0.2
+    h = round(wall_top - z0 + 0.3, 2)  # the dormer roof trims them
+    cheek = cheek_material_id or rmat
+    _mat(m, cheek)
+    walls = lv.setdefault("walls", [])
+    fw = {"id": _free_id(m, f"{did}_front"), "start": _pt(f0 + n * t / 2), "end": _pt(f1 + n * t / 2), "thickness": t, "height": h}
+    walls.append(fw)
+    ids = [fw["id"]]
+    for c, out in ((f0 + u * t / 2, -u), (f1 - u * t / 2, u)):
+        w = {"id": _free_id(m, f"{did}_cheek"), "start": _pt(c), "end": _pt(c + n * depth), "thickness": t, "height": h}
+        outer_left = float(np.dot(np.array([-n[1], n[0]]), out)) > 0
+        w["finish"] = {"left": cheek, "right": "paint_white"} if outer_left else {"left": "paint_white", "right": cheek}
+        walls.append(w)
+        ids.append(w["id"])
+    m.setdefault("roofs", []).append(drf)
+    rows = []
+    if windows > 0:
+        from torins_core.plan_build import _openings
+
+        low = (z_front - z0 + 0.15) if z_front is not None else 0.9  # the main roof in front hides what is below
+        sill = max(float(sill_height) if sill_height is not None else 0.0, low)
+        window_height = min(float(window_height), float(front_height) - sill - 0.15)
+        if window_height < 0.4:
+            raise ToolError(f"no room for windows: the main roof reaches {low:.2f} m up the front; raise front_height")
+        sill_height = round(sill, 2)
+
+        items = []
+        for i in range(int(windows)):
+            c = f0 + u * width * (i + 0.5) / windows + n * t / 2
+            items.append(
+                {
+                    "kind": "window",
+                    "at": _pt(c),
+                    "width": window_width,
+                    "height": window_height,
+                    "sill_height": sill_height,
+                    "wall_id": fw["id"],
+                }
+            )
+        rows = _openings(m, lv, items, lambda pt: (float(pt[0]), float(pt[1])))
+    _save(pj, m, f"Added a {kind} dormer to {roof_id}", f"add dormer {did}")
+    return ToolResult(
+        f"added {kind} dormer {did}: front {fw['id']} ({width:.2f} m wide, top {top:.2f} m), cheeks {ids[1]}, {ids[2]},"
+        f" roof {drf['id']} ({pitch} deg), reaching {depth:.2f} m back into {roof_id}"
+        + ("; windows:\n" + "\n".join(rows) if rows else "")
+        + "\nCheck it with project_model on a photo that shows it."
+    )
+
+
+def _pt(q) -> list[float]:
+    return [round(float(q[0]), 3), round(float(q[1]), 3)]
+
+
 def add_entrance_steps(
     pj: Project,
     door_id: str,
@@ -1110,6 +1300,8 @@ EDIT_TOOLS = {
         add_wall,
         add_pillar,
         add_skylight,
+        add_dormer,
+        set_facade,
         add_entrance_steps,
         set_ground,
         set_notes,

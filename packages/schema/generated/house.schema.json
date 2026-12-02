@@ -1490,6 +1490,21 @@
       "title": "Cameras",
       "type": "array"
     },
+    "facade": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Material of every outside wall face with no finish of its own (set_facade); unset: the exterior render",
+      "title": "Facade"
+    },
     "ground_elevation": {
       "default": 0.0,
       "description": "Terrain height; levels below it are basements",

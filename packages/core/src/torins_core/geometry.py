@@ -28,7 +28,7 @@ from torins_core.rooms import slabs as room_slabs
 
 # Raise when the same model builds into different shapes (bakes made before are then stale).
 # 2: floors and ceilings reach the walls (rooms.slabs).
-GEOMETRY_VERSION = 7  # 7: outside faces with no finish are the facade render; 6: unset doors open into the room, wide ones shut; 2: floors and ceilings reach the walls; 3: terraces too, roofs over any outline; 4: trims under valleys; 5: terraces grow only toward walls, raised floors stand on a plinth
+GEOMETRY_VERSION = 8  # 8: the house facade material; 7: outside faces with no finish are the facade render; 6: unset doors open into the room, wide ones shut; 2: floors and ceilings reach the walls; 3: terraces too, roofs over any outline; 4: trims under valleys; 5: terraces grow only toward walls, raised floors stand on a plinth
 
 TOL = 0.02  # m: endpoint snapping tolerance for wall junctions
 FRAME_W = 0.05  # window/door frame profile width
@@ -429,10 +429,10 @@ def wall_mesh(w, lv, ends, foot: float | None = None) -> Mesh:
     return subtract(solid, cutters)
 
 
-def default_face(w, lv, side: int) -> str:
-    """The material of a wall face with no finish set: the facade render where no room of the level
-    lies on that side (side 1: left of start→end, -1: right), white paint inside. On a level
-    without rooms every face is paint."""
+def default_face(w, lv, side: int, facade: str | None = None) -> str:
+    """The material of a wall face with no finish set: the facade (the house's, else the render)
+    where no room of the level lies on that side (side 1: left of start→end, -1: right), white
+    paint inside. On a level without rooms every face is paint."""
     rooms = [r["polygon"] for r in lv.get("rooms", []) if len(r.get("polygon") or []) >= 3]
     if not rooms:
         return "paint_white"
@@ -441,10 +441,10 @@ def default_face(w, lv, side: int) -> str:
     n = np.array([-d[1], d[0]]) * side
     probes = [s + (e - s) * f + n * (w["thickness"] / 2 + 0.4) for f in (0.25, 0.5, 0.75)]
     inside = any(point_in_poly(q, poly) for q in probes for poly in rooms)
-    return "paint_white" if inside else "plaster_exterior"
+    return "paint_white" if inside else facade or "plaster_exterior"
 
 
-def wall_part(w, lv, mesh: Mesh) -> Part:
+def wall_part(w, lv, mesh: Mesh, facade: str | None = None) -> Part:
     s, e = v2(w["start"]), v2(w["end"])
     d = unit(e - s)
     n = np.array([-d[1], d[0]])
@@ -457,8 +457,8 @@ def wall_part(w, lv, mesh: Mesh) -> Part:
     left = (nd > 0.99) & (np.abs(off - t / 2) < 2e-3)
     right = (nd < -0.99) & (np.abs(off + t / 2) < 2e-3)
     p = Part("wall", w["id"], lv["id"], {"hg_trim": bool(w.get("trim_to_roof", True))})
-    p.add(fin.get("left") or default_face(w, lv, 1), soup[left])
-    p.add(fin.get("right") or default_face(w, lv, -1), soup[right])
+    p.add(fin.get("left") or default_face(w, lv, 1, facade), soup[left])
+    p.add(fin.get("right") or default_face(w, lv, -1, facade), soup[right])
     p.add(WALL_EDGE, soup[~(left | right)])
     return p
 
@@ -900,7 +900,7 @@ def build(house: dict) -> list[Part]:
 
     for w, lv, m in walls_m:
         tm = trim(m) if w.get("trim_to_roof", True) else m
-        wp = wall_part(w, lv, tm)
+        wp = wall_part(w, lv, tm, house.get("facade"))
         wp.solids.append(tm)
         parts.append(wp)
     for r, lv, m in floors:

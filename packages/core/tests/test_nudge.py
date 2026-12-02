@@ -112,3 +112,23 @@ def test_after_the_roof_the_photos_say_what_it_should_be(tmp_path):
     tool("describe_house", {"description": "A bungalow with a hip roof and a cross gable to the south, brick facade."})
     text = nudged(lambda n, a: ToolResult("roof added"), pj)("add_house_roof", {}).text
     assert "cross gable to the south" in text and "calibrate_photo" in text
+
+
+def test_a_bare_shell_is_not_finished(tmp_path):
+    from torins_core import edit
+
+    pj = _project(tmp_path, walls=True)
+    m = pj.load()
+    m.pop("facade", None)
+    for lv in m["levels"]:
+        lv["furniture"] = []
+        for w in lv["walls"]:
+            w.pop("finish", None)
+    pj.save(m, "bare")
+    run = nudged(lambda n, a: ToolResult("said"), pj)
+    t = run("say", {"message": "done"}).text
+    assert "set_facade" in t and "furniture" in t and t.endswith("said")
+    edit.set_facade(pj, "brick_red")
+    t = run("set_notes", {"notes": []}).text
+    assert "set_facade" not in t and "furniture" in t
+    assert "[torins]" not in run("say", {"message": "done"}).text  # twice at most

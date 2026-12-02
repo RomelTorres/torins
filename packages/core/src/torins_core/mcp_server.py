@@ -133,7 +133,7 @@ _NUDGE = {
 
 
 WALL_TOOLS = ("detect_walls", "build_from_plan", "write_model")
-ROOF_TOOLS = ("add_house_roof", "add_roof")
+ROOF_TOOLS = ("add_house_roof", "add_roof", "add_dormer")
 
 
 def _survey(pj: Project) -> dict | None:
@@ -183,11 +183,19 @@ def roof_check(pj: Project) -> str:
         for k in g["outside"]
         if g["photos"][k].get("shows")
     ]
-    fitted = [k for k in g["outside"] if g["photos"][k].get("camera")]
+    from torins_core.extract import fit_warnings
+
+    cams = [k for k in g["outside"] if g["photos"][k].get("camera")]
+    fitted = [k for k in cams if not fit_warnings(g["photos"][k], g["photos"][k]["camera"])]
+    poor = [k for k in cams if k not in fitted]
     out = ["", "", "Hold the roof against the house as described and photographed:"]
     if g["house"]:
         out.append(f"- the house: {g['house']}")
     out += said[:8]
+    if poor:
+        out.append(
+            f"- the cameras of {', '.join(poor)} fit poorly: calibrate them again (more landmarks, off the ground) before trusting them"
+        )
     if fitted:
         out.append(
             f"NEXT: project_model on {', '.join(fitted[:3])}: does the roof sit on the photo's roof? Fix it now, before anything else."
@@ -198,6 +206,38 @@ def roof_check(pj: Project) -> str:
             " refine_photo_camera, then project_model. Fix the roof until it sits on the photo, before anything else."
         )
     return "\n".join(out)
+
+
+DORMER_WORDS = ("dormer", "gaube", "buhardilla")
+
+
+def finish_check(pj: Project) -> str:
+    """What a house that stands still lacks before it looks like the house: its facade, the
+    dormers the agent described, furniture. Empty when nothing is missing."""
+    m = pj.load()
+    try:
+        house = _survey(pj)["house"]
+    except Exception:
+        house = ""
+    todo = []
+    walls = [w for lv in m.get("levels", []) for w in lv.get("walls", [])]
+    if not m.get("facade") and not any((w.get("finish") or {}).get("left") or (w.get("finish") or {}).get("right") for w in walls):
+        todo.append(
+            "the facade: every outside wall is still the default render. set_facade(material) in one step (brick_red, plaster_exterior,"
+            " or match_material on a photo), set_wall_finish for walls that differ (wood cladding on a gable)"
+        )
+    holes = sum(len(rf.get("holes") or []) for rf in m.get("roofs", []))
+    if any(wd in house.lower() for wd in DORMER_WORDS) and not holes:
+        todo.append("the dormers you described: add_dormer for each (its front, cheeks, roof and windows in one step)")
+    rooms = [r for lv in m.get("levels", []) for r in lv.get("rooms", []) if r.get("kind") not in ("outdoor", "terrace")]
+    if rooms and not any(lv.get("furniture") for lv in m.get("levels", [])):
+        todo.append(f"furniture: none in the {len(rooms)} rooms. add_furniture_list room by room (beds, sofa, table, kitchen)")
+    if not todo:
+        return ""
+    lines = ["[torins] The house stands but is not finished. Before you stop, do:"] + [f"- {t}" for t in todo]
+    if house:
+        lines.append(f"The house as you described it: {house}")
+    return "\n".join(lines) + "\n\n"
 
 
 def _unused_photos(pj: Project) -> int:
@@ -218,7 +258,7 @@ def nudged(runner: Callable[[str, dict], ToolResult], pj: Project) -> Callable[[
     smaller models measure every wall by hand before they commit to anything (39 minutes and 44 calls
     in one run), or polish the walls for an hour and never put the roof on. A whole rough house is
     what the checks need; it is refined from there."""
-    state = {"stage": None, "calls": 0, "photos_noted": False}
+    state = {"stage": None, "calls": 0, "photos_noted": False, "finish_noted": 0}
 
     def run(name: str, args: dict) -> ToolResult:
         try:
@@ -241,6 +281,12 @@ def nudged(runner: Callable[[str, dict], ToolResult], pj: Project) -> Callable[[
                         " calibrate_photo, project_model): roof height and shape, windows and doors as built, the facade.\n\n"
                         + (res.text or "")
                     )
+                    return res
+            if name in ("say", "set_notes") and state["finish_noted"] < 2 and not res.is_error and _stage(pj.load()) == "done":
+                note = finish_check(pj)
+                if note:
+                    state["finish_noted"] += 1
+                    res.text = note + (res.text or "")
                     return res
             stage = _stage(pj.load())
             if stage != state["stage"]:

@@ -360,6 +360,9 @@ class House(_Model):
     name: str = "House"
     meta: Meta = Meta()
     ground_elevation: float = Field(0.0, description="Terrain height; levels below it are basements")
+    facade: Id | None = Field(
+        None, description="Material of every outside wall face with no finish of its own (set_facade); unset: the exterior render"
+    )
     materials: dict[Id, Material] = Field(default_factory=lambda: dict(DEFAULT_MATERIALS))
     levels: list[Level] = Field(..., min_length=1)
     roofs: list[Roof] = []
@@ -385,6 +388,7 @@ class House(_Model):
             if ref is not None and ref not in mats:
                 errors.append(f"[unknown_material] {where}: unknown material {ref!r}")
 
+        mat(self.facade, "facade")
         for lv in self.levels:
             claim(lv.id, "level")
             walls = {}
