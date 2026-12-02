@@ -229,3 +229,42 @@ def test_gap_numbers_on_walls_built_by_hand(pj):
     assert {(o["wall_id"], o["type"]) for o in ops} == {("s", "window"), ("e", "door")}, r.text
     assert "openings:" in run(pj, "build_from_plan", ok=False, page="d0p1", openings="bad").text
     assert "no gap" in run(pj, "build_from_plan", ok=False, page="d0p1", openings=[99]).text
+
+
+def test_add_rooms_names_the_spaces_the_walls_enclose(pj):
+    # the box plus an inside wall at x = 4 m: two spaces. Detector rows ("h"/"v" first) and p1/p2 are taken as walls
+    r = run(
+        pj,
+        "build_from_plan",
+        page="d0p1",
+        thickness=0.3,
+        walls=[
+            ["h", [200, 1000], [1200, 1000], 30],
+            {"p1": [1200, 1000], "p2": [1200, 400]},
+            ["h", [1200, 400], [200, 400]],
+            ["v", [200, 400], [200, 1000]],
+            {"id": "mid", "start": [600, 400], "end": [600, 1000], "thickness": 0.12},
+        ],
+    )
+    assert "NEXT: add_rooms" in r.text
+    r = run(pj, "add_rooms", page="d0p1", rooms=[{"name": "Kitchen", "at": [400, 700]}, {"name": "Nowhere", "at": [100, 100]}])
+    rooms = pj.load()["levels"][0]["rooms"]
+    assert sorted(x["name"] for x in rooms) == ["Kitchen", "Room 1"]
+    kitchen = next(x for x in rooms if x["name"] == "Kitchen")
+    assert _area(kitchen["polygon"]) == pytest.approx((4 - 0.15 - 0.06) * (6 - 0.3), abs=0.05)
+    assert "skipped 'Nowhere'" in r.text and "1 unnamed" in r.text
+    r = run(pj, "add_rooms", page="d0p1", rooms=[{"name": "Living room", "at": [900, 700]}])  # names the rest
+    assert "renamed 'Room 1' -> 'Living room'" in r.text
+    assert sorted(x["name"] for x in pj.load()["levels"][0]["rooms"]) == ["Kitchen", "Living room"]
+
+
+def test_an_opening_given_across_the_wall_is_explained(pj):
+    run(pj, "build_from_plan", page="d0p1", walls=[["s", [200, 1000], [1200, 1000]]])
+    r = run(pj, "build_from_plan", page="d0p1", ok=False, openings=[{"kind": "door", "start": [700, 985], "end": [700, 1015]}])
+    assert "run across wall s" in r.text
+    run(pj, "build_from_plan", page="d0p1", openings=[{"kind": "door", "start": [650, 1000], "end": [740, 1000]}])
+    assert pj.load()["levels"][0]["openings"][0]["width"] == pytest.approx(0.9, abs=0.02)
+
+
+def _area(poly):
+    return abs(sum(poly[i - 1][0] * poly[i][1] - poly[i][0] * poly[i - 1][1] for i in range(len(poly)))) / 2

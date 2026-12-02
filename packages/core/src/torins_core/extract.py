@@ -1250,6 +1250,12 @@ def set_origin(pj: Project, page: str, origin_px: list[float], level_id: str | N
     ws.save(f"Origin of {page}")
     known = [lv["id"] for lv in pj.load().get("levels", [])]
     note = f" (no such level yet: build_from_plan makes it; levels now: {known})" if level_id and level_id not in known else ""
+    if p.get("px_per_m"):
+        found = (pj.cache / "detected" / f"{page}.json").exists()
+        note += (
+            f"\nNEXT: {'' if found else f'detect_walls(page={page!r}), then '}build_from_plan(page={page!r}, walls='detected',"
+            " openings='detected') builds the walls, doors and windows in one call."
+        )
     return ToolResult(f"{page}: origin {p['origin_px']}" + (f", level {level_id}" if level_id else "") + note + sheet)
 
 
@@ -1641,11 +1647,12 @@ def detect_walls(
         f = pj.cache / "detected" / f"{page}.json"
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps({"page": page, "walls": out, "gaps": gaps}, default=float), encoding="utf-8")
-        rows.append(
-            f"First model: build_from_plan(page='{page}', walls='detected') builds the {len(keep)} straight candidates as walls"
-            " (or walls=[0, 3, 7] for some of them), ends joined to the walls they meet; add openings='detected' for the"
-            " gaps as doors (inside walls) and windows (outside walls), or openings=[2, 5] for some. Then overlay_plan and"
-            " fix what is off."
+        ready = ws.page(page).get("px_per_m") and "origin_px" in ws.page(page)
+        rows.insert(
+            1,
+            f"NEXT: {'' if ready else 'calibrate_scale and set_origin on this page, then '}"
+            f"build_from_plan(page='{page}', walls='detected', openings='detected') builds these {len(keep)} walls and the"
+            " gaps as doors and windows in one call; then overlay_plan and fix what is off. Do not copy the rows by hand.",
         )
     except (OSError, TypeError, ValueError):
         pass
@@ -2435,10 +2442,10 @@ or look for source code. model_schema lists the model's fields.
    fill counts (profile also marks blue glass).
 6. build_from_plan with the walls and openings as you read them, in page px (centre-line ends,
    opening centres or edges): it converts to metres, closes corners, finds each opening's wall and
-   offset. No arithmetic by hand. Then rooms (write_model with read_model's model plus rooms as
-   polygons, or the whole model at once; levels share one frame). Rooms are fitted to the space their walls enclose
-   (a rough polygon inside the right walls is enough); it reports enclosed spaces with no room,
-   usually a wall in the wrong place. Check every level with overlay_plan and fix what
+   offset. No arithmetic by hand. Then rooms: add_rooms(page, rooms=[{"name", "at": [x, y]}])
+   makes every enclosed space a room, named by a point inside it (its label on the plan); a
+   terrace or balcony goes in with write_model (outdoor: true). A space that should be two rooms,
+   or two that should be one, is a wall missing or too many. Check every level with overlay_plan and fix what
    does not sit on the ink (update_element, move_wall_point). The user sees the overlay live
    and can drag wall corners there too.
 7. Heights from sections. The roof: add_house_roof puts one roof over the whole house from its

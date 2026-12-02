@@ -183,9 +183,17 @@ def _wall_items(walls) -> list[dict]:
         if isinstance(w, list | tuple):  # [id, [x, y], [x, y], thickness?]
             if len(w) < 3:
                 raise ToolError(f"wall {i}: give [id, [x, y], [x, y], thickness] or a dict")
-            w = {"id": w[0], "start": w[1], "end": w[2], **({"thickness": w[3]} if len(w) > 3 else {})}
+            # a detect_walls row copied as is: its first item is the direction (h/v/d), not an id
+            wid = None if w[0] in ("h", "v", "d") else w[0]
+            w = {"id": wid, "start": w[1], "end": w[2], **({"thickness": w[3]} if len(w) > 3 else {})}
         if not isinstance(w, dict):
             raise ToolError(f"wall {i}: give a dict or [id, start, end, thickness]")
+        w = dict(w)
+        for a, b in (("p1", "p2"), ("a", "b"), ("from", "to"), ("start_px", "end_px")):
+            if "start" not in w and a in w and b in w:
+                w["start"], w["end"] = w.pop(a), w.pop(b)
+        if "start" not in w or "end" not in w:
+            raise ToolError(f"wall {i}: give 'start' and 'end' (page px on its centre line), got {sorted(w)}")
         out.append(w)
     return out
 
@@ -263,6 +271,9 @@ def _openings(m: dict, lv: dict, items, to_m) -> list[str]:
         if kind not in KINDS:
             raise ToolError(f"opening {i}: kind is one of {KINDS}, got {kind!r}")
         edges = _get(o, ("edges", "edges_px"))
+        for a, b in (("start", "end"), ("p1", "p2"), ("from", "to")):
+            if not edges and a in o and b in o:
+                edges = [o[a], o[b]]
         at = _get(o, ("at", "center", "centre", "center_px", "at_px"))
         width = _get(o, ("width",))
         if edges:
@@ -276,6 +287,14 @@ def _openings(m: dict, lv: dict, items, to_m) -> list[str]:
         if not width:
             raise ToolError(f"opening {i}: give 'width' (m) or 'edges'")
         w, t, _ = _place(lv, at_m, _get(o, ("wall_id", "wall")), float(width))
+        if edges:
+            wd = (w["end"][0] - w["start"][0], w["end"][1] - w["start"][1])
+            ed = (b[0] - a[0], b[1] - a[1])
+            if abs(wd[0] * ed[0] + wd[1] * ed[1]) < 0.5 * math.hypot(*wd) * math.hypot(*ed):
+                raise ToolError(
+                    f"opening {i}: its two ends run across wall {w['id']} (face to face), not along it: give the two ends "
+                    "of the gap along the wall, or 'at' (its centre) and 'width' (m)"
+                )
         h0, s0 = DEFAULTS[kind]
         oid = _get(o, ("id",)) or _free_id(m, f"{kind}_{w['id']}")
         _new_id(m, oid)
@@ -406,7 +425,12 @@ def build_from_plan(
     n_open = sum(1 for r in rows[len(new) :] if not r.lstrip().startswith("skipped"))
     _save(pj, m, f"Built {len(new)} walls and {n_open} openings from {page}", f"build_from_plan {page}")
     note = f"\nThickness of {', '.join(px_thick)} read as page px (give metres, e.g. 0.24)." if px_thick else ""
-    return ToolResult(f"level {lid}, from {page} (plan metres):\n" + "\n".join(rows) + note + "\nCheck with overlay_plan.")
+    nxt = (
+        f"\nNEXT: add_rooms(page={page!r}, rooms=[{{'name': ..., 'at': [x, y]}}, ...]), a point in each room (its label on the plan)."
+        if new and not lv.get("rooms")
+        else ""
+    )
+    return ToolResult(f"level {lid}, from {page} (plan metres):\n" + "\n".join(rows) + note + "\nCheck with overlay_plan." + nxt)
 
 
 def add_openings(pj: Project, level_id: str, openings: list) -> ToolResult:
@@ -525,4 +549,73 @@ def model_schema(pj: Project, part: str = "") -> ToolResult:
     return ToolResult("\n".join(rows))
 
 
-PLAN_TOOLS = {f.__name__: f for f in (build_from_plan, add_openings, add_furniture_list, update_elements, model_schema)}
+def add_rooms(pj: Project, level_id: str = "", rooms: list | None = None, page: str = "") -> ToolResult:
+    """Rooms from the walls: every space the walls of a level enclose becomes a room, shaped to the
+    walls. Name them by pointing into each: rooms=[{"name": "Kitchen", "at": [x, y]}, ...], a point
+    inside the room, e.g. where its label is printed on the plan. With page, the points are that
+    page's px (and the level is the page's); without, plan metres. A point in a space that already
+    has a room renames it. Spaces you do not name are called "Room 1", "Room 2" ... (rename later
+    with update_element). "outdoor": true for a terrace or balcony (needs a polygon instead:
+    write_model). One change."""
+    from torins_core.extract import Sources, _to_model
+    from torins_core.geometry import point_in_poly
+    from torins_core.rooms import _signed, fit, spaces
+
+    to_m = lambda pt: (float(pt[0]), float(pt[1]))  # noqa: E731
+    if page:
+        pg = Sources(pj).page(page)
+        if not pg.get("px_per_m") or "origin_px" not in pg:
+            raise ToolError(f"{page} needs calibrate_scale and set_origin first")
+        level_id = level_id or pg.get("level") or ""
+        to_m = lambda pt: _to_model(pg, pt)  # noqa: E731
+    m = pj.load()
+    if not level_id:
+        level_id = m["levels"][0]["id"] if len(m.get("levels", [])) == 1 else ""
+    if not level_id:
+        raise ToolError("give level_id (or page)")
+    lv = _level(m, level_id)
+    sp = spaces(lv.get("walls", []))
+    if not sp:
+        raise ToolError(f"the walls of {level_id} enclose no space yet: close the outline first (overlay_plan shows the gaps)")
+    owner = {f["space"]: rid for rid, f in fit(lv).items() if f["space"] is not None}
+    named: dict[int, str] = {}
+    rows = []
+    for i, r in enumerate(rooms or []):
+        if not isinstance(r, dict) or not r.get("name") or r.get("at") is None:
+            raise ToolError(f"room {i}: give {{'name': ..., 'at': [x, y]}}, got {r!r}")
+        pt = to_m(r["at"])
+        hit = next((k for k, poly in enumerate(sp) if point_in_poly(pt, poly)), None)
+        if hit is None:
+            rows.append(f"  skipped {r['name']!r}: {[round(v, 2) for v in pt]} m is in no enclosed space (inside a wall, or outside)")
+            continue
+        named[hit] = " ".join(str(r["name"]).split())[:60]
+    n_new = n_renamed = 0
+    k = 1
+    for idx, poly in enumerate(sp):
+        name = named.get(idx)
+        if idx in owner:
+            room = next(x for x in lv["rooms"] if x["id"] == owner[idx])
+            if name and room.get("name") != name:
+                rows.append(f"  {room['id']}: renamed {room.get('name')!r} -> {name!r}")
+                room["name"] = name
+                n_renamed += 1
+            continue
+        if not name:
+            while any(x.get("name") == f"Room {k}" for x in lv.get("rooms", [])):
+                k += 1
+            name = f"Room {k}"
+            k += 1
+        rid = _free_id(m, "room_" + "_".join("".join(c if c.isalnum() else " " for c in name.lower()).split())[:24])
+        _new_id(m, rid)
+        lv.setdefault("rooms", []).append({"id": rid, "name": name, "polygon": poly})
+        rows.append(f"  {rid}: {name!r}, {abs(_signed(poly)):.1f} m2")
+        n_new += 1
+    if not n_new and not n_renamed:
+        return ToolResult("every enclosed space already has a room" + ("\n" + "\n".join(rows) if rows else ""))
+    _save(pj, m, f"Added {n_new} rooms" + (f", renamed {n_renamed}" if n_renamed else ""), f"add_rooms {level_id}")
+    unnamed = sum(1 for r in rows if "'Room " in r)
+    tail = f"\n{unnamed} unnamed: give their names with add_rooms again (a point inside each)." if unnamed else ""
+    return ToolResult(f"level {level_id}:\n" + "\n".join(rows) + tail + "\nNext: the roof (add_house_roof), then stairs.")
+
+
+PLAN_TOOLS = {f.__name__: f for f in (build_from_plan, add_openings, add_rooms, add_furniture_list, update_elements, model_schema)}

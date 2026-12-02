@@ -448,15 +448,6 @@ def wall_part(w, lv, mesh: Mesh) -> Part:
     return p
 
 
-def _in_poly(pt, poly) -> bool:
-    x, y, inside = pt[0], pt[1], False
-    for i in range(len(poly)):
-        (x1, y1), (x2, y2) = poly[i][:2], poly[i - 1][:2]
-        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
-            inside = not inside
-    return inside
-
-
 def door_swing(o, w, lv) -> tuple[str, float]:
     """(swing, open angle) of a door. Unset, a door opens into the room it leads to (an outside
     door opens inwards, as doors do), and a door wider than 2 m (a garage door, a sliding glass
@@ -471,8 +462,8 @@ def door_swing(o, w, lv) -> tuple[str, float]:
     mid = s + d * o["offset"]
     probe = w["thickness"] / 2 + 0.4
     rooms = [r["polygon"] for r in lv.get("rooms", []) if len(r.get("polygon", [])) >= 3]
-    room_left = any(_in_poly(mid + n * probe, poly) for poly in rooms)
-    room_right = any(_in_poly(mid - n * probe, poly) for poly in rooms)
+    room_left = any(point_in_poly(mid + n * probe, poly) for poly in rooms)
+    room_right = any(point_in_poly(mid - n * probe, poly) for poly in rooms)
     return ("right" if room_right and not room_left else "left"), angle
 
 
