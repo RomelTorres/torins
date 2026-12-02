@@ -24,6 +24,7 @@ SCENES = {
     "walk": (2, 720, 100, None, 1200),
     "photo": (2, 800, 160, None, 2500),
     "agent": (1, 900, 140, None, 4000),
+    "adjust": (1, 900, 150, None, 1500),
 }
 FIRST = {"agent": 75}  # the change lands within these; the rest is waiting
 

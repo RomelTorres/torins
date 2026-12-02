@@ -1,7 +1,7 @@
 // Record the README's animations from the real app: numbered frames per scene, turned into GIFs by
 // scripts/make_gifs.py.
 //   node test/record.mjs HOUSE_JSON OUT_DIR [scene ...]
-// Scenes: orbit, walk, photo, agent (agent drives the installed Claude Code: logged in, and it
+// Scenes: orbit, walk, photo, adjust, ask, agent (agent drives the installed Claude Code: logged in, and it
 // spends a little of your usage). The house is copied into a fresh temporary folder first.
 import { _electron as electron } from "playwright";
 import { execFileSync } from "node:child_process";
@@ -106,6 +106,53 @@ try {
     await page.locator(tid("tool-photo")).click();
     for (let i = 0; i < 60; i++) await shot(400);
     await page.locator(tid("tool-photo")).click().catch(() => {});
+  }
+
+  if (scenes.includes("adjust")) {
+    // a slider made by the assistant: the dining table grows and its chairs move along
+    const t4 = "table_r_living_4";
+    const add = (args) => v((a) => window.torins.rpc("edit.run", { tool: "add_parameter", args: a }), args);
+    await add({ name: "Dining table length", min: 1.2, max: 2.8, targets: [
+      { element: t4, field: "size.0" },
+      { element: "chair_r_living_5", field: "position.0", scale: -0.3 }, { element: "chair_r_living_7", field: "position.0", scale: -0.3 },
+      { element: "chair_r_living_6", field: "position.0", scale: 0.3 }, { element: "chair_r_living_8", field: "position.0", scale: 0.3 },
+    ] });
+    await add({ name: "Terrace door width", min: 1.6, max: 3.2, targets: [{ element: "terrace_door", field: "width" }] });
+    await add({ name: "Roof pitch", unit: "deg", min: 15, max: 45, step: 1, targets: [{ element: "roof", field: "pitch_deg" }] });
+    await page.locator(tid("tab-adjust")).click();
+    await v(() => window.__viewer.setCut("L0"));
+    await view([12.4, 1.2, 7.5], [12.4, 6.8, 0.2]);
+    const shot = frames("adjust");
+    const slide = async (value) =>
+      page.locator(`${tid("slider-param_dining_table_length")}`).evaluate((el, x) => {
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+        set.call(el, String(x));
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }, value);
+    await shot(2500);
+    for (let i = 0; i <= 48; i++) {
+      const tt = i / 48;
+      await slide(+(1.8 + Math.sin(tt * Math.PI * 2) * 0.8 * (tt < 0.5 ? 1 : 0.6)).toFixed(2));
+      await shot(140);
+    }
+    for (let i = 0; i < 6; i++) await shot(200);
+  }
+
+  if (scenes.includes("ask")) {
+    // the assistant's questions before a build, answers to click
+    await view([c[0] + r * 0.75, c[1] - r * 0.85, r * 0.5], [c[0], c[1], 0.8]);
+    const dir = join(house, ".torins", "requests");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${Date.now()}-rec.json`), JSON.stringify({ kind: "ask", id: "rec", questions: [
+      { question: "The plans show one floor. Is there an attic room under the roof?", options: ["No, just storage", "Yes, one room", "Yes, two rooms"], recommended: 0 },
+      { question: "No elevation shows the roof. Which shape is it?", options: ["Hip", "Gable", "Flat"], recommended: 0 },
+      { question: "The kitchen is drawn 4.2 m wide but labelled 3.9 m. Which is right?", options: ["The drawing", "The label"], recommended: 1 },
+    ] }));
+    await page.waitForSelector(tid("ask"), { timeout: 20000 });
+    const shot = frames("ask");
+    await shot(1500);
+    await page.locator(tid("ask-0-1")).click();
+    await shot(400);
   }
 
   if (scenes.includes("agent")) {
