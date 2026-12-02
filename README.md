@@ -60,22 +60,17 @@ Everything stays on your computer. A house is a folder with a JSON model and its
 <td valign="top"><b>Try sizes with a slider.</b> Say "make the table adjustable" and drag. One slider can move several things: the table grows, its chairs follow. Each try is one step in the history.</td>
 </tr>
 <tr>
+<td><img src="docs/media/plans.webp" alt="A PDF floor plan, the model Claude Code built laid over it, then the house in 3D"></td>
 <td><img src="docs/media/photo.webp" alt="Photo mode: path-traced light settling"></td>
-<td valign="top">
-
-**From plans to a model.** The agent reads each page: its scale (from dimension lines, or from a
-door or a bed when the plan has none), then walls, doors, windows and rooms, measured from the
-drawing itself. It checks its work by laying the model over the plan and over your photos.
-
-**Roofs and stairs.** Hip, gable, shed and flat roofs over any right-angled outline, valleys and
-garages included. Stairs with landings or winders, checked against the usual building rules.
-
-**Light.** Photo mode path-traces the view inside the app. With [Blender](https://www.blender.org)
-installed (optional), Torins also bakes daylight into the rooms and renders stills.
-
-</td>
+</tr>
+<tr>
+<td valign="top"><b>From plans to a model.</b> The plan above is <a href="examples/sunny-bungalow-plans.pdf">a PDF</a>; Claude Code built this house from it in under six minutes. Each page's scale, walls, doors, windows and rooms are measured from the drawing, then laid over it to check.</td>
+<td valign="top"><b>Light like a photo.</b> Photo mode path-traces the view inside the app. With <a href="https://www.blender.org">Blender</a> installed (optional), Torins also bakes daylight into the rooms and renders stills.</td>
 </tr>
 </table>
+
+**Roofs and stairs** too: hip, gable, shed and flat roofs over any right-angled outline, valleys
+and garages included; stairs with landings or winders, checked against the usual building rules.
 
 ## Download
 

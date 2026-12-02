@@ -474,12 +474,18 @@ def add_furniture(
 
 def update_element(pj: Project, element_id: str, fields: dict) -> ToolResult:
     """Change fields of any element by id (furniture position/size/rotation/material, an opening's
-    width/height/sill_height, a room's name, a wall's height, a material's colour ...).
+    width/height/sill_height, a room's name, a wall's height, a material's colour ...). A door's
+    "swing": "flip" turns it to open the other way.
     Only the given fields change; the whole model is re-validated."""
     m = pj.load()
     coll, e, lv = _find(m, element_id)
     if "id" in fields and fields["id"] != element_id:
         raise ToolError("ids cannot be changed")
+    if fields.get("swing") == "flip" and coll == "openings":  # the other way from how it opens now (unset: into the room)
+        from torins_core.geometry import door_swing
+
+        wall = next(w for w in lv.get("walls", []) if w["id"] == e["wall_id"])
+        fields = {**fields, "swing": "right" if door_swing(e, wall, lv)[0] == "left" else "left"}
     before = {k: e.get(k) for k in fields}
     shown = dict(before)
     if coll == "walls" and "height" in shown and shown["height"] is None:

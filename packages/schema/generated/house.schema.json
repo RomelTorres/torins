@@ -535,11 +535,19 @@
           "type": "number"
         },
         "open_angle_deg": {
-          "default": 90.0,
-          "maximum": 180,
-          "minimum": 0,
-          "title": "Open Angle Deg",
-          "type": "number"
+          "anyOf": [
+            {
+              "maximum": 180,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Unset: 90, or 0 (shut) for doors wider than 2 m",
+          "title": "Open Angle Deg"
         },
         "sill_height": {
           "default": 0.0,
@@ -561,13 +569,21 @@
           "description": "Provenance of this element"
         },
         "swing": {
-          "default": "left",
-          "enum": [
-            "left",
-            "right"
+          "anyOf": [
+            {
+              "enum": [
+                "left",
+                "right"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
           ],
-          "title": "Swing",
-          "type": "string"
+          "default": null,
+          "description": "Side the leaf opens to, seen from the wall's start; unset: into the room",
+          "title": "Swing"
         },
         "type": {
           "enum": [

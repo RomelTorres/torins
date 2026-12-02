@@ -98,3 +98,17 @@ def test_private_reference_house_builds(tmp_path):
     _, t = build_glb(ref, tmp_path / "ref.glb")
     assert t["parts"] > 100 and t["total"] < 1000, t
     json.dumps(t)
+
+
+def test_an_unset_door_opens_into_the_room_and_a_wide_one_is_shut():
+    from torins_core.geometry import door_swing
+
+    lv = {"rooms": [{"polygon": [[0, 0], [4, 0], [4, 3], [0, 3]]}]}
+    south_west_to_east = {"start": [0, 0], "end": [4, 0], "thickness": 0.3}  # left of it is +y: the room
+    east_to_west = {"start": [4, 0], "end": [0, 0], "thickness": 0.3}  # left of it is outside
+    door = {"type": "door", "offset": 2, "width": 1.0, "height": 2}
+    assert door_swing(door, south_west_to_east, lv) == ("left", 90.0)
+    assert door_swing(door, east_to_west, lv) == ("right", 90.0)
+    assert door_swing({**door, "swing": "left"}, east_to_west, lv) == ("left", 90.0)  # set: kept
+    assert door_swing({**door, "width": 2.5}, east_to_west, lv)[1] == 0.0
+    assert door_swing({**door, "width": 2.5, "open_angle_deg": 45}, east_to_west, lv)[1] == 45.0

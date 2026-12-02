@@ -1,11 +1,12 @@
 // Record the README's animations from the real app: numbered frames per scene, turned into GIFs by
 // scripts/make_gifs.py.
-//   node test/record.mjs HOUSE_JSON OUT_DIR [scene ...]
-// Scenes: orbit, walk, photo, adjust, ask, agent (agent drives the installed Claude Code: logged in, and it
+//   node test/record.mjs HOUSE_JSON|HOUSE_FOLDER OUT_DIR [scene ...]
+// Scenes: orbit, walk, photo, adjust, ask, plans (a house folder with a plan page: the page, the
+// model over it, then the 3D view tilting up from above), agent (agent drives the installed Claude Code: logged in, and it
 // spends a little of your usage). The house is copied into a fresh temporary folder first.
 import { _electron as electron } from "playwright";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -16,7 +17,8 @@ const out = resolve(outArg);
 const data = mkdtempSync(join(tmpdir(), "torins-rec-"));
 const house = join(data, "Sunny bungalow.house");
 const venv = resolve("../../packages/core/.venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
-execFileSync(existsSync(venv) ? venv : "python3", ["-m", "torins_core.cli", "new-project", house, "--from", resolve(houseJson)], { stdio: "inherit" });
+if (statSync(houseJson).isDirectory()) cpSync(resolve(houseJson), house, { recursive: true }); // a whole house, sources and all
+else execFileSync(existsSync(venv) ? venv : "python3", ["-m", "torins_core.cli", "new-project", house, "--from", resolve(houseJson)], { stdio: "inherit" });
 const W = 1280, H = 800;
 writeFileSync(join(data, "app.json"), JSON.stringify({ theme: "light", window: { width: W, height: H, maximized: false } }));
 const app = await electron.launch({
@@ -71,6 +73,37 @@ try {
       await view([c[0] + Math.cos(a) * r * 1.05, c[1] + Math.sin(a) * r * 1.05, r * 0.45], [c[0], c[1], 0.5]);
       await shot(i === 0 ? 1500 : 40);
     }
+  }
+
+  if (scenes.includes("plans")) {
+    const shot = frames("plans");
+    await page.locator(tid("view-sources")).click();
+    await page.locator(tid("source-item")).first().click();
+    await page.waitForTimeout(2500);
+    { // zoom into the drawing: the sheet around it is mostly paper
+      const b = await page.locator(".zoom-box svg, .zoom-box img").first().boundingBox();
+      await page.mouse.move(b.x + b.width * 0.47, b.y + b.height * 0.46);
+      for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, -120); await page.waitForTimeout(80); }
+      await page.waitForTimeout(800);
+    }
+    const model = page.getByRole("button", { name: "Model", exact: true });
+    await model.click(); // the plan alone
+    for (let i = 0; i < 14; i++) await shot(i ? 100 : 1500);
+    await model.click(); // the model over it
+    for (let i = 0; i < 20; i++) await shot(i ? 100 : 800);
+    await page.locator(tid("view-3d")).click();
+    await v(() => window.__viewer.setRoof(false));
+    const top = [c[0], c[1] - 0.01, r * 1.35], lookAt = [c[0], c[1], 0];
+    await view(top, lookAt);
+    for (let i = 0; i < 10; i++) await shot(i ? 100 : 2500);
+    const end = [c[0] - r * 0.62, c[1] - r * 0.88, r * 0.36]; // from the south-west: the windows and the front
+    const n = 50;
+    for (let i = 0; i <= n; i++) {
+      if (i === Math.round(n * 0.6)) await v(() => window.__viewer.setRoof(true));
+      await view(lerp(top, end, ease(i / n)), lerp(lookAt, [c[0], c[1], 0.8], ease(i / n)));
+      await shot(40);
+    }
+    for (let i = 0; i < 12; i++) await shot(100);
   }
 
   if (scenes.includes("walk")) {

@@ -70,3 +70,16 @@ def test_a_removed_element_is_skipped(pj):
     assert furniture(pj, "bed1")["size"][0] == pytest.approx(1.8)
     assert not run_edit_tool(pj, "remove_parameter", {"parameter_id": "param_bed_width"}).is_error
     assert model(pj)["parameters"] == []
+
+
+def test_flipping_an_unset_door_turns_it_from_the_side_it_opens_to(pj):
+    from torins_core.geometry import door_swing
+
+    m = model(pj)
+    lv, door = next((lv, o) for lv in m["levels"] for o in lv["openings"] if o["type"] == "door")
+    wall = next(w for w in lv["walls"] if w["id"] == door["wall_id"])
+    now = door_swing({**door, "swing": None}, wall, lv)[0]
+    run_edit_tool(pj, "update_element", {"element_id": door["id"], "fields": {"swing": None}})
+    assert not run_edit_tool(pj, "update_element", {"element_id": door["id"], "fields": {"swing": "flip"}}).is_error
+    flipped = next(o for lv in model(pj)["levels"] for o in lv["openings"] if o["id"] == door["id"])
+    assert flipped["swing"] == ("right" if now == "left" else "left")

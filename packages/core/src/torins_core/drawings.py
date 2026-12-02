@@ -438,13 +438,14 @@ def _openings(sh: Sheet, lv: dict) -> None:
             g.append(f'<polygon class="unsure-mark" points="{sh.pts(hit)}"/>')
         if o["type"] == "door":
             leaf_w = o["width"]
-            side = n if o.get("swing", "left") == "left" else -n
+            swing, angle = geometry.door_swing(o, w, lv)
+            side = n if swing == "left" else -n
             if o.get("hinge", "start") == "start":
                 hinge, along = a, dvec
             else:
                 hinge, along = b, -dvec
             hinge = hinge + side * t / 2
-            th = math.radians(o.get("open_angle_deg", 90.0))
+            th = math.radians(angle)
             tip = hinge + (along * math.cos(th) + side * math.sin(th)) * leaf_w
             closed = hinge + along * leaf_w
             g.append(f'<polyline class="visible" points="{sh.pts([hinge, tip])}"/>')
@@ -454,7 +455,8 @@ def _openings(sh: Sheet, lv: dict) -> None:
             cross = along[0] * side[1] - along[1] * side[0]
             sweep = 0 if cross > 0 else 1
             large = 1 if th > math.pi else 0
-            g.append(f'<path class="thin" d="M{_fmt(ax)},{_fmt(ay)} A{_fmt(r)},{_fmt(r)} 0 {large} {sweep} {_fmt(bx)},{_fmt(by)}"/>')
+            if th > 0.02:  # a shut door (garage, sliding) has no swing to draw
+                g.append(f'<path class="thin" d="M{_fmt(ax)},{_fmt(ay)} A{_fmt(r)},{_fmt(r)} 0 {large} {sweep} {_fmt(bx)},{_fmt(by)}"/>')
         elif cut_through:  # a window in the cut: frame lines at the faces, glass in the middle
             for off in (-t / 2, t / 2):
                 g.append(f'<polyline class="thin" points="{sh.pts([a + n * off, b + n * off])}"/>')

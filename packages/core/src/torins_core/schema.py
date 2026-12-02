@@ -102,8 +102,8 @@ class Opening(_Model):
     sill_height: float = Field(0.0, ge=0, description="0 for doors")
     # Doors only
     hinge: Literal["start", "end"] = "start"
-    swing: Literal["left", "right"] = "left"
-    open_angle_deg: float = Field(90.0, ge=0, le=180)
+    swing: Literal["left", "right"] | None = Field(None, description="Side the leaf opens to, seen from the wall's start; unset: into the room")
+    open_angle_deg: float | None = Field(None, ge=0, le=180, description="Unset: 90, or 0 (shut) for doors wider than 2 m")
     frame_material: Id = "frame_white"
     leaf_material: Id = "door_wood"
 

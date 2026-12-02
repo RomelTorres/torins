@@ -122,7 +122,7 @@ export function Inspector(props: {
           <Button size="small" icon={ArrowLeftRight} testid="flip-hinge" tip={t("panel.flipHinge.tip")}
             onClick={() => void props.onEdit([{ tool: "update_element", args: { element_id: sel.id, fields: { hinge: el.hinge === "end" ? "start" : "end" } } }])}>{t("panel.flipHinge")}</Button>
           <Button size="small" icon={FlipHorizontal2} testid="flip-swing" tip={t("panel.flipSwing.tip")}
-            onClick={() => void props.onEdit([{ tool: "update_element", args: { element_id: sel.id, fields: { swing: el.swing === "right" ? "left" : "right" } } }])}>{t("panel.flipSwing")}</Button>
+            onClick={() => void props.onEdit([{ tool: "update_element", args: { element_id: sel.id, fields: { swing: "flip" } } }])}>{t("panel.flipSwing")}</Button>
         </div>
       )}
       {(sel.kind === "wall" || found?.coll === "rooms") && el && <Swatches house={house} sel={sel} isRoom={found?.coll === "rooms"} onEdit={props.onEdit} />}

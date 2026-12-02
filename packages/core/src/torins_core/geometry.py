@@ -28,7 +28,7 @@ from torins_core.rooms import slabs as room_slabs
 
 # Raise when the same model builds into different shapes (bakes made before are then stale).
 # 2: floors and ceilings reach the walls (rooms.slabs).
-GEOMETRY_VERSION = 5  # 2: floors and ceilings reach the walls; 3: terraces too, roofs over any outline; 4: trims under valleys; 5: terraces grow only toward walls, raised floors stand on a plinth
+GEOMETRY_VERSION = 6  # 6: unset doors open into the room, wide ones shut; 2: floors and ceilings reach the walls; 3: terraces too, roofs over any outline; 4: trims under valleys; 5: terraces grow only toward walls, raised floors stand on a plinth
 
 TOL = 0.02  # m: endpoint snapping tolerance for wall junctions
 FRAME_W = 0.05  # window/door frame profile width
@@ -448,6 +448,34 @@ def wall_part(w, lv, mesh: Mesh) -> Part:
     return p
 
 
+def _in_poly(pt, poly) -> bool:
+    x, y, inside = pt[0], pt[1], False
+    for i in range(len(poly)):
+        (x1, y1), (x2, y2) = poly[i][:2], poly[i - 1][:2]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            inside = not inside
+    return inside
+
+
+def door_swing(o, w, lv) -> tuple[str, float]:
+    """(swing, open angle) of a door. Unset, a door opens into the room it leads to (an outside
+    door opens inwards, as doors do), and a door wider than 2 m (a garage door, a sliding glass
+    door) is drawn shut."""
+    angle = o.get("open_angle_deg")
+    angle = float(angle) if angle is not None else 0.0 if o["width"] > 2.0 else 90.0
+    if o.get("swing"):
+        return o["swing"], angle
+    s, e = v2(w["start"]), v2(w["end"])
+    d = unit(e - s)
+    n = np.array([-d[1], d[0]])
+    mid = s + d * o["offset"]
+    probe = w["thickness"] / 2 + 0.4
+    rooms = [r["polygon"] for r in lv.get("rooms", []) if len(r.get("polygon", [])) >= 3]
+    room_left = any(_in_poly(mid + n * probe, poly) for poly in rooms)
+    room_right = any(_in_poly(mid - n * probe, poly) for poly in rooms)
+    return ("right" if room_right and not room_left else "left"), angle
+
+
 def opening_parts(o, w, lv) -> list[Part]:
     s, e = v2(w["start"]), v2(w["end"])
     d = unit(e - s)
@@ -487,13 +515,14 @@ def opening_parts(o, w, lv) -> list[Part]:
             p.add(frame, m.soup())
         out.append(p)
         leaf_t, leaf_w = 0.04, W - 2 * f - 0.006
-        side = n if o.get("swing", "left") == "left" else -n
+        swing, angle = door_swing(o, w, lv)
+        side = n if swing == "left" else -n
         if o.get("hinge", "start") == "start":
             hinge, along = lo + d * (f + 0.003), d
         else:
             hinge, along = lo + d * (W - f - 0.003), -d
         hinge = hinge + side * (t / 2 - 0.01)
-        th = math.radians(o.get("open_angle_deg", 90.0))
+        th = math.radians(angle)
         a = along * math.cos(th) + side * math.sin(th)
         b = -side * math.cos(th) + along * math.sin(th)
         leaf = Part("door_leaf", o["id"], lv["id"])

@@ -141,7 +141,10 @@ export interface Opening {
    * Distance from wall start to the opening's centre
    */
   offset: number;
-  open_angle_deg?: number;
+  /**
+   * Unset: 90, or 0 (shut) for doors wider than 2 m
+   */
+  open_angle_deg?: number | null;
   /**
    * 0 for doors
    */
@@ -150,7 +153,10 @@ export interface Opening {
    * Provenance of this element
    */
   source?: Provenance | null;
-  swing?: "left" | "right";
+  /**
+   * Side the leaf opens to, seen from the wall's start; unset: into the room
+   */
+  swing?: ("left" | "right") | null;
   type: "door" | "window" | "opening";
   wall_id: string;
   width: number;
