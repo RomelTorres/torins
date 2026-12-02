@@ -132,16 +132,40 @@ _NUDGE = {
 }
 
 
+def _unused_photos(pj: Project) -> int:
+    """Photos of the house that were never classified nor fitted with a camera (0 when any was used)."""
+    try:
+        from torins_core.extract import Sources
+
+        photos = Sources(pj).state.get("photos", {})
+    except Exception:
+        return 0
+    if any(p.get("camera") or p.get("type") or p.get("title") for p in photos.values()):
+        return 0
+    return len(photos)
+
+
 def nudged(runner: Callable[[str, dict], ToolResult], pj: Project) -> Callable[[str, dict], ToolResult]:
     """runner, adding a note when an agent keeps working at one stage of a build and does not move on:
     smaller models measure every wall by hand before they commit to anything (39 minutes and 44 calls
     in one run), or polish the walls for an hour and never put the roof on. A whole rough house is
     what the checks need; it is refined from there."""
-    state = {"stage": None, "calls": 0}
+    state = {"stage": None, "calls": 0, "photos_noted": False}
 
     def run(name: str, args: dict) -> ToolResult:
         res = runner(name, args)
         try:
+            if name == "say" and not state["photos_noted"] and not res.is_error:
+                unused = _unused_photos(pj)
+                if unused and _stage(pj.load()) == "done":
+                    state["photos_noted"] = True
+                    res.text = (
+                        f"[torins] The house has {unused} photos you have not used. Before you finish, look at them"
+                        " (view_photo), classify_source each, and check the model against the outside ones (photo_landmarks,"
+                        " calibrate_photo, project_model): roof height and shape, windows and doors as built, the facade.\n\n"
+                        + (res.text or "")
+                    )
+                    return res
             stage = _stage(pj.load())
             if stage != state["stage"]:
                 state["stage"], state["calls"] = stage, 0

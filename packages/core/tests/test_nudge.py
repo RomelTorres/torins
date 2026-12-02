@@ -50,3 +50,21 @@ def test_polishing_walls_without_a_roof_gets_a_note_even_while_editing(tmp_path)
     run = nudged(edit, pj)
     texts = [run("update_element", {}).text for _ in range(LOOKS_BEFORE_NUDGE + 1)]
     assert "add_house_roof" in texts[LOOKS_BEFORE_NUDGE]
+
+
+def test_finishing_without_looking_at_the_photos_gets_a_note_once(tmp_path):
+    import numpy as np
+    from PIL import Image
+
+    from torins_core.extract import EXTRACT_TOOLS
+    from torins_core.tools import run_tool
+
+    pj = _project(tmp_path, walls=True)  # walls, rooms and a roof: the house stands
+    photo = tmp_path / "front.jpg"
+    Image.fromarray(np.full((60, 80, 3), 200, np.uint8)).save(photo)
+    assert not run_tool(EXTRACT_TOOLS, pj, "add_sources", {"paths": [str(photo)]}).is_error
+    run = nudged(lambda n, a: ToolResult("shown to the user"), pj)
+    assert "1 photos you have not used" in run("say", {"message": "done"}).text
+    assert "[torins]" not in run("say", {"message": "done"}).text  # once
+    run_tool(EXTRACT_TOOLS, pj, "classify_source", {"source_id": "ph0", "type": "facade", "facing": "S"})
+    assert "[torins]" not in nudged(lambda n, a: ToolResult("ok"), pj)("say", {"message": "done"}).text
