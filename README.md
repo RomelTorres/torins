@@ -155,6 +155,13 @@ Materials and skies: [Poly Haven](https://polyhaven.com) and [ambientCG](https:/
 [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) (PDFium). Drawings as PDF:
 [fpdf2](https://github.com/py-pdf/fpdf2).
 
+Inspired by [SOMA](https://github.com/Kai-Jungsthoefel/SOMA) by Kai Jungsthöfel, a desktop app
+for designing parts in CadQuery together with a coding agent. Its way of putting the agent next
+to the model, the history you can look back through and restore, measuring, views, one Export
+menu, "use it from another app" and the How it works help shaped the same features in Torins (the
+design only: no SOMA code is used). SOMA builds any part from your words, sketches and photos;
+Torins does one thing, houses from their plans and photos, with tools made for that.
+
 ## License
 
 [MIT](LICENSE)
