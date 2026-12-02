@@ -777,7 +777,13 @@ def _for_pdf(svg: str) -> str:
     no fill on a <tspan> (fpdf2 cannot colour part of a text; the area line prints black)."""
     svg = re.sub(r"<style>.*?</style>", "", svg, flags=re.S)
     svg = re.sub(r"<path\b[^>]*\bd=\"\s*\"[^>]*/>", "", svg)  # empty paths (nothing to draw; fpdf2 rejects them)
-    return re.sub(r"(<tspan\b[^>]*?)\s+fill=\"[^\"]*\"", r"\1", svg)
+    svg = re.sub(r"(<tspan\b[^>]*?)\s+fill=\"[^\"]*\"", r"\1", svg)
+    # fpdf2's built-in fonts know Latin-1 only: "Section A–A" or a room named "Kinder’s" would fail
+    return "".join(c if ord(c) < 256 else _LATIN1.get(c, "?") for c in svg.translate(_PDF_TEXT))
+
+
+_PDF_TEXT = str.maketrans({"–": "-", "—": "-", "‘": "'", "’": "'", "‚": ",", "“": '"', "”": '"', "„": '"', "−": "-", "×": "x", "→": "->"})
+_LATIN1 = {"…": "...", "€": "EUR", "≈": "~", "≤": "<=", "≥": ">="}
 
 
 def to_pdf(svgs: list[str]) -> bytes:

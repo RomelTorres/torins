@@ -175,3 +175,8 @@ def test_add_section(pj):
     assert D.find(pj, "sect-B")["look"] == "N" and "Section B–B" in D.svg_of(pj, "sect-B")
     assert "section at y = 2.0 m" in run(pj, "list_drawings").text
     assert run_tool(DRAWING_TOOLS, pj, "add_drawing", {"look": "W", "facing": "S"}).is_error
+
+
+def test_pdf_takes_text_outside_latin1():
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50"><text x="5" y="20" font-size="5">Section A–A · Kinder’s room 12 m² …</text></svg>'
+    assert D.to_pdf([svg]).startswith(b"%PDF")
