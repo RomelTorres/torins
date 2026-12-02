@@ -1,0 +1,45 @@
+---
+title: Erste Schritte
+description: Das Beispielhaus, dein erstes Haus aus seinen Plänen, und wie du prüfst, was der Agent gebaut hat.
+---
+
+import { Steps } from "@astrojs/starlight/components";
+
+<Steps>
+
+1. **Sieh dir das Beispielhaus an.** Starte Torins und drück **Beispielhaus ansehen**. Zieh, um
+   es zu drehen, doppelklick auf einen Boden, um dorthin zu gehen, und drück **Foto** für ein
+   Bild mit echtem Licht.
+
+2. **Mach dein eigenes.** Drück **Neues Haus** und zieh die Grundrisse und Fotos ins Fenster:
+   PDFs, Scans, Handyfotos, jedes Bildformat (auch HEIC und AVIF).
+
+3. **Lass deinen Agenten bauen.** Wähl deinen Agenten im Dock unten und sag *„Bau das Haus aus
+   den Plänen.“* Er folgt der Anleitung, die Torins ihm gibt: Seiten sortieren, Maßstab setzen,
+   Wände, Türen und Fenster, Räume, Dach, dann ein Abgleich mit den Fotos. Lassen die Pläne etwas
+   Wichtiges offen, fragt dich eine Karte mit Antworten zum Anklicken. Mit Claude Code dauert ein
+   Haus etwa 15 Minuten.
+
+4. **Prüf es.** **Quellen** legt das Modell über jeden Plan und jedes Foto. Klick an, was nicht
+   stimmt, und sag es dem Agenten, oder zieh Wandecken selbst.
+
+</Steps>
+
+## Gut zu wissen
+
+- **Zeigen statt beschreiben.** Wähl etwas aus und drück **An Assistenten senden**
+  (<kbd>Strg</kbd>/<kbd>⌘</kbd> <kbd>Enter</kbd>), oder drück **Markieren**, zeichne auf die
+  Ansicht und schick die Zeichnung.
+- **Verlauf** zeigt jede Änderung in klaren Worten. Rückgängig und Wiederholen gelten auch für
+  die Änderungen des Agenten. Klick einen Eintrag an, um das Haus so zu sehen, wie es damals war,
+  und **stell es wieder her**, wenn du magst.
+- **Anpassen** enthält die Schieberegler, die der Agent für dich gemacht hat.
+- **Messen** (<kbd>M</kbd>), **Ansichten** (von oben oder gerade von einer Seite), und **Dach**
+  und **Möbel**, um auszublenden, was im Weg ist.
+- **Exportieren** speichert das 3D-Modell (GLB, für Blender), ein Bild, die Zeichnungen als PDF
+  oder das ganze Haus als eine ZIP-Datei zum Teilen.
+- **Sprache**: English, Deutsch, Español. Torins folgt deinem System; ändern unter
+  Einstellungen › Sprache.
+- **Deine Dateien**: Ein Haus ist ein gewöhnlicher Ordner (`Mein Haus.house/`) mit
+  `house.json`, deinen Plänen und Fotos und einem Git-Verlauf. Kopier ihn, sichere ihn, öffne ihn
+  in einem anderen Torins.

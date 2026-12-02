@@ -1,0 +1,52 @@
+---
+title: Instalar
+description: Descarga Torins para Windows, macOS o Linux, e instala un agente para usarlo.
+---
+
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+import Download from "../../../components/Download.astro";
+
+<Download lang="es" />
+
+Los instaladores traen todo lo que Torins necesita, incluido su propio Python. Aún no están
+firmados, así que el primer arranque pide un paso más.
+
+<Tabs syncKey="os">
+<TabItem label="Windows">
+Descarga `Torins-…-win-x64.exe` (Windows 10 u 11) y ábrelo. SmartScreen dice «Windows protegió su
+PC»: haz clic en **Más información** y luego en **Ejecutar de todas formas**.
+</TabItem>
+<TabItem label="macOS">
+Descarga `Torins-…-mac-arm64.dmg` (Apple Silicon), ábrelo y arrastra Torins a Aplicaciones. Luego
+ejecuta una vez en Terminal; si no, macOS rechaza una app sin firmar descargada de internet:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Torins.app
+```
+</TabItem>
+<TabItem label="Linux">
+El AppImage funciona en cualquier distribución x64; el deb se instala en Debian y Ubuntu.
+
+```sh
+chmod +x Torins-*.AppImage && ./Torins-*.AppImage   # Ubuntu 22.04 o posterior: sudo apt install libfuse2
+sudo apt install ./Torins-*.deb                      # o el deb
+```
+</TabItem>
+</Tabs>
+
+## Un agente
+
+Torins arranca el agente que tengas instalado, con tu propia cuenta y tu configuración. Instala
+al menos uno; Torins lo encuentra solo.
+
+| Agente | Instalación | Notas |
+|---|---|---|
+| [Claude Code](https://docs.claude.com/en/docs/claude-code) | `npm install -g @anthropic-ai/claude-code` | Los mejores resultados hasta ahora. |
+| [OpenCode](https://opencode.ai) | `npm install -g opencode-ai` | Cualquier proveedor, también modelos locales (probado con Qwen 3.8 27B). |
+| Codex, Gemini CLI | como de costumbre | Configurados, aún poco probados. |
+
+Sin agente puedes igualmente abrir casas, recorrerlas, cambiarlas a mano en el inspector y usar
+el modo foto.
+
+**Blender** es opcional. Si está instalado, Torins hornea la luz del día en las habitaciones y
+renderiza imágenes finales.

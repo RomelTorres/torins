@@ -1,0 +1,43 @@
+---
+title: Primeros pasos
+description: La casa de ejemplo, tu primera casa a partir de sus planos, y cómo revisar lo que construyó el agente.
+---
+
+import { Steps } from "@astrojs/starlight/components";
+
+<Steps>
+
+1. **Mira la casa de ejemplo.** Abre Torins y pulsa **Ver la casa de ejemplo**. Arrastra para
+   girarla, haz doble clic en un suelo para caminar hasta allí y pulsa **Foto** para una imagen
+   con luz real.
+
+2. **Haz la tuya.** Pulsa **Casa nueva** y arrastra los planos y las fotos a la ventana: PDF,
+   escaneos, fotos del móvil, cualquier formato de imagen (también HEIC y AVIF).
+
+3. **Deja que tu agente la construya.** Elige tu agente en el panel de abajo y dile *«Construye
+   la casa a partir de los planos.»* Sigue la guía que Torins le da: ordenar las páginas, fijar
+   la escala, muros, puertas y ventanas, habitaciones, tejado y una comprobación con las fotos.
+   Si los planos dejan algo importante sin aclarar, una tarjeta te pregunta con respuestas para
+   elegir. Con Claude Code una casa tarda unos 15 minutos.
+
+4. **Revísala.** **Fuentes** pone el modelo sobre cada plano y cada foto. Haz clic en lo que esté
+   mal y díselo al agente, o arrastra tú las esquinas de los muros.
+
+</Steps>
+
+## Bueno saber
+
+- **Señala en vez de describir.** Selecciona algo y pulsa **Enviar al asistente**
+  (<kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>Enter</kbd>), o pulsa **Marcar**, dibuja sobre la vista y
+  envía el dibujo.
+- **Historial** muestra cada cambio con palabras claras. Deshacer y rehacer funcionan también con
+  los cambios del agente. Haz clic en una entrada para ver la casa como era entonces y
+  **restaurarla** si quieres.
+- **Ajustar** tiene los controles deslizantes que el agente hizo para ti.
+- **Medir** (<kbd>M</kbd>), **Vistas** (desde arriba o de frente a un lado), y **Tejado** y
+  **Muebles** para ocultar lo que estorba.
+- **Exportar** guarda el modelo 3D (GLB, para Blender), una imagen, los dibujos en PDF o la casa
+  entera en un ZIP para compartir.
+- **Idioma**: English, Deutsch, Español. Torins sigue a tu sistema; cámbialo en Ajustes › Idioma.
+- **Tus archivos**: una casa es una carpeta normal (`Mi casa.house/`) con `house.json`, tus planos
+  y fotos y un historial git. Cópiala, haz una copia de seguridad, ábrela en otro Torins.

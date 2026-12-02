@@ -1,0 +1,54 @@
+---
+title: Installieren
+description: Torins für Windows, macOS oder Linux herunterladen, und einen Agenten dazu installieren.
+---
+
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+import Download from "../../../components/Download.astro";
+
+<Download lang="de" />
+
+Die Installationspakete bringen alles mit, was Torins braucht, auch sein eigenes Python. Sie sind
+noch nicht signiert, deshalb braucht der erste Start einen Schritt mehr.
+
+<Tabs syncKey="os">
+<TabItem label="Windows">
+Lade `Torins-…-win-x64.exe` (Windows 10 oder 11) herunter und starte es. SmartScreen meldet
+„Der Computer wurde durch Windows geschützt“: klick auf **Weitere Informationen**, dann auf
+**Trotzdem ausführen**.
+</TabItem>
+<TabItem label="macOS">
+Lade `Torins-…-mac-arm64.dmg` (Apple Silicon) herunter, öffne es und zieh Torins in den Ordner
+Programme. Führ dann einmal im Terminal aus, sonst verweigert macOS eine unsignierte App aus dem
+Internet:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Torins.app
+```
+</TabItem>
+<TabItem label="Linux">
+Das AppImage läuft auf jeder x64-Distribution; das deb installiert sich unter Debian und Ubuntu.
+
+```sh
+chmod +x Torins-*.AppImage && ./Torins-*.AppImage   # ab Ubuntu 22.04: sudo apt install libfuse2
+sudo apt install ./Torins-*.deb                      # oder das deb
+```
+</TabItem>
+</Tabs>
+
+## Ein Agent
+
+Torins startet den Agenten, den du installiert hast, mit deiner eigenen Anmeldung und deinen
+Einstellungen. Installier mindestens einen; Torins findet ihn von selbst.
+
+| Agent | Installation | Hinweise |
+|---|---|---|
+| [Claude Code](https://docs.claude.com/en/docs/claude-code) | `npm install -g @anthropic-ai/claude-code` | Bisher die besten Ergebnisse. |
+| [OpenCode](https://opencode.ai) | `npm install -g opencode-ai` | Jeder Anbieter, auch lokale Modelle (getestet mit Qwen 3.8 27B). |
+| Codex, Gemini CLI | wie üblich installieren | Eingerichtet, noch wenig getestet. |
+
+Ohne Agent kannst du trotzdem Häuser öffnen, durch sie gehen, im Inspektor von Hand ändern und
+den Fotomodus nutzen.
+
+**Blender** ist optional. Ist es installiert, backt Torins das Tageslicht in die Räume und
+rendert Standbilder.

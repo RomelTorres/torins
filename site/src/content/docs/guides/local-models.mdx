@@ -1,0 +1,35 @@
+---
+title: Use a local model
+description: Build houses with an open model on your own machine, through OpenCode.
+sidebar:
+  order: 3
+---
+
+Torins does the measuring itself: the scale of a plan, the wall lines, the gaps that are doors and
+windows. The model only has to decide what to do next. That is why an open model running on your
+own machine can build a house too.
+
+## Set it up
+
+1. Install [OpenCode](https://opencode.ai): `npm install -g opencode-ai`.
+2. Give OpenCode your model, the way its documentation describes: a local server (vLLM, llama.cpp,
+   Ollama, LM Studio) or any provider. Pick a model that can read images; plans and photos are
+   pictures.
+3. Restart Torins. OpenCode appears in the assistant dock; start it and ask as you would ask
+   Claude Code.
+
+## What to expect
+
+We test with **Qwen 3.8 27B** on one workstation GPU. On an estate agent's plan without
+measurements it builds the walls, doors, windows, rooms, roofs and the stairs to the attic by
+itself, in about half an hour to an hour. Claude Code is faster and more careful: it builds the
+same house in minutes and checks it against the photos.
+
+Tips for smaller models:
+
+- **Answer its questions.** Before building, the agent asks what the plans leave open. A clear
+  answer saves it from guessing.
+- **Ask for one step at a time** when it hesitates: "build the walls from the plan now", then
+  "add the roof".
+- **Check in Sources.** The model laid over the plan shows quickly where a wall is off; drag the
+  corner, or tell the agent.

@@ -1,0 +1,26 @@
+---
+title: Photo mode and Blender
+description: Lifelike pictures inside the app, and baked daylight and final renders with Blender.
+sidebar:
+  order: 4
+---
+
+## Photo mode
+
+Press **Photo** in the toolbar of the 3D view. Light bounces as in reality (path tracing): the
+picture starts grainy and gets sharper the longer you wait. Moving starts it again. **Save
+picture** writes it as a PNG.
+
+## With Blender
+
+[Blender](https://www.blender.org) is optional. When it is installed, Torins finds it and offers
+two more things:
+
+- **Bake light** works out how daylight fills the rooms (about half a minute), so walking through
+  the house looks close to a photo. Any change to the house needs a new bake.
+- **Final render** renders the current view in Blender's Cycles at 1920 px wide, into the house's
+  `renders` folder. It takes a minute or a few.
+
+Torins also uses Blender to make the real materials look right: wood, tiles and bricks are
+photo-scanned textures from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com),
+at their true size.

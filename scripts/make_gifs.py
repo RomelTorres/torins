@@ -1,6 +1,7 @@
-"""Turn the frames from apps/desktop/test/record.mjs into the README's GIFs (docs/media/).
+"""Turn the frames from apps/desktop/test/record.mjs into the README's animations (docs/media/):
+animated WebP (full colour, small), or GIF with --gif.
 
-    uv run --project packages/core python scripts/make_gifs.py FRAMES_DIR [scene ...]
+    uv run --project packages/core python scripts/make_gifs.py FRAMES_DIR [scene ...] [--gif]
 
 Per scene: which frames, how wide, how fast, and an optional crop (x0, y0, x1, y1 as fractions of
 the frame). One shared palette per GIF (adaptive over sampled frames) keeps colours steady and the
@@ -118,6 +119,15 @@ def make(frames_dir: Path, name: str) -> Path | None:
             )
         h = round(im.height * width / im.width)
         frames.append(im.resize((width, h), Image.Resampling.LANCZOS))
+    if FORMAT == "webp":
+        # animated WebP: full colour, several times smaller than a GIF; GitHub and browsers play it
+        durations = [ms] * len(frames)
+        durations[-1] += hold
+        OUT.mkdir(parents=True, exist_ok=True)
+        out = OUT / f"{name}.webp"
+        frames[0].save(out, save_all=True, append_images=frames[1:], duration=durations, loop=0, quality=QUALITY, method=6)
+        print(f"{out}: {len(frames)} frames, {out.stat().st_size / 1e6:.1f} MB")
+        return out
     pal = palette_from(frames)
     # no dithering: dithered noise changes every frame and defeats GIF compression
     q = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
@@ -138,12 +148,20 @@ def make(frames_dir: Path, name: str) -> Path | None:
     return out
 
 
+FORMAT = "webp"  # or "gif" (--gif)
+QUALITY = 82
+
+
 def main() -> int:
-    if len(sys.argv) < 2:
+    global FORMAT
+    args = [a for a in sys.argv[1:] if a != "--gif"]
+    if "--gif" in sys.argv:
+        FORMAT = "gif"
+    if not args:
         print(__doc__)
         return 2
-    frames_dir = Path(sys.argv[1])
-    for name in sys.argv[2:] or [
+    frames_dir = Path(args[0])
+    for name in args[1:] or [
         d.name for d in sorted(frames_dir.iterdir()) if d.name in SCENES
     ]:
         make(frames_dir, name)

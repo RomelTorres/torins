@@ -1,0 +1,20 @@
+---
+title: Usar Torins desde otra aplicación
+description: Claude Desktop, Cursor, VS Code y otras apps MCP pueden cambiar tu casa mientras Torins la muestra.
+sidebar:
+  order: 5
+---
+
+Las herramientas de Torins son un servidor MCP, así que cualquier app que hable MCP puede usarlas,
+no solo los asistentes que Torins arranca.
+
+1. Abre la casa en Torins. En los ajustes del panel del asistente elige **Usar Torins desde otra
+   aplicación…**.
+2. Copia la entrada que muestra en los ajustes MCP de la otra app:
+   - **Claude Desktop**: Settings › Developer › Edit config (`claude_desktop_config.json`).
+   - **Cursor**: Settings › MCP.
+   - **VS Code**: `.vscode/mcp.json`, bajo `"servers"`.
+3. Reinicia esa app. Si trabaja en una carpeta, abre la carpeta de la casa.
+
+Deja Torins abierto: muestra cada cambio de la otra app en cuanto ocurre, y cada uno se puede
+deshacer en el historial de Torins.

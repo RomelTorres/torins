@@ -1,0 +1,26 @@
+---
+title: Fotomodus und Blender
+description: Lebensechte Bilder in der App, und gebackenes Tageslicht und fertige Renderings mit Blender.
+sidebar:
+  order: 4
+---
+
+## Fotomodus
+
+Drück **Foto** in der Werkzeugleiste der 3D-Ansicht. Das Licht springt wie in Wirklichkeit
+(Pathtracing): Das Bild beginnt körnig und wird schärfer, je länger du wartest. Eine Bewegung
+fängt neu an. **Bild speichern** schreibt es als PNG.
+
+## Mit Blender
+
+[Blender](https://www.blender.org) ist optional. Ist es installiert, findet Torins es und bietet
+zwei Dinge mehr:
+
+- **Licht backen** berechnet, wie Tageslicht die Räume füllt (etwa eine halbe Minute), sodass ein
+  Rundgang fast wie ein Foto aussieht. Jede Änderung am Haus braucht ein neues Backen.
+- **Endgültiges Rendering** rendert die aktuelle Ansicht mit Blenders Cycles in 1920 px Breite in
+  den Ordner `renders` des Hauses. Das dauert eine oder ein paar Minuten.
+
+Torins nutzt Blender auch, damit die echten Materialien stimmen: Holz, Fliesen und Ziegel sind
+fotografierte Texturen von [Poly Haven](https://polyhaven.com) und [ambientCG](https://ambientcg.com),
+in ihrer wahren Größe.

@@ -1,0 +1,26 @@
+---
+title: Modo foto y Blender
+description: Imágenes realistas en la app, y luz del día horneada y renders finales con Blender.
+sidebar:
+  order: 4
+---
+
+## Modo foto
+
+Pulsa **Foto** en la barra de la vista 3D. La luz rebota como en la realidad (trazado de rutas):
+la imagen empieza granulada y se vuelve más nítida cuanto más esperas. Al moverte empieza de
+nuevo. **Guardar imagen** la guarda como PNG.
+
+## Con Blender
+
+[Blender](https://www.blender.org) es opcional. Si está instalado, Torins lo encuentra y ofrece
+dos cosas más:
+
+- **Hornear la luz** calcula cómo la luz del día llena las habitaciones (unos treinta segundos), así
+  que recorrer la casa se ve casi como una foto. Cada cambio en la casa necesita hornear de nuevo.
+- **Render final** renderiza la vista actual con Cycles de Blender a 1920 px de ancho, en la
+  carpeta `renders` de la casa. Tarda uno o unos pocos minutos.
+
+Torins también usa Blender para que los materiales reales se vean bien: madera, baldosas y
+ladrillos son texturas fotografiadas de [Poly Haven](https://polyhaven.com) y
+[ambientCG](https://ambientcg.com), a su tamaño real.

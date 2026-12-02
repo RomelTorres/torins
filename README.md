@@ -21,7 +21,7 @@
   <a href="docs/plan.md">Roadmap</a>
 </p>
 
-<p align="center"><img src="docs/media/orbit.gif" alt="The sample house in Torins, seen from all sides" width="820"></p>
+<p align="center"><img src="docs/media/orbit.webp" alt="The sample house in Torins, seen from all sides" width="820"></p>
 
 Torins is a desktop app for the house you live in, or the one you are about to buy. Drop in the
 floor plans (a PDF from the architect, an estate agent's coloured plan, a phone photo of a paper
@@ -44,8 +44,8 @@ Everything stays on your computer. A house is a folder with a JSON model and its
 
 <table>
 <tr>
-<td width="50%"><img src="docs/media/agent.gif" alt="Asking Claude Code to paint a wall"></td>
-<td width="50%"><img src="docs/media/walk.gif" alt="Walking through the house"></td>
+<td width="50%"><img src="docs/media/agent.webp" alt="Asking Claude Code to paint a wall"></td>
+<td width="50%"><img src="docs/media/walk.webp" alt="Walking through the house"></td>
 </tr>
 <tr>
 <td valign="top"><b>Change it by asking.</b> Click a wall and say "paint this sage green", or draw on the view and say "a desk here". The agent edits the model and the view rebuilds as it goes.</td>
@@ -53,14 +53,14 @@ Everything stays on your computer. A house is a folder with a JSON model and its
 </tr>
 <tr>
 <td><img src="docs/media/ask.jpg" alt="The assistant's questions with answers to click"></td>
-<td><img src="docs/media/adjust.gif" alt="A slider makes the dining table longer and the chairs move along"></td>
+<td><img src="docs/media/adjust.webp" alt="A slider makes the dining table longer and the chairs move along"></td>
 </tr>
 <tr>
 <td valign="top"><b>It asks before it guesses.</b> When the plans leave something open that matters (a storey, the roof, two sizes that disagree), the agent asks once, with answers to click and its suggestion chosen already.</td>
 <td valign="top"><b>Try sizes with a slider.</b> Say "make the table adjustable" and drag. One slider can move several things: the table grows, its chairs follow. Each try is one step in the history.</td>
 </tr>
 <tr>
-<td><img src="docs/media/photo.gif" alt="Photo mode: path-traced light settling"></td>
+<td><img src="docs/media/photo.webp" alt="Photo mode: path-traced light settling"></td>
 <td valign="top">
 
 **From plans to a model.** The agent reads each page: its scale (from dimension lines, or from a

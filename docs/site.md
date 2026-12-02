@@ -60,9 +60,9 @@ file, nothing else changes).
 - **Generated pages**: `scripts/site_data.py` writes `site/src/content/docs/reference/tools.md`
   and `house-model.md`. CI runs it and fails when the committed files differ, as it does for the
   TypeScript schema types.
-- **Media**: the README's GIFs are 1-6.5 MB each. The site uses MP4/WebM made from the same
-  `test/record.mjs` frames (`scripts/make_videos.py`, ffmpeg): a few hundred KB each, sharper,
-  with a poster frame. Recording stays one command, so the pictures are redone with each UI
+- **Media**: animated WebP (scripts/make_gifs.py), 0.4-1.6 MB each, made from the same
+  `test/record.mjs` frames: full colour, a quarter of the old GIFs. Recording stays one
+  command, so the pictures are redone with each UI
   change.
 - **Deploy**: `.github/workflows/pages.yml` builds on pushes to `main` that touch `site/`,
   `docs/media/`, the schema or the tools, and publishes with `actions/upload-pages-artifact` and
