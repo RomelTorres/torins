@@ -112,3 +112,13 @@ def test_an_unset_door_opens_into_the_room_and_a_wide_one_is_shut():
     assert door_swing({**door, "swing": "left"}, east_to_west, lv) == ("left", 90.0)  # set: kept
     assert door_swing({**door, "width": 2.5}, east_to_west, lv)[1] == 0.0
     assert door_swing({**door, "width": 2.5, "open_angle_deg": 45}, east_to_west, lv)[1] == 45.0
+
+
+def test_unfinished_wall_faces_are_render_outside_and_paint_inside():
+    from torins_core.geometry import default_face
+
+    lv = {"rooms": [{"polygon": [[0, 0], [4, 0], [4, 3], [0, 3]]}]}
+    w = {"start": [0, 0], "end": [4, 0], "thickness": 0.3}  # south wall, running east: left is north (the room)
+    assert default_face(w, lv, 1) == "paint_white"
+    assert default_face(w, lv, -1) == "plaster_exterior"
+    assert default_face(w, {"rooms": []}, -1) == "paint_white"  # no rooms: as before
