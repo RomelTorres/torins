@@ -989,12 +989,12 @@ OUTSIDE_PHOTOS = ("facade", "aerial")
 
 def survey_gaps(ws: Sources) -> dict:
     """What the survey before the build still lacks: sources nobody sorted (photos never looked
-    at), outside photos without what they show, the house description."""
+    at), outside and inside photos without what they show, the house description."""
     pages, photos = ws.state.get("pages", {}), ws.state.get("photos", {})
     return {
         "unsorted": [k for k, p in pages.items() if not (p.get("type") or p.get("level"))]
         + [k for k, p in photos.items() if not p.get("type")],
-        "unread": [k for k, p in photos.items() if p.get("type") in OUTSIDE_PHOTOS and not p.get("shows")],
+        "unread": [k for k, p in photos.items() if p.get("type") in (*OUTSIDE_PHOTOS, "interior") and not p.get("shows")],
         "outside": [k for k, p in photos.items() if p.get("type") in OUTSIDE_PHOTOS],
         "described": bool(ws.state.get("house")),
     }
@@ -1005,8 +1005,14 @@ def describe_house(pj: Project, description: str) -> ToolResult:
     house (detached, semi-detached and which half, terraced), storeys and basement, the roof of each
     part (shape, ridge direction, cross gables, hips, dormers, pitch), garage and its roof, porch,
     canopy, terrace, balcony, facade and roof materials, window style; and what the sources leave
-    open. Built from classify_source's shows= of every outside photo and from the plans; the roof
-    and photo checks are held against it. Write it again when you learn better."""
+    open. Built from classify_source's shows= of every photo and from the plans; the roof and photo
+    checks are held against it. Write it again when you learn better.
+    Say where each dormer, roof window and balcony is, over which rooms, and why: the interior
+    photos (a dormer niche in a photo of an attic room means a dormer over that room; the user's
+    photos are of the user's part) and what it sits next to outside (the gable beside it, the window
+    under it). Distances read from a camera fit are the weakest evidence. A semi-detached or
+    terraced house: the user's part in full, the neighbours' as a shell (outer walls, the roof
+    continued), with nothing on it (no dormers, roof windows, panels or finishes of its own)."""
     text = " ".join(description.split())
     if len(text) < 40:
         raise ToolError("describe the house in a few sentences: kind of house, storeys, each roof, garage, materials")
@@ -1047,7 +1053,9 @@ def classify_source(
     shows (photos, and pages that show the outside): what it tells about the house, in a sentence or
     two, looked at closely: the roof (shape, which way the ridges run, gables, hips, dormers,
     roughly how steep), storeys, facade and roof materials, windows, porch, canopy, terrace,
-    garage. The build is planned from these (describe_house), so look before you write.
+    garage. An interior photo: which room (the plan's name), its ceiling (flat, sloped: under the
+    roof), a dormer niche or a roof window and which way it looks, what the windows look out on, the
+    furniture. The build is planned from these (describe_house), so look before you write.
     A field left empty stays as it is; "-" clears it."""
     ws = Sources(pj)
     d = ws.source(source_id)
@@ -1078,6 +1086,8 @@ def classify_source(
     text = f"{source_id}: {', '.join(facts)}"
     if not is_page and t in OUTSIDE_PHOTOS and not d.get("shows"):
         text += "\nThis photo shows the outside: add shows= (the roof, storeys, materials ...) so the build can use it."
+    elif not is_page and t == "interior" and not d.get("shows"):
+        text += "\nAdd shows= (which room, sloped ceiling, a dormer niche or roof window, the view, the furniture): it places dormers and furniture."
     left = survey_gaps(ws)
     if left["unsorted"]:
         text += f"\nStill to sort: {', '.join(left['unsorted'][:12])}{' ...' if len(left['unsorted']) > 12 else ''}"
@@ -2075,21 +2085,33 @@ def view_photo(pj: Project, photo: str, crop: list[float] | None = None, max_siz
 POOR_FIT = 0.8  # % of the photo's long side: above it a camera misplaces roofs and heights
 
 
-def fit_warnings(ph: dict, cam: dict) -> list[str]:
-    """Why a photo's camera should not be trusted yet, as lines for the agent."""
+def wall_tops(model: dict) -> float:
+    """The top of the highest outside wall below the roofs (the eaves, roughly), above the ground."""
+    tops = [lv["elevation"] + lv.get("wall_height", 2.5) for lv in model.get("levels", []) if lv.get("walls")]
+    eaves = [rf.get("eave_z") for rf in model.get("roofs", []) if rf.get("kind") in ("gable", "hip", "shed") and rf.get("eave_z")]
+    return float(min(eaves)) if eaves else float(max(tops)) if tops else 0.0
+
+
+def fit_warnings(ph: dict, cam: dict, eaves: float = 0.0) -> list[str]:
+    """Why a photo's camera should not be trusted yet, as lines for the agent. eaves: the top of
+    the highest outside wall (a drone looks down from above it)."""
     out = []
     pct = cam["rms_px"] / max(ph["size"]) * 100
     if pct > POOR_FIT:
         out.append(
             f"  POOR FIT ({pct:.1f}% of the photo, aim under {POOR_FIT}%): do not place roofs, dormers or heights from this camera yet."
-            " Check the flagged points (a corner of the neighbour's half, a mirrored facade, a hedge instead of the wall),"
-            " add 2-3 landmarks off the ground plane on another face (ridge ends, eave corners, a gable tip), calibrate again."
+            " Check the flagged points (a corner of the neighbour's half, a mirrored facade, a hedge instead of the wall);"
+            " every height you guessed (window heads, a door as 2.1 m, eaves) goes in free_z; add plan corners at the floor"
+            " far apart (both ends of the house), calibrate again."
         )
     z = float(cam["position"][2])
-    if ph.get("type") == "aerial" and z < 4:
+    pitch = math.degrees(math.asin(max(-1.0, min(1.0, float(cam.get("forward", (0, 0, -1))[2])))))
+    if ph.get("type") == "aerial" and (z < max(4.0, eaves + 1.0) or pitch > -8):
         out.append(
-            f"  IMPLAUSIBLE CAMERA: {z:.1f} m above the ground for an aerial photo. The landmarks are mislabelled or too few off the"
-            " ground: fix them before using this photo."
+            f"  IMPLAUSIBLE CAMERA: {z:.1f} m above the ground, looking {abs(pitch):.0f} deg {'down' if pitch < 0 else 'up'}, for an"
+            f" aerial photo, which looks down from above the eaves ({eaves:.1f} m). Guessed heights bend it: put every point whose"
+            " height is not a floor or a plan fact in free_z, add floor corners at both ends of the house, calibrate again."
+            " Do not place anything from this photo until then."
         )
     elif z < 0.3:
         out.append(f"  IMPLAUSIBLE CAMERA: {z:.1f} m above the ground; a photo is taken from about 1.6 m or higher. Fix the landmarks.")
@@ -2168,7 +2190,7 @@ def calibrate_photo(
         lines.append(f"  [{i}] {p['label']}: px {p['px']} xyz {[round(v, 3) for v in p['xyz']]}{solved} error {e:.1f} px{flag}")
     if planar:
         lines.append("  warning: the points are nearly in one plane, so the focal length is weakly determined; add points off that plane")
-    lines += fit_warnings(ph, cam)
+    lines += fit_warnings(ph, cam, wall_tops(pj.load()))
     res2 = project_model(pj, photo)
     return ToolResult("\n".join(lines) + "\n" + res2.text, res2.images)
 
@@ -2504,11 +2526,15 @@ install packages or look for source code. model_schema lists the model's fields.
    photos as facade (with the facing), aerial, interior or other. For every outside photo (and
    elevation) write shows=: the roof of each part (shape, ridge direction, cross gables, hips,
    dormers, roughly how steep), storeys, materials, porch, canopy, terrace, garage. Aerial and
-   corner photos say most about the roof: look at them closely (crop=). note_source is for free
+   corner photos say most about the roof: look at them closely (crop=). Interior photos get shows=
+   too: the room, a sloped ceiling, a dormer niche or roof window, the view, the furniture (they
+   tell which dormers are over the user's rooms). note_source is for free
    remarks; a file taken for the wrong thing: set_source_kind; one that does not belong:
    remove_source. The wall and roof tools wait until this is done.
 2. describe_house: the house as plans and photos show it together, in a few sentences (kind of
-   house and which part of it, storeys, each roof, garage, materials, what is unclear). Then,
+   house and which part of it, storeys, each roof, garage, materials, what is unclear), with each
+   dormer over the rooms it lights and the evidence (interior photos, what is beside it outside).
+   A neighbour's half or a joined house: a shell only (outer walls, the roof), nothing more. Then,
    once, ask_user only what neither the plans nor the photos settle and that changes the model
    a lot, each with your recommendation, and go on: do not wait to know everything.
 3. A phone photo of a paper plan: rectify_page with the sheet's four corners first. Then
@@ -2546,14 +2572,18 @@ install packages or look for source code. model_schema lists the model's fields.
    photos first): photo_landmarks numbers the model's corners (walls at floor and top, window and
    door corners); calibrate_photo with 5-8 of them as [u, v, "K12"], spread over two facades (the
    focal length comes from the file when the camera wrote it), then refine_photo_camera. Check
-   project_model: the walls should sit on the photo's walls. Heights from sections, or from the
+   project_model: the walls should sit on the photo's walls. Only corners at a floor and plan
+   corners are exact: every height you guess (a window head, a door taken as 2.1 m, an eave) goes
+   in free_z, or it bends the camera. A drone photo looks down from above the eaves; a camera
+   level with the gutters is wrong however small its error. Heights from sections, or from the
    photo (locate_on_photo on a wall plane, triangulate between two photos).
 9. The roof, as described and photographed: add_house_roof puts one roof over the house from its
    walls, any right-angled shape (L, T, U): kind hip (Walmdach), gable (Satteldach, gable walls
    raised), shed (Pultdach) or flat; exclude_rooms for a part with its own roof (a garage, a
    cross gable: then a second add_house_roof with only_rooms, or add_roof over one rectangle),
    cover_rooms for a covered terrace; each dormer with add_dormer (front, cheeks, its roof,
-   windows, the hole in the main roof: one step), a roof window add_skylight. Right after each
+   windows, the hole in the main roof: one step) over the rooms your survey put it over (its
+   windows in those rooms' outer wall line), a roof window add_skylight. Right after each
    roof, project_model on the fitted photos and fix ridge_z / eave_z / pitch_deg / overhang until
    it sits on the photo's roof. Stairs with add_stair + fit_stair_well. Floor above the garden:
    set_ground, then add_entrance_steps. Missed bits: add_wall, add_openings (at plan metres),

@@ -69,6 +69,44 @@ def test_parametric_roof_builds_and_trims_walls():
     assert wall.triangles()[:, :, 2].max() <= 6.0 - 0.3 + 0.01  # trimmed to the underside at the ridge
 
 
+def test_a_roof_beside_or_below_a_wall_leaves_it_whole():
+    """A flat garage roof against the house (up to its face), and a balcony slab under the wall above it, cut
+    nothing from the house's walls; the garage's own wall under the flat roof is trimmed."""
+    house = {
+        "schema_version": 2,
+        "name": "Lean-to test",
+        "levels": [
+            {
+                "id": "L0",
+                "elevation": 0,
+                "wall_height": 2.6,
+                "walls": [
+                    {"id": "house", "start": [0, 0], "end": [0, 6], "thickness": 0.36, "height": 6.0},
+                    {"id": "garage", "start": [-3, 0], "end": [-3, 6], "thickness": 0.24, "height": 3.5},
+                ],
+                "rooms": [{"id": "r", "name": "Room", "polygon": [[0, 0], [6, 0], [6, 6], [0, 6]]}],
+            },
+            {
+                "id": "L1",
+                "elevation": 2.85,
+                "wall_height": 2.5,
+                "walls": [{"id": "upper", "start": [0, 7], "end": [0, 10], "thickness": 0.24}],
+                "rooms": [],
+            },
+        ],
+        "roofs": [
+            {"id": "garage_roof", "kind": "flat", "outline": [[-3.2, -0.2], [-0.18, -0.2], [-0.18, 6.2], [-3.2, 6.2]], "eave_z": 2.75},
+            {"id": "balcony", "kind": "flat", "outline": [[-1.2, 7], [0.2, 7], [0.2, 10], [-1.2, 10]], "eave_z": 2.85, "thickness": 0.2},
+        ],
+    }
+    model = validate(house).model_dump(mode="json")
+    walls = {p.id: p.triangles() for p in geometry.build(model) if p.kind == "wall"}
+    assert walls["house"][:, :, 2].max() == pytest.approx(6.0)  # the house wall rises past the garage roof
+    assert walls["house"][:, :, 0].min() == pytest.approx(-0.18)  # with its whole thickness
+    assert walls["upper"][:, :, 0].min() == pytest.approx(-0.12)  # the wall standing on the slab
+    assert walls["garage"][:, :, 2].max() <= 2.75 - 0.3 + 0.01  # the garage's own wall is trimmed
+
+
 def test_add_roof_and_stair_tools(tmp_path):
     import json
     from pathlib import Path

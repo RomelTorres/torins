@@ -19,6 +19,7 @@ The top of `house.json`. Fields marked * are required.
 | Field | Type | Default | |
 |---|---|---|---|
 | `cameras` | list of [Camera](#camera) | `[]` |  |
+| `facade` | text | `null` | Material of every outside wall face with no finish of its own (set_facade); unset: the exterior render |
 | `ground_elevation` | number | `0.0` | Terrain height; levels below it are basements |
 | `levels` * | list of [Level](#level) |  |  |
 | `materials` | object |  |  |
@@ -39,6 +40,26 @@ A named viewpoint, e.g. matching a photo of the real house.
 | `lens_mm` | number | `24.0` | Focal length on a 36 mm sensor (phone main camera ~ 26) |
 | `position` * | [number, number, number] |  |  |
 | `target` * | [number, number, number] |  |  |
+
+## Dormer
+
+How a dormer was made (add_dormer): kept on the dormer's roof, so the dormer is rebuilt when its main roof changes and removed as one.
+
+| Field | Type | Default | |
+|---|---|---|---|
+| `cheek_material_id` | text | `null` |  |
+| `front` * | list of [number, number] |  | Outside face of the front, left to right from outside |
+| `front_height` * | number |  | Top of the front above the level floor |
+| `hole` | list of [number, number] | `[]` | The hole it cuts in the main roof |
+| `kind` | `shed` \| `gable` | `"shed"` |  |
+| `level_id` * | text |  |  |
+| `on` * | text |  | The main roof it sits in |
+| `pitch_deg` | number | `null` |  |
+| `sill_height` | number | `null` |  |
+| `walls` | list of text | `[]` | Its front and cheek walls |
+| `window_height` | number | `1.2` |  |
+| `window_width` | number | `1.0` |  |
+| `windows` | integer | `1` |  |
 
 ## FurnitureItem
 
@@ -171,6 +192,7 @@ A roof: parametric (gable, hip, shed, flat over a rectangular ``outline``) or on
 
 | Field | Type | Default | |
 |---|---|---|---|
+| `dormer` | [Dormer](#dormer) | `null` | Set when this roof is a dormer's (add_dormer) |
 | `eave_z` | number | `null` | Height of the top surface at the eaves along outline[0]-outline[1] |
 | `eave_z2` | number | `null` | gable/shed: eave height along outline[2]-outline[3] |
 | `edge_material` | text | `"frame_white"` |  |
@@ -186,7 +208,7 @@ A roof: parametric (gable, hip, shed, flat over a rectangular ``outline``) or on
 | `ridge_at` | number | `null` | gable with ridge_z: ridge distance from outline[0]-outline[1] |
 | `ridge_z` | number | `null` | gable/hip: ridge height (instead of pitch_deg) |
 | `shed_edge` | integer | `null` | shed over any outline: the low edge |
-| `skylights` | list of list of [number, number] | `[]` | Plan-view polygons of roof windows: cut out of the roof, glass is a panel; ceilings below are still trimmed |
+| `skylights` | list of list of [number, number] | `[]` | Plan-view polygons of roof windows: cut out of the roof, with glass in the roof's plane; ceilings below are still trimmed |
 | `source` | [Provenance](#provenance) | `null` | Provenance of this element |
 | `thickness` | number | `0.3` |  |
 | `trims` | true/false | `true` | Cut walls and ceilings that poke above the underside |
@@ -229,7 +251,7 @@ A stair from a level's floor up by ``rise``, along its walking line ``path`` (ce
 |---|---|---|---|
 | `base` | number | `0.0` | Bottom of the wall above the level floor (gable infill over a recess) |
 | `end` * | [number, number] |  |  |
-| `finish` | [WallFinish](#wallfinish) | `{"left": "paint_white", "right": "paint_white"}` |  |
+| `finish` | [WallFinish](#wallfinish) | `{"left": null, "right": null}` |  |
 | `height` | number | `null` | Top of the wall above the level floor; defaults to wall_height |
 | `id` * | text |  |  |
 | `source` | [Provenance](#provenance) | `null` | Provenance of this element |
@@ -241,5 +263,5 @@ A stair from a level's floor up by ``rise``, along its walking line ``path`` (ce
 
 | Field | Type | Default | |
 |---|---|---|---|
-| `left` | text | `"paint_white"` |  |
-| `right` | text | `"paint_white"` |  |
+| `left` | text | `null` | Material of the face left of start→end; unset: the facade render outside, white paint inside |
+| `right` | text | `null` | Material of the face right of start→end; unset: as left |

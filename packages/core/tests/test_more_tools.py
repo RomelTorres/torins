@@ -148,6 +148,10 @@ def test_poor_camera_fits_are_flagged():
     assert fit_warnings(ph, {"rms_px": 5.0, "position": [0, -20, 12]}) == []
     assert "POOR FIT" in fit_warnings(ph, {"rms_px": 26.7, "position": [0, -20, 12]})[0]
     assert "IMPLAUSIBLE" in fit_warnings(ph, {"rms_px": 5.0, "position": [0, -20, 0.6]})[0]
+    # a drone camera level with the gutters, however small its error (run 3's ph1)
+    level = {"rms_px": 5.0, "position": [-15.6, 27.1, 4.2], "forward": [0.7, -0.71, -0.04]}
+    assert "IMPLAUSIBLE" in fit_warnings(ph, level, eaves=2.95)[0]
+    assert fit_warnings(ph, {**level, "position": [-15.6, 27.1, 12], "forward": [0.6, -0.6, -0.5]}, eaves=2.95) == []
 
 
 def test_a_dormer_is_one_element_that_follows_its_roof(tmp_path):

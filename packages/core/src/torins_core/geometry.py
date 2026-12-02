@@ -28,7 +28,7 @@ from torins_core.rooms import slabs as room_slabs
 
 # Raise when the same model builds into different shapes (bakes made before are then stale).
 # 2: floors and ceilings reach the walls (rooms.slabs).
-GEOMETRY_VERSION = 9  # 9: roof windows get their glass from the roof; 8: the house facade material; 7: outside faces with no finish are the facade render; 6: unset doors open into the room, wide ones shut; 2: floors and ceilings reach the walls; 3: terraces too, roofs over any outline; 4: trims under valleys; 5: terraces grow only toward walls, raised floors stand on a plinth
+GEOMETRY_VERSION = 10  # 10: a roof trims only walls under it, not those beside or on it; 9: roof windows get their glass from the roof; 8: the house facade material; 7: outside faces with no finish are the facade render; 6: unset doors open into the room, wide ones shut; 2: floors and ceilings reach the walls; 3: terraces too, roofs over any outline; 4: trims under valleys; 5: terraces grow only toward walls, raised floors stand on a plinth
 
 TOL = 0.02  # m: endpoint snapping tolerance for wall junctions
 FRAME_W = 0.05  # window/door frame profile width
@@ -832,7 +832,7 @@ def build(house: dict) -> list[Part]:
     parts: list[Part] = []
     xs: list[float] = []
     ys: list[float] = []
-    walls_m: list[tuple[dict, dict, Mesh]] = []  # wall, level, solid
+    walls_m: list[tuple[dict, dict, Mesh, list[np.ndarray]]] = []  # wall, level, solid, footprint
     floors: list[tuple[dict, dict, Mesh]] = []  # room, level, slab
     ceilings: list[tuple[dict, dict, Mesh]] = []
 
@@ -848,7 +848,7 @@ def build(house: dict) -> list[Part]:
         by_id = {w["id"]: w for w in walls}
         foot = g_z if raised is not None and abs(lv["elevation"] - raised) < 1e-6 else None
         for w in walls:
-            walls_m.append((w, lv, wall_mesh(w, lv, adj[w["id"]], foot)))
+            walls_m.append((w, lv, wall_mesh(w, lv, adj[w["id"]], foot), wall_footprint(w, adj[w["id"]])))
             xs += [w["start"][0], w["end"][0]]
             ys += [w["start"][1], w["end"][1]]
         for o in lv.get("openings", []):
@@ -884,10 +884,16 @@ def build(house: dict) -> list[Part]:
                         lst[i] = (r, rl, subtract(m, [cut]))
 
     # Roofs and panels; roofs trim the walls and ceilings below them.
+    import manifold3d as m3
+
     cutters = []
-    for rf in house.get("roofs", []):
+    under_roof: list[tuple[float, m3.CrossSection]] = []  # per roof: its top, its plan outline
+    for ri, rf in enumerate(house.get("roofs", [])):
         whole = Part("roof", rf["id"], "", {"hg_roof_kind": rf.get("kind") or "face"})
-        for face in roof_faces(rf):
+        faces = roof_faces(rf)
+        plan = m3.CrossSection([[(float(p[0]), float(p[1])) for p in f] for f in faces], m3.FillRule.NonZero)
+        under_roof.append((max(float(p[2]) for f in faces for p in f), plan))
+        for face in faces:
             frf = {**rf, "points": face}
             slab, face_cutters, n = roof_meshes(frf)
             whole.solids.append(slab)
@@ -898,7 +904,7 @@ def build(house: dict) -> list[Part]:
             ys += [p[1] for p in face]
             for cutter in face_cutters:
                 if len(cutter.tris):
-                    cutters.append((cutter, bbox(cutter)))
+                    cutters.append((cutter, bbox(cutter), ri))
         for a3, b3 in roof_ridges(rf):  # ridge tiles cover the seam where faces meet
             lift = np.array([0, 0, 0.05])
             m = beam(np.asarray(a3) + lift, np.asarray(b3) + lift, 0.2)
@@ -910,13 +916,20 @@ def build(house: dict) -> list[Part]:
             continue  # a roof window's glass, from before the roof made it itself
         parts.append(panel_part(pn))
 
-    def trim(m: Mesh) -> Mesh:
+    def trim(m: Mesh, foot: list[np.ndarray] | None = None) -> Mesh:
+        """Cut what rises above the roofs. A wall is cut only by a roof it stands under: one
+        whose plan it overlaps and whose top is above the wall's bottom; so a flat garage roof
+        or a balcony slab beside a house leaves the walls above and next to it whole."""
         b = bbox(m)
-        hits = [c for c, cb in cutters if xy_overlap(b, cb)]
+        ok = set(range(len(under_roof)))
+        if foot is not None:
+            wf = m3.CrossSection([[(float(p[0]), float(p[1])) for p in foot]], m3.FillRule.NonZero)
+            ok = {i for i, (top, plan) in enumerate(under_roof) if top > b[0][2] + 0.1 and (wf ^ plan).area() > 1e-3}
+        hits = [c for c, cb, ri in cutters if ri in ok and xy_overlap(b, cb)]
         return subtract(m, hits) if hits else m
 
-    for w, lv, m in walls_m:
-        tm = trim(m) if w.get("trim_to_roof", True) else m
+    for w, lv, m, foot in walls_m:
+        tm = trim(m, foot) if w.get("trim_to_roof", True) else m
         wp = wall_part(w, lv, tm, house.get("facade"))
         wp.solids.append(tm)
         parts.append(wp)

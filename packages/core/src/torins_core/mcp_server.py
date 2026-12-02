@@ -183,10 +183,11 @@ def roof_check(pj: Project) -> str:
         for k in g["outside"]
         if g["photos"][k].get("shows")
     ]
-    from torins_core.extract import fit_warnings
+    from torins_core.extract import fit_warnings, wall_tops
 
+    eaves = wall_tops(pj.load())
     cams = [k for k in g["outside"] if g["photos"][k].get("camera")]
-    fitted = [k for k in cams if not fit_warnings(g["photos"][k], g["photos"][k]["camera"])]
+    fitted = [k for k in cams if not fit_warnings(g["photos"][k], g["photos"][k]["camera"], eaves)]
     poor = [k for k in cams if k not in fitted]
     out = ["", "", "Hold the roof against the house as described and photographed:"]
     if g["house"]:
@@ -194,7 +195,8 @@ def roof_check(pj: Project) -> str:
     out += said[:8]
     if poor:
         out.append(
-            f"- the cameras of {', '.join(poor)} fit poorly: calibrate them again (more landmarks, off the ground) before trusting them"
+            f"- the cameras of {', '.join(poor)} are not to be trusted (poor fit, or a drone camera not looking down from above the"
+            " eaves): calibrate them again (floor corners at both ends of the house, guessed heights in free_z) before placing anything from them"
         )
     if fitted:
         out.append(
@@ -236,8 +238,14 @@ def finish_check(pj: Project) -> str:
     if any(wd in house.lower() for wd in DORMER_WORDS) and not holes:
         todo.append("the dormers you described: add_dormer for each (its front, cheeks, roof and windows in one step)")
     rooms = [r for lv in m.get("levels", []) for r in lv.get("rooms", []) if r.get("kind") not in ("outdoor", "terrace")]
+    furnished = {f.get("room_id") for lv in m.get("levels", []) for f in lv.get("furniture", []) if f.get("room_id")}
     if rooms and not any(lv.get("furniture") for lv in m.get("levels", [])):
-        todo.append(f"furniture: none in the {len(rooms)} rooms. add_furniture_list room by room (beds, sofa, table, kitchen)")
+        todo.append(
+            f"furniture: none in the {len(rooms)} rooms. It is part of the house, not an extra: add_furniture_list level by level"
+            " (beds, wardrobes, sofa, dining table, kitchen run, bath), as the interior photos show, else as the plan draws it"
+        )
+    elif rooms and furnished and len(furnished) < len(rooms) // 2:
+        todo.append(f"furniture: only {len(furnished)} of {len(rooms)} rooms have any. add_furniture_list for the rest")
     if not todo:
         return ""
     lines = ["[torins] The house stands but is not finished. Before you stop, do:"] + [f"- {t}" for t in todo]
