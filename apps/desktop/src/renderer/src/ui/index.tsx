@@ -4,6 +4,7 @@ import * as RMenu from "@radix-ui/react-dropdown-menu";
 import * as RTip from "@radix-ui/react-tooltip";
 import { Check, CircleAlert, CircleCheck, Info, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { t as tr } from "../strings";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -131,7 +132,7 @@ export function Prompt(p: { open: boolean; title: string; text?: string; label: 
   };
   return (
     <Dialog open={p.open} onClose={p.onClose} title={p.title} text={p.text} testid={p.testid}
-      actions={<><Button onClick={p.onClose}>Cancel</Button><Button variant="primary" disabled={!v.trim() || busy} onClick={() => void go()} testid="prompt-ok">{p.ok}</Button></>}>
+      actions={<><Button onClick={p.onClose}>{tr("cancel")}</Button><Button variant="primary" disabled={!v.trim() || busy} onClick={() => void go()} testid="prompt-ok">{p.ok}</Button></>}>
       <label className="field">
         <span>{p.label}</span>
         <input className="input" autoFocus value={v} data-testid="prompt-input" onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void go()} />
@@ -144,7 +145,7 @@ export function Prompt(p: { open: boolean; title: string; text?: string; label: 
 export function Confirm(p: { open: boolean; title: string; text: ReactNode; ok: string; danger?: boolean; onClose: () => void; onOk: () => void }) {
   return (
     <Dialog open={p.open} onClose={p.onClose} title={p.title} text={p.text}
-      actions={<><Button onClick={p.onClose}>Cancel</Button><Button variant={p.danger ? "danger" : "primary"} onClick={() => { p.onOk(); p.onClose(); }} testid="confirm-ok">{p.ok}</Button></>} />
+      actions={<><Button onClick={p.onClose}>{tr("cancel")}</Button><Button variant={p.danger ? "danger" : "primary"} onClick={() => { p.onOk(); p.onClose(); }} testid="confirm-ok">{p.ok}</Button></>} />
   );
 }
 
@@ -193,7 +194,7 @@ export function Toasts() {
           {t.tone === "ok" ? <CircleCheck aria-hidden /> : t.tone === "err" ? <CircleAlert aria-hidden /> : <Info aria-hidden />}
           <span className="toast-text">{t.text}</span>
           {t.action && <Button size="small" onClick={() => { t.action!.run(); remove(t.id); }}>{t.action.label}</Button>}
-          <Button size="small" variant="ghost" icon={X} aria-label="Dismiss" onClick={() => remove(t.id)} />
+          <Button size="small" variant="ghost" icon={X} aria-label={tr("ui.dismiss")} onClick={() => remove(t.id)} />
         </div>
       ))}
     </div>

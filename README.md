@@ -109,6 +109,8 @@ Tips:
   from a side; **Roof** and **Furniture** hide what is in the way.
 - **Export** saves the 3D model as GLB for Blender, a picture, the drawings as PDF, or the whole
   house as one zip to share.
+- **English, Deutsch, Español**: Torins follows your system's language; change it under
+  Settings › Language. The requests it suggests to the agent are in that language too.
 - A house is an ordinary folder (`My house.house/`): `house.json`, your plans and photos, and a
   git history. Copy it, back it up, open it in another Torins.
 

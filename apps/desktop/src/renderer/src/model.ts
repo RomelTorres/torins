@@ -1,5 +1,6 @@
 // Helpers over the house model in the renderer.
 import type { House } from "@torins/schema";
+import type { StringKey } from "./strings";
 
 export type Element = Record<string, unknown> & { id: string };
 
@@ -21,7 +22,7 @@ export function findElement(house: House, id: string): { coll: string; el: Eleme
 
 export interface FieldSpec {
   key: string;
-  label: string;
+  label: StringKey;
   min: number;
   max: number;
   step: number;
@@ -33,31 +34,31 @@ export interface FieldSpec {
 /** Fields the inspector offers per element kind (the selection kind from the viewer). */
 export const FIELDS: Record<string, FieldSpec[]> = {
   stair: [
-    { key: "width", label: "Width", min: 0.6, max: 1.6, step: 0.05, unit: "m" },
-    { key: "steps", label: "Risers", min: 6, max: 24, step: 1, unit: "" },
-    { key: "tread_thickness", label: "Tread", min: 0.03, max: 0.12, step: 0.01, unit: "m" },
+    { key: "width", label: "field.width", min: 0.6, max: 1.6, step: 0.05, unit: "m" },
+    { key: "steps", label: "field.risers", min: 6, max: 24, step: 1, unit: "" },
+    { key: "tread_thickness", label: "field.tread", min: 0.03, max: 0.12, step: 0.01, unit: "m" },
   ],
   wall: [
-    { key: "height", label: "Height", min: 0.5, max: 9, step: 0.05, unit: "m" },
-    { key: "thickness", label: "Thickness", min: 0.05, max: 0.6, step: 0.01, unit: "m" },
+    { key: "height", label: "field.height", min: 0.5, max: 9, step: 0.05, unit: "m" },
+    { key: "thickness", label: "field.thickness", min: 0.05, max: 0.6, step: 0.01, unit: "m" },
   ],
   window: [
-    { key: "width", label: "Width", min: 0.3, max: 4, step: 0.05, unit: "m" },
-    { key: "height", label: "Height", min: 0.3, max: 3, step: 0.05, unit: "m" },
-    { key: "sill_height", label: "Sill", min: 0, max: 2, step: 0.05, unit: "m" },
+    { key: "width", label: "field.width", min: 0.3, max: 4, step: 0.05, unit: "m" },
+    { key: "height", label: "field.height", min: 0.3, max: 3, step: 0.05, unit: "m" },
+    { key: "sill_height", label: "field.sill", min: 0, max: 2, step: 0.05, unit: "m" },
   ],
   door: [
-    { key: "width", label: "Width", min: 0.6, max: 3, step: 0.05, unit: "m" },
-    { key: "height", label: "Height", min: 1.8, max: 3, step: 0.05, unit: "m" },
+    { key: "width", label: "field.width", min: 0.6, max: 3, step: 0.05, unit: "m" },
+    { key: "height", label: "field.height", min: 1.8, max: 3, step: 0.05, unit: "m" },
   ],
-  door_leaf: [{ key: "open_angle_deg", label: "Opening", min: 0, max: 120, step: 5, unit: "°" }],
-  furniture: [{ key: "rotation_deg", label: "Rotation", min: 0, max: 359, step: 1, unit: "°" }],
+  door_leaf: [{ key: "open_angle_deg", label: "field.opening", min: 0, max: 120, step: 5, unit: "°" }],
+  furniture: [{ key: "rotation_deg", label: "field.rotation", min: 0, max: 359, step: 1, unit: "°" }],
   roof: [
-    { key: "pitch_deg", label: "Pitch", min: 5, max: 65, step: 0.5, unit: "°", ifPresent: true },
-    { key: "pitch2_deg", label: "Pitch (back)", min: 5, max: 65, step: 0.5, unit: "°", ifPresent: true },
-    { key: "ridge_z", label: "Ridge", min: 2, max: 15, step: 0.05, unit: "m", ifPresent: true },
-    { key: "eave_z", label: "Eaves", min: 0, max: 12, step: 0.05, unit: "m", ifPresent: true },
-    { key: "eave_z2", label: "Eaves (back)", min: 0, max: 12, step: 0.05, unit: "m", ifPresent: true },
-    { key: "thickness", label: "Thickness", min: 0.1, max: 0.6, step: 0.01, unit: "m" },
+    { key: "pitch_deg", label: "field.pitch", min: 5, max: 65, step: 0.5, unit: "°", ifPresent: true },
+    { key: "pitch2_deg", label: "field.pitch2", min: 5, max: 65, step: 0.5, unit: "°", ifPresent: true },
+    { key: "ridge_z", label: "field.ridge", min: 2, max: 15, step: 0.05, unit: "m", ifPresent: true },
+    { key: "eave_z", label: "field.eaves", min: 0, max: 12, step: 0.05, unit: "m", ifPresent: true },
+    { key: "eave_z2", label: "field.eaves2", min: 0, max: 12, step: 0.05, unit: "m", ifPresent: true },
+    { key: "thickness", label: "field.thickness", min: 0.1, max: 0.6, step: 0.01, unit: "m" },
   ],
 };

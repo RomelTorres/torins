@@ -1,10 +1,10 @@
 // The shell: starts the core, then shows either Home (all houses) or one house.
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useState } from "react";
 import type { AppState, ProjectInfo } from "../../shared/ipc";
 import { DropZone } from "./Drop";
 import { Home } from "./Home";
 import { House } from "./House";
-import { t } from "./strings";
+import { resolveLanguage, setLanguage, t } from "./strings";
 import { TipProvider, Toasts, toast } from "./ui";
 import { clean } from "./util";
 
@@ -63,6 +63,10 @@ export function App() {
     setProject(null);
   }, []);
 
+  // Set before anything renders; the screens are rebuilt (key) when the language changes.
+  const lang = resolveLanguage(app?.language);
+  setLanguage(lang);
+
   if (!app || !boot.ready) {
     return (
       <div className="boot" data-testid="boot">
@@ -75,8 +79,10 @@ export function App() {
   return (
     <Ctx.Provider value={{ app, setApp }}>
       <TipProvider>
-        {project ? <House key={project.root} project={project} onHome={() => void home()} /> : <Home onOpened={setProject} />}
-        <DropZone project={project} onOpen={setProject} onHome={home} />
+        <Fragment key={lang}>
+          {project ? <House key={project.root} project={project} onHome={() => void home()} /> : <Home onOpened={setProject} />}
+          <DropZone project={project} onOpen={setProject} onHome={home} />
+        </Fragment>
         <Toasts />
       </TipProvider>
     </Ctx.Provider>

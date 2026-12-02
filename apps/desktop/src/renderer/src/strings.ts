@@ -1,5 +1,8 @@
-// Every text the app shows goes through this table, so German and Spanish are a translation job
-// later (add a table per language and pick one in `t`).
+// Every text the app shows goes through these tables: English here, German and Spanish in
+// strings.de.ts and strings.es.ts (the compiler checks that they have every key).
+import { de } from "./strings.de";
+import { es } from "./strings.es";
+
 const en = {
   "app.name": "Torins",
   "app.tagline": "Your house in 3D. Walk through it, and change it with the assistant of your choice.",
@@ -376,13 +379,106 @@ const en = {
   "help.home.keys": "{mod}+Shift+H",
   "close": "Close",
   "cancel": "Cancel",
+  "ui.dismiss": "Dismiss",
+
+  "bar.language": "Language",
+  "lang.system": "Like my system",
+
+  "kind.wall": "wall",
+  "kind.door": "door",
+  "kind.door_leaf": "door leaf",
+  "kind.window": "window",
+  "kind.floor": "floor",
+  "kind.ceiling": "ceiling",
+  "kind.roof": "roof",
+  "kind.stair": "stairs",
+  "kind.railing": "railing",
+  "kind.furniture": "furniture",
+  "kind.panel": "panel",
+  "kind.ground": "ground",
+
+  "field.width": "Width",
+  "field.risers": "Risers",
+  "field.tread": "Tread",
+  "field.height": "Height",
+  "field.thickness": "Thickness",
+  "field.sill": "Sill",
+  "field.opening": "Opening",
+  "field.rotation": "Rotation",
+  "field.pitch": "Pitch",
+  "field.pitch2": "Pitch (back)",
+  "field.ridge": "Ridge",
+  "field.eaves": "Eaves",
+  "field.eaves2": "Eaves (back)",
+
+  "paint.white": "White",
+  "paint.warmGrey": "Warm grey",
+  "paint.sage": "Sage",
+  "paint.sky": "Sky",
+  "paint.sand": "Sand",
+  "paint.terracotta": "Terracotta",
+  "paint.ochre": "Ochre",
+  "paint.charcoal": "Charcoal",
+  "mat.oak": "Oak boards",
+  "mat.herringbone": "Herringbone parquet",
+  "mat.parquet": "Parquet",
+  "mat.laminate": "Laminate",
+  "mat.greyTiles": "Grey tiles",
+  "mat.whiteTiles": "White tiles",
+  "mat.marble": "Marble",
+  "mat.whitePlaster": "White plaster",
+  "mat.beigeRender": "Beige render",
+  "mat.greyPlaster": "Grey plaster",
+  "mat.concrete": "Concrete",
+  "mat.redBrick": "Red brick",
+  "mat.yellowBrick": "Yellow brick",
+  "mat.oldBrick": "Old brick",
 } as const;
 
 export type StringKey = keyof typeof en;
+export type Table = Record<StringKey, string>;
+
+/** The languages Torins speaks, each named in itself. */
+export const LANGUAGES = { en: "English", de: "Deutsch", es: "Español" } as const;
+export type Lang = keyof typeof LANGUAGES;
+const tables: Record<Lang, Table> = { en, de, es };
+
+let current: Lang = "en";
+
+/** The language for a setting: "system" follows the system's language when Torins speaks it. */
+export function resolveLanguage(setting: string | undefined): Lang {
+  if (setting && setting in LANGUAGES) return setting as Lang;
+  const sys = (navigator.languages?.[0] ?? navigator.language ?? "en").slice(0, 2).toLowerCase();
+  return sys in LANGUAGES ? (sys as Lang) : "en";
+}
+
+export function setLanguage(lang: Lang): void {
+  current = lang;
+  document.documentElement.lang = lang;
+}
+
+export function language(): Lang {
+  return current;
+}
 
 export function t(key: StringKey, vars?: Record<string, string | number>): string {
-  const s: string = en[key];
+  const s: string = tables[current][key] ?? en[key];
   return vars ? s.replace(/\{(\w+)\}/g, (_m, k: string) => String(vars[k] ?? `{${k}}`)) : s;
+}
+
+/** The language choices for a settings menu: a heading, "like my system", then each language. */
+export function languageItems(setting: string | undefined, choose: (l: "system" | Lang) => void) {
+  return [
+    { heading: t("bar.language") },
+    { label: t("lang.system"), checked: !setting || setting === "system", onSelect: () => choose("system"), testid: "lang-system" },
+    ...(Object.keys(LANGUAGES) as Lang[]).map((l) => ({ label: LANGUAGES[l], checked: setting === l, onSelect: () => choose(l), testid: `lang-${l}` })),
+  ];
+}
+
+/** A selection kind ("door_leaf") as the reader's word for it. */
+export function kindName(kind: string): string {
+  const key = `kind.${kind}` as StringKey;
+  return key in en ? t(key) : kind.replace("_", " ");
 }
 
 export function ago(epochSeconds: number): string {

@@ -6,6 +6,7 @@ import { copyFile, readFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AppState, MenuCommand, ProjectInfo, RpcMethod } from "../shared/ipc.js";
+import { mt, setTextLanguage } from "./text.js";
 import { AppStore } from "./appState.js";
 import { Sidecar, sidecarCommand } from "./sidecar.js";
 import { caller, initLog, log } from "./log.js";
@@ -138,11 +139,11 @@ const library = {
     opened(await sidecar!.call("library.create", { folder: store.state.library_dir, name, model_path: from?.model ?? null, sample: !!from?.sample })),
   open: async (path: string) => opened(await sidecar!.call("project.open", { path })),
   addExisting: async () => {
-    const r = await dialog.showOpenDialog(win!, { title: "Add a house that is somewhere else", properties: ["openDirectory"] });
+    const r = await dialog.showOpenDialog(win!, { title: mt("addHouseFolder"), properties: ["openDirectory"] });
     return r.canceled || !r.filePaths[0] ? null : library.open(r.filePaths[0]);
   },
   importModel: async () => {
-    const r = await dialog.showOpenDialog(win!, { title: "Make a house from a model file", properties: ["openFile"], filters: [{ name: "House model", extensions: ["json"] }] });
+    const r = await dialog.showOpenDialog(win!, { title: mt("fromModel"), properties: ["openFile"], filters: [{ name: mt("houseModel"), extensions: ["json"] }] });
     return r.canceled || !r.filePaths[0] ? null : library.create("", { model: r.filePaths[0] });
   },
   close: async () => {
@@ -157,9 +158,9 @@ const library = {
   share: async (): Promise<string | null> => {
     if (!projectRoot) throw new Error("open a house first");
     const r = await dialog.showSaveDialog(win!, {
-      title: "Share this house as one file",
+      title: mt("shareTitle"),
       defaultPath: join(app.getPath("documents"), `${basename(projectRoot).replace(/\.house$/, "")}.house.zip`),
-      filters: [{ name: "House", extensions: ["zip"] }],
+      filters: [{ name: mt("house"), extensions: ["zip"] }],
     });
     if (r.canceled || !r.filePath) return null;
     return (await sidecar!.call("project.export", { dest: r.filePath })).path;
@@ -169,10 +170,10 @@ const library = {
     const name = basename(projectRoot).replace(/\.house$/, "");
     let dest: string | undefined;
     if (format === "pdf") {
-      const r = await dialog.showSaveDialog(win!, { title: "Export drawings as PDF", defaultPath: join(app.getPath("documents"), `${name} drawings.pdf`), filters: [{ name: "PDF", extensions: ["pdf"] }] });
+      const r = await dialog.showSaveDialog(win!, { title: mt("drawingsPdf"), defaultPath: join(app.getPath("documents"), `${name} ${mt("drawingsFile")}.pdf`), filters: [{ name: "PDF", extensions: ["pdf"] }] });
       dest = r.canceled ? undefined : r.filePath;
     } else {
-      const r = await dialog.showOpenDialog(win!, { title: "Folder for the SVG drawings", defaultPath: app.getPath("documents"), properties: ["openDirectory", "createDirectory"] });
+      const r = await dialog.showOpenDialog(win!, { title: mt("svgFolder"), defaultPath: app.getPath("documents"), properties: ["openDirectory", "createDirectory"] });
       dest = r.canceled ? undefined : r.filePaths[0];
     }
     if (!dest) return null;
@@ -182,9 +183,9 @@ const library = {
     if (!projectRoot) throw new Error("open a house first");
     const name = basename(projectRoot).replace(/\.house$/, "");
     const r = await dialog.showSaveDialog(win!, {
-      title: format === "glb" ? "Export the 3D model" : "Export the house model",
+      title: format === "glb" ? mt("export3d") : mt("exportModel"),
       defaultPath: join(app.getPath("documents"), format === "glb" ? `${name}.glb` : `${name}.house.json`),
-      filters: format === "glb" ? [{ name: "glTF binary", extensions: ["glb"] }] : [{ name: "House model", extensions: ["json"] }],
+      filters: format === "glb" ? [{ name: "glTF binary", extensions: ["glb"] }] : [{ name: mt("houseModel"), extensions: ["json"] }],
     });
     if (r.canceled || !r.filePath) return null;
     const src = format === "glb" ? (await sidecar!.call("model.build", {})).glb : join(projectRoot, "house.json");
@@ -201,7 +202,7 @@ const library = {
   },
   reveal: async (path: string) => shell.showItemInFolder(path),
   chooseFolder: async (): Promise<AppState | null> => {
-    const r = await dialog.showOpenDialog(win!, { title: "Where your houses are kept", defaultPath: store.state.library_dir, properties: ["openDirectory", "createDirectory"] });
+    const r = await dialog.showOpenDialog(win!, { title: mt("libraryFolder"), defaultPath: store.state.library_dir, properties: ["openDirectory", "createDirectory"] });
     return r.canceled || !r.filePaths[0] ? null : store.set({ library_dir: r.filePaths[0] });
   },
 };
@@ -214,8 +215,13 @@ ipcMain.handle("torins:library", (_e, action: keyof typeof library, ...args: unk
 
 ipcMain.handle("torins:app.get", () => store.state);
 ipcMain.handle("torins:app.set", (_e, changes: Partial<AppState>) => {
-  const allowed = ["default_agent", "theme", "details", "panels"] as const;
-  return store.set(Object.fromEntries(Object.entries(changes).filter(([k]) => (allowed as readonly string[]).includes(k))));
+  const allowed = ["default_agent", "theme", "language", "details", "panels"] as const;
+  const state = store.set(Object.fromEntries(Object.entries(changes).filter(([k]) => (allowed as readonly string[]).includes(k))));
+  if ("language" in changes) {
+    setTextLanguage(state.language);
+    buildMenu();
+  }
+  return state;
 });
 
 // ---------------------------------------------------------------------------- core and files
@@ -235,9 +241,9 @@ ipcMain.handle("torins:readFile", async (_e, path: string) => {
 
 ipcMain.handle("torins:addSourcesDialog", async () => {
   const r = await dialog.showOpenDialog(win!, {
-    title: "Add plans and photos of the house",
+    title: mt("addSources"),
     properties: ["openFile", "multiSelections"],
-    filters: [{ name: "Plans and photos", extensions: ["pdf", "png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp", "avif", "heic", "heif"] }],
+    filters: [{ name: mt("plansPhotos"), extensions: ["pdf", "png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp", "avif", "heic", "heif"] }],
   });
   return r.canceled ? null : r.filePaths;
 });
@@ -264,22 +270,22 @@ function buildMenu(): void {
   const template: MenuItemConstructorOptions[] = [
     ...(mac ? [{ role: "appMenu" } as MenuItemConstructorOptions] : []),
     {
-      label: "File",
+      label: mt("file"),
       submenu: [
-        { label: "New House…", accelerator: "CmdOrCtrl+N", click: send("new") },
-        { label: "Add an Existing House…", accelerator: "CmdOrCtrl+O", click: send("open") },
+        { label: mt("newHouse"), accelerator: "CmdOrCtrl+N", click: send("new") },
+        { label: mt("addExisting"), accelerator: "CmdOrCtrl+O", click: send("open") },
         { type: "separator" },
-        { label: "All Houses", accelerator: "CmdOrCtrl+Shift+H", click: send("home") },
-        { label: "Share…", click: send("share") },
+        { label: mt("allHouses"), accelerator: "CmdOrCtrl+Shift+H", click: send("home") },
+        { label: mt("share"), click: send("share") },
         { type: "separator" },
         mac ? { role: "close" } : { role: "quit" },
       ],
     },
     {
-      label: "Edit",
+      label: mt("edit"),
       submenu: [
-        { label: "Undo", accelerator: "CmdOrCtrl+Z", registerAccelerator: false, click: send("undo") },
-        { label: "Redo", accelerator: "CmdOrCtrl+Shift+Z", registerAccelerator: false, click: send("redo") },
+        { label: mt("undo"), accelerator: "CmdOrCtrl+Z", registerAccelerator: false, click: send("undo") },
+        { label: mt("redo"), accelerator: "CmdOrCtrl+Shift+Z", registerAccelerator: false, click: send("redo") },
         { type: "separator" },
         { role: "cut" },
         { role: "copy" },
@@ -288,20 +294,20 @@ function buildMenu(): void {
       ],
     },
     {
-      label: "View",
+      label: mt("view"),
       submenu: [
         { label: "3D", accelerator: "CmdOrCtrl+1", click: send("view:3d") },
-        { label: "Drawings", accelerator: "CmdOrCtrl+2", click: send("view:drawings") },
-        { label: "Sources", accelerator: "CmdOrCtrl+3", click: send("view:sources") },
+        { label: mt("drawings"), accelerator: "CmdOrCtrl+2", click: send("view:drawings") },
+        { label: mt("sources"), accelerator: "CmdOrCtrl+3", click: send("view:sources") },
         { type: "separator" },
-        { label: "Side Panel", accelerator: "CmdOrCtrl+\\", click: send("panel") },
-        { label: "Details (ids, exact changes, timings)", click: send("details") },
+        { label: mt("sidePanel"), accelerator: "CmdOrCtrl+\\", click: send("panel") },
+        { label: mt("details"), click: send("details") },
         { type: "separator" },
         { role: "togglefullscreen" },
         { role: "toggleDevTools" },
       ],
     },
-    { label: "Help", submenu: [{ label: "How Torins Works", accelerator: "F1", click: send("help") }] },
+    { label: mt("help"), submenu: [{ label: mt("howItWorks"), accelerator: "F1", click: send("help") }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -313,6 +319,7 @@ app.commandLine.appendSwitch("ignore-gpu-blocklist");
 app.whenReady().then(() => {
   store = new AppStore(app.getPath("userData"), app.getPath("documents"));
   sidecar = startSidecar();
+  setTextLanguage(store.state.language);
   buildMenu();
   createWindow();
   app.on("activate", () => {

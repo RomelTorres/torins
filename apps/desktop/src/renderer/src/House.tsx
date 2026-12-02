@@ -1,6 +1,6 @@
 // One house: the 3D view, drawings and sources, the selection and history, and the assistant.
 import { Aperture, Box, Eye, Upload, History as HistoryIcon, Ruler, X, Check, Download, SunMedium, DraftingCompass, Footprints, House as HouseIcon, Images, Keyboard, Monitor, Moon, PanelRight, PenLine, Redo2, Rotate3d, Settings, Sun, Undo2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { House as Model } from "@torins/schema";
 import type { HistoryLog, ProjectInfo, Selection } from "../../shared/ipc";
 import { AgentDock, type DockControl } from "./AgentDock";
@@ -8,7 +8,7 @@ import { useApp } from "./App";
 import { Inspector, selectionRef } from "./Inspector";
 import { Markup, type MarkPick } from "./Markup";
 import { Sources } from "./Sources";
-import { MOD, ago, t, type StringKey } from "./strings";
+import { ago, languageItems, MOD, type StringKey, t } from "./strings";
 import { Button, Dialog, EmptyState, IconButton, Menu, Segmented, Splitter, toast } from "./ui";
 import { clean } from "./util";
 import { Viewer, type Measurement, type Pick, type ViewName } from "./viewer/Viewer";
@@ -484,6 +484,29 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
   const themeItems = (["system", "light", "dark"] as const).map((th) => ({
     label: t(`bar.theme.${th}`), icon: { system: Monitor, light: Sun, dark: Moon }[th], checked: app.theme === th, onSelect: () => setApp({ theme: th }),
   }));
+  // The view tools drop their labels (icons and tooltips stay) when they would not fit: a narrow
+  // window, many levels, or a language with long words.
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  const fullWidth = useRef(0);
+  useLayoutEffect(() => {
+    const el = toolsRef.current;
+    const room = el?.parentElement;
+    if (!el || !room) return;
+    const check = () => {
+      if (!el.classList.contains("compact")) {
+        if (el.scrollWidth > el.clientWidth + 1) {
+          fullWidth.current = el.scrollWidth;
+          setCompact(true);
+        }
+      } else if (room.clientWidth - 24 >= fullWidth.current) setCompact(false);
+    };
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(room);
+    ro.observe(el); // its content changes too (levels, the bake button's progress)
+    return () => ro.disconnect();
+  }, [view, marking]);
   const hint: StringKey = mode.mode === "walk" ? (mode.locked ? "hint.walk" : "hint.walkPaused") : "hint.orbit";
 
   return (
@@ -510,6 +533,8 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
           items={[
             { heading: t("bar.theme") },
             ...themeItems,
+            "sep",
+            ...languageItems(app.language, (language) => setApp({ language })),
             "sep",
             { label: t("bar.details"), checked: app.details, onSelect: () => setApp({ details: !app.details }), testid: "toggle-details" },
             { label: t("help.title"), icon: Keyboard, onSelect: () => setHelp(true), testid: "open-help" },
@@ -545,18 +570,18 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
                     )}
                   </div>
                 )}
-                <div className="view-tools" data-testid="view-tools">
-                  <Button variant="ghost" icon={Rotate3d} selected={mode.mode === "orbit"} tip={t("tools.overview.tip")} testid="tool-overview"
-                    onClick={() => { viewer.current?.stopWalk(); viewer.current?.frameAll(); }}>{t("tools.overview")}</Button>
-                  <Button variant="ghost" icon={Footprints} selected={mode.mode === "walk"} tip={t("tools.walk.tip")} testid="tool-walk"
-                    onClick={() => { viewer.current?.stopPhoto(); setPhoto(null); setCut(""); setRoof(true); viewer.current?.startWalk(); }}>{t("tools.walk")}</Button>
+                <div className={`view-tools${compact ? " compact" : ""}`} data-testid="view-tools" ref={toolsRef}>
+                  <Button variant="ghost" icon={Rotate3d} selected={mode.mode === "orbit"} tip={t("tools.overview.tip")} aria-label={t("tools.overview")} testid="tool-overview"
+                    onClick={() => { viewer.current?.stopWalk(); viewer.current?.frameAll(); }}><span className="lbl">{t("tools.overview")}</span></Button>
+                  <Button variant="ghost" icon={Footprints} selected={mode.mode === "walk"} tip={t("tools.walk.tip")} aria-label={t("tools.walk")} testid="tool-walk"
+                    onClick={() => { viewer.current?.stopPhoto(); setPhoto(null); setCut(""); setRoof(true); viewer.current?.startWalk(); }}><span className="lbl">{t("tools.walk")}</span></Button>
                   {blenderOk && (
                     <Button variant="ghost" icon={SunMedium} selected={baked} disabled={rendering !== null} testid="tool-bake"
                       tip={t(baked ? "bake.tip.done" : "bake.tip")} onClick={bakeLight}>
-                      {rendering !== null && photo === null ? t("render.progress", { pct: rendering }) : t("tools.bake")}
+                      <span className="lbl">{rendering !== null && photo === null ? t("render.progress", { pct: rendering }) : t("tools.bake")}</span>
                     </Button>
                   )}
-                  <Button variant="ghost" icon={Aperture} selected={photo !== null} tip={t("tools.photo.tip")} testid="tool-photo" onClick={togglePhoto}>{t("tools.photo")}</Button>
+                  <Button variant="ghost" icon={Aperture} selected={photo !== null} tip={t("tools.photo.tip")} aria-label={t("tools.photo")} testid="tool-photo" onClick={togglePhoto}><span className="lbl">{t("tools.photo")}</span></Button>
                   <span className="sep" />
                   {levels.length > 0 && (
                     <div className="seg flat" role="group" aria-label={t("tools.levels")}>
@@ -573,12 +598,12 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
                   <Button variant="ghost" selected={furniture} tip={t("tools.furniture.tip")} testid="tool-furniture"
                     onClick={() => { setFurniture(!furniture); viewer.current?.setFurniture(!furniture); }}>{t("tools.furniture")}</Button>
                   <span className="sep" />
-                  <Menu align="start" trigger={<Button variant="ghost" icon={Eye} tip={t("tools.views.tip")} testid="tool-views">{t("tools.views")}</Button>}
+                  <Menu align="start" trigger={<Button variant="ghost" icon={Eye} tip={t("tools.views.tip")} aria-label={t("tools.views")} testid="tool-views"><span className="lbl">{t("tools.views")}</span></Button>}
                     items={VIEWS.map((v) => ({ label: t(`views.${v}`), onSelect: () => viewer.current?.viewFrom(v), testid: `view-${v}` }))} />
-                  <Button variant="ghost" icon={Ruler} selected={measure !== false} tip={t("tools.measure.tip")} testid="tool-measure"
-                    onClick={() => (measure === false ? startMeasuring() : stopMeasuring())}>{t("tools.measure")}</Button>
-                  <Button variant="ghost" icon={PenLine} tip={t("tools.markup.tip")} testid="tool-markup"
-                    onClick={() => { viewer.current?.stopWalk(); setMarking(true); }}>{t("tools.markup")}</Button>
+                  <Button variant="ghost" icon={Ruler} selected={measure !== false} tip={t("tools.measure.tip")} aria-label={t("tools.measure")} testid="tool-measure"
+                    onClick={() => (measure === false ? startMeasuring() : stopMeasuring())}><span className="lbl">{t("tools.measure")}</span></Button>
+                  <Button variant="ghost" icon={PenLine} tip={t("tools.markup.tip")} aria-label={t("tools.markup")} testid="tool-markup"
+                    onClick={() => { viewer.current?.stopWalk(); setMarking(true); }}><span className="lbl">{t("tools.markup")}</span></Button>
                 </div>
               </>
             )}

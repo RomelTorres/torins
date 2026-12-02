@@ -458,6 +458,15 @@ try {
   await page.locator(tid("past-now")).click();
   await page.waitForSelector(tid("past"), { state: "detached", timeout: 20000 });
   await shot(page, "7-views-history");
+
+  // Languages: the whole window switches, the house stays open.
+  for (const [lang, word] of [["de", "Exportieren"], ["es", "Exportar"], ["en", "Export"]]) {
+    await page.locator(tid("settings")).click();
+    await page.locator(tid(`lang-${lang}`)).click();
+    await page.waitForFunction(([w]) => document.querySelector('[data-testid="export"]')?.textContent?.trim() === w, [word], { timeout: 10000 });
+    if (lang !== "en") await shot(page, `8-language-${lang}`);
+  }
+  await page.waitForSelector(tid("house"));
   if (errors.length) fail(`renderer errors:\n${errors.join("\n")}`);
   console.log("e2e: ok");
 } finally {

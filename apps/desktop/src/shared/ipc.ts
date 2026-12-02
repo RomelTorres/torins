@@ -89,6 +89,8 @@ export interface AppState {
   /** agent id that "Send to agent" starts; "" = the first installed one */
   default_agent: string;
   theme: "system" | "light" | "dark";
+  /** "system" follows the system language when Torins speaks it */
+  language: "system" | "en" | "de" | "es";
   /** show ids, exact changes and timings */
   details: boolean;
   panels: { side: number; dock: number; sideOpen: boolean };

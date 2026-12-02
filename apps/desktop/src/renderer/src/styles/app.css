@@ -65,6 +65,8 @@
   background: color-mix(in srgb, var(--surface) 82%, transparent); backdrop-filter: blur(8px); border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); pointer-events: none; }
 .view-tools { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 4px; max-width: calc(100% - 24px);
   border-radius: var(--r-3); background: color-mix(in srgb, var(--surface) 90%, transparent); backdrop-filter: blur(10px); border: 1px solid var(--line); box-shadow: var(--shadow-2); }
+.view-tools.compact .lbl { display: none; }
+.view-tools.compact .btn:has(.lbl) { padding-inline: 8px; }
 .view-tools .sep, .markup-bar .sep { width: 1px; height: 20px; margin: 0 4px; background: var(--line); flex: none; }
 .seg.flat { background: transparent; border: 0; padding: 0; }
 .seg.flat button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); box-shadow: none; }

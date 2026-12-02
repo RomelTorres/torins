@@ -6,39 +6,39 @@ import type { House } from "@torins/schema";
 import type { Selection } from "../../shared/ipc";
 import { useApp } from "./App";
 import { FIELDS, findElement, type FieldSpec } from "./model";
-import { MOD, t } from "./strings";
+import { kindName, MOD, t, type StringKey } from "./strings";
 import { Button, Confirm } from "./ui";
 
 /** Paint colours offered in the inspector: [material id, name, colour]. */
-export const PAINTS: [string, string, string][] = [
-  ["paint_white", "White", "#f4f2ee"],
-  ["paint_warm_grey", "Warm grey", "#c9c2b8"],
-  ["paint_sage", "Sage", "#a9b8a0"],
-  ["paint_sky", "Sky", "#a9c3d6"],
-  ["paint_sand", "Sand", "#e2cfa8"],
-  ["paint_terracotta", "Terracotta", "#c46a4a"],
-  ["paint_ochre", "Ochre", "#cf9f45"],
-  ["paint_charcoal", "Charcoal", "#4a4a4a"],
+export const PAINTS: [string, StringKey, string][] = [
+  ["paint_white", "paint.white", "#f4f2ee"],
+  ["paint_warm_grey", "paint.warmGrey", "#c9c2b8"],
+  ["paint_sage", "paint.sage", "#a9b8a0"],
+  ["paint_sky", "paint.sky", "#a9c3d6"],
+  ["paint_sand", "paint.sand", "#e2cfa8"],
+  ["paint_terracotta", "paint.terracotta", "#c46a4a"],
+  ["paint_ochre", "paint.ochre", "#cf9f45"],
+  ["paint_charcoal", "paint.charcoal", "#4a4a4a"],
 ];
 
 /** Real (scanned) finishes offered in the inspector: [asset id, name]; all in the built-in set. */
-export const REAL_FLOORS: [string, string][] = [
-  ["polyhaven:wood_floor", "Oak boards"],
-  ["polyhaven:herringbone_parquet", "Herringbone parquet"],
-  ["polyhaven:rectangular_parquet", "Parquet"],
-  ["polyhaven:laminate_floor", "Laminate"],
-  ["polyhaven:floor_tiles_06", "Grey tiles"],
-  ["polyhaven:long_white_tiles", "White tiles"],
-  ["polyhaven:marble_01", "Marble"],
+export const REAL_FLOORS: [string, StringKey][] = [
+  ["polyhaven:wood_floor", "mat.oak"],
+  ["polyhaven:herringbone_parquet", "mat.herringbone"],
+  ["polyhaven:rectangular_parquet", "mat.parquet"],
+  ["polyhaven:laminate_floor", "mat.laminate"],
+  ["polyhaven:floor_tiles_06", "mat.greyTiles"],
+  ["polyhaven:long_white_tiles", "mat.whiteTiles"],
+  ["polyhaven:marble_01", "mat.marble"],
 ];
-export const REAL_WALLS: [string, string][] = [
-  ["polyhaven:white_plaster_02", "White plaster"],
-  ["polyhaven:beige_wall_001", "Beige render"],
-  ["polyhaven:grey_plaster", "Grey plaster"],
-  ["polyhaven:concrete_wall_008", "Concrete"],
-  ["polyhaven:red_brick_03", "Red brick"],
-  ["polyhaven:yellow_brick", "Yellow brick"],
-  ["polyhaven:brick_wall_02", "Old brick"],
+export const REAL_WALLS: [string, StringKey][] = [
+  ["polyhaven:white_plaster_02", "mat.whitePlaster"],
+  ["polyhaven:beige_wall_001", "mat.beigeRender"],
+  ["polyhaven:grey_plaster", "mat.greyPlaster"],
+  ["polyhaven:concrete_wall_008", "mat.concrete"],
+  ["polyhaven:red_brick_03", "mat.redBrick"],
+  ["polyhaven:yellow_brick", "mat.yellowBrick"],
+  ["polyhaven:brick_wall_02", "mat.oldBrick"],
 ];
 
 const thumbUrls = new Map<string, Promise<string | null>>();
@@ -100,7 +100,7 @@ export function Inspector(props: {
     if (sel.kind === "wall" && f.key === "height") return level?.wall_height ?? 2.7;
     return f.key === "open_angle_deg" ? 90 : f.min;
   };
-  const kind = sel.kind.replace("_", " ");
+  const kind = kindName(sel.kind);
   return (
     <div className="inspector" data-testid="inspector" data-id={sel.id} data-kind={sel.kind}>
       <div className="inspector-name">{sel.label || `${kind} ${sel.id}`}</div>
@@ -175,7 +175,7 @@ function Slider(props: { spec: FieldSpec; initial: number; onInput: (v: number) 
   useEffect(() => () => clearTimeout(timer.current), []);
   return (
     <label className="slider">
-      <span>{spec.label}</span>
+      <span>{t(spec.label)}</span>
       <input type="range" min={spec.min} max={spec.max} step={spec.step} value={v} data-testid={`slider-${spec.key}`}
         onChange={(e) => { const n = +e.target.value; setV(n); latest.current = n; dirty.current = true; props.onInput(n); }}
         onPointerUp={done} onKeyUp={soon} onBlur={done} />
@@ -206,8 +206,8 @@ function Swatches(props: { house: House; sel: Selection; isRoom: boolean; onEdit
   const { sel, isRoom } = props;
   const mats = Object.entries((props.house.materials ?? {}) as Record<string, { name?: string | null; base_color?: string; transmission?: number }>)
     .filter(([id, m]) => !PAINTS.some(([p]) => p === id) && !(m.transmission && m.transmission > 0.5));
-  const apply = (id: string, paint?: [string, string, string]) => {
-    const calls: EditCall[] = paint && !props.house.materials?.[id] ? [{ tool: "upsert_material", args: { material_id: id, base_color: paint[2], name: paint[1], roughness: 0.85 } }] : [];
+  const apply = (id: string, paint?: [string, StringKey, string]) => {
+    const calls: EditCall[] = paint && !props.house.materials?.[id] ? [{ tool: "upsert_material", args: { material_id: id, base_color: paint[2], name: t(paint[1]), roughness: 0.85 } }] : [];
     calls.push(isRoom
       ? { tool: "paint_room", args: { room_id: sel.id, material_id: id, surface: "walls" } }
       : { tool: "set_wall_finish", args: { wall_id: sel.id, side: sel.face_room || "both", material_id: id } });
@@ -229,18 +229,18 @@ function Swatches(props: { house: House; sel: Selection; isRoom: boolean; onEdit
       <span className="muted small">{where}</span>
       <div className="swatch-row">
         {PAINTS.map((p) => (
-          <button key={p[0]} type="button" className="swatch" style={{ background: p[2] }} title={p[1]} aria-label={p[1]} data-testid="swatch" data-material={p[0]} onClick={() => apply(p[0], p)} />
+          <button key={p[0]} type="button" className="swatch" style={{ background: p[2] }} title={t(p[1])} aria-label={t(p[1])} data-testid="swatch" data-material={p[0]} onClick={() => apply(p[0], p)} />
         ))}
       </div>
       <span className="muted small">{t("panel.real.walls")}</span>
       <div className="swatch-row">
-        {REAL_WALLS.map(([a, n]) => <RealSwatch key={a} id={a} name={n} onPick={() => real(a, n, "walls")} />)}
+        {REAL_WALLS.map(([a, n]) => <RealSwatch key={a} id={a} name={t(n)} onPick={() => real(a, t(n), "walls")} />)}
       </div>
       {isRoom && (
         <>
           <span className="muted small">{t("panel.real.floor")}</span>
           <div className="swatch-row" data-testid="floor-swatches">
-            {REAL_FLOORS.map(([a, n]) => <RealSwatch key={a} id={a} name={n} onPick={() => real(a, n, "floor")} />)}
+            {REAL_FLOORS.map(([a, n]) => <RealSwatch key={a} id={a} name={t(n)} onPick={() => real(a, t(n), "floor")} />)}
           </div>
         </>
       )}

@@ -3,7 +3,7 @@ import { Copy, Ellipsis, FilePlus2, FolderOpen, FolderPlus, House as HouseIcon, 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { HouseCard, ProjectInfo } from "../../shared/ipc";
 import { useApp } from "./App";
-import { ago, t } from "./strings";
+import { ago, languageItems, t } from "./strings";
 import { Button, Confirm, EmptyState, IconButton, Menu, Prompt, toast } from "./ui";
 import { clean } from "./util";
 import { FirstRun } from "./FirstRun";
@@ -94,6 +94,8 @@ export function Home(props: { onOpened: (p: ProjectInfo) => void }) {
             "sep",
             { heading: t("bar.theme") },
             ...themeItems,
+            "sep",
+            ...languageItems(app.language, (language) => setApp({ language })),
           ]} />
       </header>
 

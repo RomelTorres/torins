@@ -12,6 +12,7 @@ export function defaults(documents: string): AppState {
     last_house: null,
     default_agent: "",
     theme: "system",
+    language: "system",
     details: false,
     panels: { side: 320, dock: 320, sideOpen: true },
     window: null,
