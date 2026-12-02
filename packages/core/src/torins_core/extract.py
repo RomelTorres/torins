@@ -1640,10 +1640,12 @@ def detect_walls(
     try:
         f = pj.cache / "detected" / f"{page}.json"
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps({"page": page, "walls": out}, default=float), encoding="utf-8")
+        f.write_text(json.dumps({"page": page, "walls": out, "gaps": gaps}, default=float), encoding="utf-8")
         rows.append(
             f"First model: build_from_plan(page='{page}', walls='detected') builds the {len(keep)} straight candidates as walls"
-            " (or walls=[0, 3, 7] for some of them), ends joined to the walls they meet. Then overlay_plan and fix what is off."
+            " (or walls=[0, 3, 7] for some of them), ends joined to the walls they meet; add openings='detected' for the"
+            " gaps as doors (inside walls) and windows (outside walls), or openings=[2, 5] for some. Then overlay_plan and"
+            " fix what is off."
         )
     except (OSError, TypeError, ValueError):
         pass
@@ -2418,9 +2420,11 @@ or look for source code. model_schema lists the model's fields.
    has a standard sheet (made by itself, kept in step with scale and origin): the drawing in the
    house frame at 100 px per metre, the same grid for all levels. view_page with standard=true
    shows it with a grid in metres, a quick check that the levels sit on each other.
-5. Walls, quickest route first: detect_walls(page), then build_from_plan(page, walls="detected")
-   builds its candidates at once (ends joined, thickness from the plan); overlay_plan, then
-   remove_element what is not a wall (furniture drawn in the wall colour) and add what is missing.
+5. Walls, quickest route first: detect_walls(page), then build_from_plan(page, walls="detected",
+   openings="detected") builds its candidates at once (ends joined, thickness from the plan; the
+   gaps as windows where glass is drawn in an outside wall, else doors); overlay_plan, then
+   remove_element what is not a wall (furniture drawn in the wall colour), update_elements the
+   openings of the wrong kind, and add what is missing.
    To read walls yourself: view_page crops (grid = page px), profile across walls for faces and
    thickness and along a wall's middle for its doors and windows (the gaps).
    Exterior 36.5/30/24 cm, interior 17.5/11.5 cm. A coloured plan (furniture, plants, lawn drawn

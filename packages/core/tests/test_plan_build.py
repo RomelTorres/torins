@@ -199,3 +199,33 @@ def test_the_first_plan_takes_over_the_empty_starting_level(tmp_path):
     lv["walls"] = [{"id": "w1", "start": [0, 0], "end": [4, 0]}]
     _level(m, "OG", create=True)
     assert [x["id"] for x in m["levels"]] == ["EG", "OG"]
+
+
+def test_openings_straight_from_detect_walls_gaps(pj):
+    found = run(pj, "detect_walls", page="d0p1")
+    assert "openings='detected'" in found.text
+    r = run(pj, "build_from_plan", page="d0p1", walls="detected", openings="detected")
+    lv = pj.load()["levels"][0]
+    walls = {w["id"]: w for w in lv["walls"]}
+    ops = sorted(lv["openings"], key=lambda o: o["type"])
+    assert [o["type"] for o in ops] == ["door", "window"], r.text
+    door, win = ops
+    # the glazed gap in the south wall is a window, the empty one in the east wall a door
+    assert win["width"] == pytest.approx(1.2, abs=0.1) and door["width"] == pytest.approx(1.0, abs=0.1)
+    south = walls[win["wall_id"]]
+    assert {round(south["start"][1], 1), round(south["end"][1], 1)} == {0.0}
+    assert abs(south["end"][0] - south["start"][0]) == pytest.approx(10, abs=0.1)  # one wall through the window
+    mid = south["start"][0] + win["offset"] * (1 if south["end"][0] > south["start"][0] else -1)
+    assert mid == pytest.approx(3.6, abs=0.1)
+    assert walls[door["wall_id"]]["start"][0] == pytest.approx(10, abs=0.1)
+    assert len(walls) == 4
+
+
+def test_gap_numbers_on_walls_built_by_hand(pj):
+    run(pj, "detect_walls", page="d0p1")
+    hand = [["s", [200, 1000], [1200, 1000], 0.3], ["e", [1200, 1000], [1200, 400], 0.3]]
+    r = run(pj, "build_from_plan", page="d0p1", walls=hand, openings="detected")
+    ops = pj.load()["levels"][0]["openings"]
+    assert {(o["wall_id"], o["type"]) for o in ops} == {("s", "window"), ("e", "door")}, r.text
+    assert "openings:" in run(pj, "build_from_plan", ok=False, page="d0p1", openings="bad").text
+    assert "no gap" in run(pj, "build_from_plan", ok=False, page="d0p1", openings=[99]).text

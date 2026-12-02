@@ -17,6 +17,9 @@ from __future__ import annotations
 import json
 import math
 
+import cv2
+import numpy as np
+
 from torins_core.edit import _find, _free_id, _new_id, _save, add_furniture
 from torins_core.project import Project
 from torins_core.tools import ToolError, ToolResult
@@ -56,14 +59,22 @@ def _get(item, keys: tuple[str, ...], default=None):
     return default
 
 
-def _detected(pj: Project, page: str, which) -> list[dict]:
-    """Walls from the page's last detect_walls: all straight candidates ("detected") or those with
-    the given numbers. Ends are carried to the centre line of the wall they run into, so corners
-    and T-junctions close; thickness comes from the detected band."""
+def _last_detect(pj: Project, page: str) -> dict:
     f = pj.cache / "detected" / f"{page}.json"
     if not f.exists():
-        raise ToolError(f"run detect_walls on {page} first: walls='detected' builds what it found")
-    found = json.loads(f.read_text(encoding="utf-8"))["walls"]
+        raise ToolError(f"run detect_walls on {page} first: 'detected' builds what it found")
+    return json.loads(f.read_text(encoding="utf-8"))
+
+
+def _detected(pj: Project, page: str, which, gaps=None, px_m: float = 0, ink=None) -> tuple[list[dict], list[dict]]:
+    """Walls from the page's last detect_walls: all straight candidates ("detected") or those with
+    the given numbers. Ends are carried to the centre line of the wall they run into, so corners
+    and T-junctions close; thickness comes from the detected band.
+
+    gaps ("detected" or gap numbers): the gaps between collinear pieces become openings, and the
+    two pieces either side one wall through the opening. Returns (walls, opening items)."""
+    last = _last_detect(pj, page)
+    found = last["walls"]
     if which == "detected":
         idx = [i for i, s in enumerate(found) if s["o"] in ("h", "v") and s["t"]]
         # walls share a few thicknesses; a band far thicker or thinner than the long ones is furniture,
@@ -78,6 +89,7 @@ def _detected(pj: Project, page: str, which) -> list[dict]:
         if bad:
             raise ToolError(f"no straight wall candidate {bad} in the last detect_walls of {page} (0..{len(found) - 1}, h or v)")
     segs = [{"o": found[i]["o"], "a": list(found[i]["a"]), "b": list(found[i]["b"]), "t": float(found[i]["t"] or 6), "n": i} for i in idx]
+    items = _gap_openings(last.get("gaps", []), segs, gaps, px_m, ink) if gaps is not None else []
     for s in segs:
         ax = 0 if s["o"] == "h" else 1  # the coordinate along the wall
         for end in ("a", "b"):
@@ -95,9 +107,74 @@ def _detected(pj: Project, page: str, which) -> list[dict]:
                     best = (d, at)
             if best:
                 p[ax] = best[1]
-    return [
+    walls = [
         {"id": f"w{s['n']}", "start": s["a"], "end": s["b"], "thickness_px": s["t"]} for s in segs if math.dist(s["a"], s["b"]) > s["t"]
     ]
+    return walls, items
+
+
+def _gap_ends(g: dict) -> tuple[list[float], list[float]]:
+    if g["o"] == "h":
+        return [g["s"], g["c"]], [g["e"], g["c"]]
+    return [g["c"], g["s"]], [g["c"], g["e"]]
+
+
+def _gap_openings(gaps: list[dict], segs: list[dict], which, px_m: float, ink=None) -> list[dict]:
+    """Openings for detect_walls gaps. A gap between two of the chosen pieces joins them into one
+    wall (segs is changed in place) with the opening in it. Kind: in an outside wall (one side
+    has no wall beyond it) a window when something is drawn across the gap (glass, sill lines) and
+    a door when it is empty; inside walls get doors. "detected" keeps gaps 0.5-3.5 m
+    wide between two chosen pieces; numbers take those gaps whatever their width."""
+    if which == "detected":
+        pick = list(range(len(gaps)))
+    else:
+        pick = []
+        for g in which:
+            n = int(str(g).lstrip("gG"))
+            if not 0 <= n < len(gaps):
+                raise ToolError(f"no gap g{n} in the last detect_walls (g0..g{len(gaps) - 1})")
+            pick.append(n)
+
+    def beside(g, end):  # the chosen piece of g's line that ends (end="e") or starts ("s") at the gap
+        at = g["s"] if end == "e" else g["e"]
+        ax = 0 if g["o"] == "h" else 1
+        for s in segs:
+            if s["o"] != g["o"] or abs(s["a"][1 - ax] - g["c"]) > max(3.0, s["t"] / 2):
+                continue
+            lo, hi = sorted((s["a"][ax], s["b"][ax]))
+            if abs((hi if end == "e" else lo) - at) <= 3:
+                return s
+        return None
+
+    def outside(g) -> bool:
+        """No wall (or opening in a wall: the other gaps count) on one side of the gap's middle."""
+        ax = 0 if g["o"] == "h" else 1
+        mid = (g["s"] + g["e"]) / 2
+        spans = [(s["o"], s["a"][1 - ax], *sorted((s["a"][ax], s["b"][ax])), s["t"]) for s in segs]
+        spans += [(o["o"], o["c"], o["s"], o["e"], 6.0) for o in gaps if o is not g]
+        sides = [False, False]
+        for o, c, lo, hi, t in spans:
+            if o == g["o"] and lo <= mid <= hi and abs(c - g["c"]) > t:
+                sides[c > g["c"]] = True
+        return not all(sides)
+
+    items = []
+    for n in pick:
+        g = gaps[n]
+        width_m = (g["e"] - g["s"]) / px_m if px_m else 0
+        left, right = beside(g, "e"), beside(g, "s")
+        if which == "detected" and (not left or not right or left is right or not 0.5 <= width_m <= 3.5):
+            continue
+        if left and right and left is not right:  # one wall through the opening
+            ax = 0 if g["o"] == "h" else 1
+            ends = sorted([left["a"], left["b"], right["a"], right["b"]], key=lambda p: p[ax])
+            left["a"], left["b"] = list(ends[0]), list(ends[-1])
+            left["t"] = max(left["t"], right["t"])
+            segs.remove(right)
+        a, b = _gap_ends(g)
+        glass = ink is None or ink(g, left["t"] if left else 10.0)
+        items.append({"kind": "window" if outside(g) and glass else "door", "edges": [a, b], "gap": f"g{n}"})
+    return items
 
 
 def _wall_items(walls) -> list[dict]:
@@ -170,9 +247,16 @@ def _place(lv: dict, at: tuple[float, float], wall_id: str | None, width: float)
 
 
 def _openings(m: dict, lv: dict, items, to_m) -> list[str]:
-    """Add openings; to_m turns an item's points into plan metres."""
+    """Add openings; to_m turns an item's points into plan metres. A detected gap that fits no wall
+    is skipped with a note rather than stopping the build."""
     rows = []
     for i, o in enumerate(items or []):
+        if isinstance(o, dict) and "gap" in o:
+            try:
+                rows += [r + f" (gap {o['gap']})" for r in _openings(m, lv, [{k: v for k, v in o.items() if k != "gap"}], to_m)]
+            except ToolError as e:
+                rows.append(f"  skipped gap {o['gap']}: {e}")
+            continue
         if not isinstance(o, dict):
             raise ToolError(f"opening {i}: give a dict, e.g. {{'kind': 'window', 'at': [x, y], 'width': 1.2}}")
         kind = _get(o, ("kind", "type"), "door")
@@ -216,7 +300,7 @@ def build_from_plan(
     pj: Project,
     page: str,
     walls: list | str | None = None,
-    openings: list | None = None,
+    openings: list | str | None = None,
     level_id: str = "",
     thickness: float = 0.24,
     join_px: float = 6,
@@ -232,6 +316,9 @@ def build_from_plan(
     openings: {"kind": door|window|opening, "at": [x, y] centre px (or "edges": [[x, y], [x, y]],
     its two ends, which also give the width), "width"? m, "height"? m, "sill_height"? m, "id"?,
     "wall_id"? (else the nearest wall)}. Defaults: doors 2.01 m high, windows 1.26 m at 0.9 m.
+    openings="detected" turns the last detect_walls gaps (0.5-3.5 m, between two wall pieces) into
+    windows in outside walls and doors inside; [2, 5] or ["g2", "g5"] takes just those gaps. With
+    detected walls, the pieces either side of a gap become one wall through the opening.
     level_id: the page's level (set_origin) unless given; a new id makes a new level."""
     from torins_core.extract import Sources, _to_model
 
@@ -249,11 +336,49 @@ def build_from_plan(
 
     if isinstance(walls, str) and walls != "detected":
         raise ToolError("walls: a list of walls, a list of detect_walls numbers, or 'detected'")
+    if isinstance(openings, str) and openings != "detected":
+        raise ToolError("openings: a list of openings, a list of detect_walls gap numbers, or 'detected'")
     detected = walls == "detected" or (isinstance(walls, list) and bool(walls) and all(isinstance(i, int) for i in walls))
-    if walls == "detected" or (isinstance(walls, list) and walls and all(isinstance(i, int) for i in walls)):
-        walls = _detected(pj, page, walls)
+    gap_ids = openings == "detected" or (
+        isinstance(openings, list)
+        and bool(openings)
+        and all(isinstance(g, int) or (isinstance(g, str) and g.lstrip("gG").isdigit()) for g in openings)
+    )
+    gaps = openings if gap_ids else None
+
+    def glazed(g, t) -> bool:
+        """Something window-like drawn across the gap, within the wall's thickness: two lines the
+        whole width of the gap with a lighter one between (frame and glass), or a coloured fill
+        (glass). An empty gap, or a door's step, arrow or swing, is not."""
+        from torins_core.extract import _colour_page
+
+        def across(a):  # the band within the wall, rows along the wall
+            r = max(1, int(t / 2) - 1)
+            c, s0, e0 = int(round(g["c"])), int(g["s"]) + 2, int(g["e"]) - 1
+            return a[max(0, c - r) : c + r + 1, s0:e0] if g["o"] == "h" else np.swapaxes(a[s0:e0, max(0, c - r) : c + r + 1], 0, 1)
+
+        band = across(Sources(pj).norm_image(page)).astype(np.float32)
+        if band.size == 0 or band.shape[1] < 3:
+            return False
+        light = float(np.percentile(band, 95))
+        cover = (band < light - 15).mean(axis=1)
+        rows = np.nonzero(cover >= 0.6)[0]
+        if 2 <= len(rows) <= len(cover) / 2 and (cover[rows[0] : rows[-1] + 1] < 0.3).any():
+            return True  # a few thin lines along the gap with empty rows between
+        try:
+            hsv = cv2.cvtColor(across(_colour_page(Sources(pj), page)), cv2.COLOR_BGR2HSV)
+        except ToolError:
+            return False
+        return float((hsv[..., 1] > 60).mean()) > 0.5
+
+    if detected:
+        walls, found_openings = _detected(pj, page, walls, gaps, px_m, glazed)
         for w in walls:
             w["thickness"] = round(max(0.08, w.pop("thickness_px") / px_m), 2)
+    elif gap_ids:  # walls by hand (or already built): the gaps only give openings
+        found_openings = _detected(pj, page, "detected", gaps, px_m, glazed)[1]
+    if gap_ids:
+        openings = found_openings
     m = pj.load()
     lv = _level(m, lid, create=True)
     new = []
@@ -274,7 +399,8 @@ def build_from_plan(
     rows += _openings(m, lv, openings, to_m)
     if not rows:
         raise ToolError("give walls and/or openings")
-    _save(pj, m, f"Built {len(new)} walls and {len(rows) - len(new)} openings from {page}", f"build_from_plan {page}")
+    n_open = sum(1 for r in rows[len(new) :] if not r.lstrip().startswith("skipped"))
+    _save(pj, m, f"Built {len(new)} walls and {n_open} openings from {page}", f"build_from_plan {page}")
     return ToolResult(f"level {lid}, from {page} (plan metres):\n" + "\n".join(rows) + "\nCheck with overlay_plan.")
 
 
