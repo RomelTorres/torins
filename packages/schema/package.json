@@ -1,6 +1,6 @@
 {
   "name": "@torins/schema",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Torins house model: generated TypeScript types and a validator that matches torins-core",
   "license": "MIT",
   "type": "module",
