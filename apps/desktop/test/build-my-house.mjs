@@ -89,7 +89,8 @@ try {
       const w = BrowserWindow.getAllWindows()[0];
       w.unmaximize();
       w.setResizable(true);
-      w.setSize(1400, 900);
+      w.setMinimumSize(1400, 900); // a tiling window manager respects a minimum where it overrides a size
+      w.setBounds({ x: 0, y: 0, width: 1400, height: 900 });
       w.setResizable(false);
     });
   await lockSize();
