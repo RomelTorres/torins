@@ -627,7 +627,22 @@ def add_rooms(pj: Project, level_id: str = "", rooms: list | None = None, page: 
     _save(pj, m, f"Added {n_new} rooms" + (f", renamed {n_renamed}" if n_renamed else ""), f"add_rooms {level_id}")
     unnamed = sum(1 for r in rows if "'Room " in r)
     tail = f"\n{unnamed} unnamed: give their names with add_rooms again (a point inside each)." if unnamed else ""
-    return ToolResult(f"level {level_id}:\n" + "\n".join(rows) + tail + "\nNext: the roof (add_house_roof), then stairs.")
+    return ToolResult(f"level {level_id}:\n" + "\n".join(rows) + tail + "\n" + _after_rooms(pj))
+
+
+def _after_rooms(pj: Project) -> str:
+    """The step after the rooms: with outside photos, a camera on one first, so the roof is built
+    against the photo; without, the roof."""
+    from torins_core.extract import Sources, survey_gaps
+
+    g = survey_gaps(Sources(pj))
+    photos = Sources(pj).state.get("photos", {})
+    if g["outside"] and not any(photos[k].get("camera") for k in g["outside"]):
+        return (
+            f"Next, when every level has its rooms: fit a camera to an outside photo ({', '.join(g['outside'][:3])}:"
+            " photo_landmarks, calibrate_photo, refine_photo_camera, project_model), then the roof as the photos show it."
+        )
+    return "Next, when every level has its rooms: the roof as described (add_house_roof), checked on the photos, then stairs."
 
 
 PLAN_TOOLS = {f.__name__: f for f in (build_from_plan, add_openings, add_rooms, add_furniture_list, update_elements, model_schema)}

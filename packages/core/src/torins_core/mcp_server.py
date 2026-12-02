@@ -132,6 +132,74 @@ _NUDGE = {
 }
 
 
+WALL_TOOLS = ("detect_walls", "build_from_plan", "write_model")
+ROOF_TOOLS = ("add_house_roof", "add_roof")
+
+
+def _survey(pj: Project) -> dict | None:
+    from torins_core.extract import Sources, survey_gaps
+
+    ws = Sources(pj)
+    return survey_gaps(ws) | {"house": ws.state.get("house", ""), "photos": ws.state.get("photos", {})}
+
+
+def survey_first(pj: Project, name: str) -> str | None:
+    """Why a first wall or the first roof must wait: a house with photos is looked at as a whole
+    first (every source sorted, what each outside photo shows, the house described), so the roof
+    and the rest are built as they are, not guessed and patched after."""
+    if name not in WALL_TOOLS + ROOF_TOOLS:
+        return None
+    model = pj.load()
+    if name in WALL_TOOLS and any(lv.get("walls") for lv in model.get("levels", [])):
+        return None
+    if name in ROOF_TOOLS and model.get("roofs"):
+        return None
+    g = _survey(pj)
+    if not g["photos"]:
+        return None
+    todo = []
+    if g["unsorted"]:
+        todo.append(f"look at and classify_source these sources: {', '.join(g['unsorted'])}")
+    if g["unread"]:
+        todo.append(f"say what these outside photos show (classify_source shows=): {', '.join(g['unread'])}")
+    if not g["described"]:
+        todo.append("describe_house: the house as the plans and photos show it (each roof, storeys, garage, materials)")
+    if not todo:
+        return None
+    return (
+        "Not yet: the house has photos, and they come first, so it is built as it is and not guessed. "
+        + "; then ".join(todo)
+        + ". Then build."
+    )
+
+
+def roof_check(pj: Project) -> str:
+    """After a roof: what the photos say about it, and the check against them."""
+    g = _survey(pj)
+    if not g["outside"]:
+        return ""
+    said = [
+        f"- {k} ({g['photos'][k].get('type')}{', ' + g['photos'][k]['facing'] if g['photos'][k].get('facing') else ''}): {g['photos'][k]['shows']}"
+        for k in g["outside"]
+        if g["photos"][k].get("shows")
+    ]
+    fitted = [k for k in g["outside"] if g["photos"][k].get("camera")]
+    out = ["", "", "Hold the roof against the house as described and photographed:"]
+    if g["house"]:
+        out.append(f"- the house: {g['house']}")
+    out += said[:8]
+    if fitted:
+        out.append(
+            f"NEXT: project_model on {', '.join(fitted[:3])}: does the roof sit on the photo's roof? Fix it now, before anything else."
+        )
+    else:
+        out.append(
+            f"NEXT: fit a camera to an outside photo now ({', '.join(g['outside'][:3])}): photo_landmarks, calibrate_photo,"
+            " refine_photo_camera, then project_model. Fix the roof until it sits on the photo, before anything else."
+        )
+    return "\n".join(out)
+
+
 def _unused_photos(pj: Project) -> int:
     """Photos of the house that were never classified nor fitted with a camera (0 when any was used)."""
     try:
@@ -153,8 +221,16 @@ def nudged(runner: Callable[[str, dict], ToolResult], pj: Project) -> Callable[[
     state = {"stage": None, "calls": 0, "photos_noted": False}
 
     def run(name: str, args: dict) -> ToolResult:
+        try:
+            stop = survey_first(pj, name)
+        except Exception:
+            stop = None
+        if stop:
+            return ToolResult(stop, is_error=True)
         res = runner(name, args)
         try:
+            if name in ROOF_TOOLS and not res.is_error:
+                res.text = (res.text or "") + roof_check(pj)
             if name == "say" and not state["photos_noted"] and not res.is_error:
                 unused = _unused_photos(pj)
                 if unused and _stage(pj.load()) == "done":
@@ -173,6 +249,8 @@ def nudged(runner: Callable[[str, dict], ToolResult], pj: Project) -> Callable[[
             state["calls"] += 1
             n = state["calls"]
             if stage == "done" or res.is_error or n < LOOKS_BEFORE_NUDGE or n % 10:
+                return res
+            if stage == "walls" and survey_first(pj, "build_from_plan"):  # still surveying: that is the step
                 return res
         except Exception:  # the note must never break a call
             return res

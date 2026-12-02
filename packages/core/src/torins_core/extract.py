@@ -937,6 +937,8 @@ def _facts(d: dict) -> list[str]:
         bits.append(f'"{d["title"]}"')
     if d.get("scale"):
         bits.append(d["scale"])
+    if d.get("shows"):
+        bits.append(f"shows: {d['shows']}")
     return bits
 
 
@@ -945,9 +947,9 @@ def list_sources(pj: Project) -> ToolResult:
     title, printed scale), page orientation, scale, origin, level and standard sheet; photo lens,
     camera (position, error) and its points."""
     ws = Sources(pj)
-    out = []
+    out = [f"The house (describe_house): {ws.state['house']}", ""] if ws.state.get("house") else []
     for pid, p in ws.state["pages"].items():
-        bits = [f"{pid}:", *_facts(p)]
+        bits = [f"{pid}:", *(_facts(p) or ["NOT SORTED"])]
         bits.append(f"normalised (rot {p['rotate']}, skew {p['skew_deg']:+.2f})" if p.get("norm") else "raw")
         if p.get("rectify"):
             bits.append("rectified")
@@ -964,7 +966,7 @@ def list_sources(pj: Project) -> ToolResult:
         out.append(" ".join(bits))
     for pid, p in ws.state["photos"].items():
         cam = p.get("camera")
-        bits = [f"{pid}: {Path(_original(p)).name} {p['size'][0]}x{p['size'][1]}", *_facts(p)]
+        bits = [f"{pid}: {Path(_original(p)).name} {p['size'][0]}x{p['size'][1]}", *(_facts(p) or ["NOT LOOKED AT"])]
         if p.get("focal_35mm"):
             bits.append(f"{p['focal_35mm']:g} mm lens")
         bits.append(f"{len(p['points'])} points")
@@ -974,7 +976,54 @@ def list_sources(pj: Project) -> ToolResult:
         if p.get("note"):
             s += f" - {p['note']}"
         out.append(s)
+    gaps = survey_gaps(ws)
+    if gaps["unsorted"]:
+        out.append(f"\nNot sorted yet: {', '.join(gaps['unsorted'])}. view_page / view_photo each, then classify_source.")
+    elif out and not ws.state.get("house"):
+        out.append("\nNEXT: describe_house from what the plans and photos show.")
     return ToolResult("\n".join(out) or "no sources yet: add_sources with the plan PDFs and photos")
+
+
+OUTSIDE_PHOTOS = ("facade", "aerial")
+
+
+def survey_gaps(ws: Sources) -> dict:
+    """What the survey before the build still lacks: sources nobody sorted (photos never looked
+    at), outside photos without what they show, the house description."""
+    pages, photos = ws.state.get("pages", {}), ws.state.get("photos", {})
+    return {
+        "unsorted": [k for k, p in pages.items() if not (p.get("type") or p.get("level"))]
+        + [k for k, p in photos.items() if not p.get("type")],
+        "unread": [k for k, p in photos.items() if p.get("type") in OUTSIDE_PHOTOS and not p.get("shows")],
+        "outside": [k for k, p in photos.items() if p.get("type") in OUTSIDE_PHOTOS],
+        "described": bool(ws.state.get("house")),
+    }
+
+
+def describe_house(pj: Project, description: str) -> ToolResult:
+    """Write down the house as the plans AND the photos show it, before building it: what kind of
+    house (detached, semi-detached and which half, terraced), storeys and basement, the roof of each
+    part (shape, ridge direction, cross gables, hips, dormers, pitch), garage and its roof, porch,
+    canopy, terrace, balcony, facade and roof materials, window style; and what the sources leave
+    open. Built from classify_source's shows= of every outside photo and from the plans; the roof
+    and photo checks are held against it. Write it again when you learn better."""
+    text = " ".join(description.split())
+    if len(text) < 40:
+        raise ToolError("describe the house in a few sentences: kind of house, storeys, each roof, garage, materials")
+    ws = Sources(pj)
+    gaps = survey_gaps(ws)
+    ws.state["house"] = text
+    ws.save("Describe the house")
+    out = ["Noted. The build is held against this description."]
+    if gaps["unsorted"] or gaps["unread"]:
+        out.append(
+            "Not looked at yet: "
+            + ", ".join(gaps["unsorted"] + gaps["unread"])
+            + ". Look at them (view_photo / view_page) and classify_source with shows=, then describe_house again."
+        )
+    else:
+        out.append("NEXT: ask_user, once, only what neither the plans nor the photos settle; then the scale and the walls.")
+    return ToolResult("\n".join(out))
 
 
 def note_source(pj: Project, source_id: str, note: str) -> ToolResult:
@@ -987,7 +1036,7 @@ def note_source(pj: Project, source_id: str, note: str) -> ToolResult:
 
 
 def classify_source(
-    pj: Project, source_id: str, type: str, level_id: str = "", facing: str = "", title: str = "", scale: str = ""
+    pj: Project, source_id: str, type: str, level_id: str = "", facing: str = "", title: str = "", scale: str = "", shows: str = ""
 ) -> ToolResult:
     """Record what a page or photo is, as facts the app and the other tools use.
     Pages: type floor_plan | section | elevation | site_plan | detail | text | other; level_id: the
@@ -995,6 +1044,10 @@ def classify_source(
     title and scale as printed on the sheet (scale like "1:100").
     Photos: type facade | aerial | interior | other; facing: the side of the house a facade photo
     shows; title: a few words. Photos have no level or scale.
+    shows (photos, and pages that show the outside): what it tells about the house, in a sentence or
+    two, looked at closely: the roof (shape, which way the ridges run, gables, hips, dormers,
+    roughly how steep), storeys, facade and roof materials, windows, porch, canopy, terrace,
+    garage. The build is planned from these (describe_house), so look before you write.
     A field left empty stays as it is; "-" clears it."""
     ws = Sources(pj)
     d = ws.source(source_id)
@@ -1014,7 +1067,7 @@ def classify_source(
             raise ToolError('scale is the printed one, like "1:100"')
         sc = f"1:{m[1]}"
     d["type"] = t
-    for key, val in (("level", level), ("facing", face), ("title", title.strip()), ("scale", sc)):
+    for key, val in (("level", level), ("facing", face), ("title", title.strip()), ("scale", sc), ("shows", shows.strip())):
         if val == "-":
             d.pop(key, None)
         elif val:
@@ -1022,7 +1075,15 @@ def classify_source(
     what = " ".join(x for x in (t.replace("_", " "), d.get("level") if is_page else None, d.get("facing")) if x)
     ws.save(f"Sort {source_id}: {what}")
     facts = _facts(d) + ([f"level {d['level']}"] if d.get("level") else [])
-    return ToolResult(f"{source_id}: {', '.join(facts)}")
+    text = f"{source_id}: {', '.join(facts)}"
+    if not is_page and t in OUTSIDE_PHOTOS and not d.get("shows"):
+        text += "\nThis photo shows the outside: add shows= (the roof, storeys, materials ...) so the build can use it."
+    left = survey_gaps(ws)
+    if left["unsorted"]:
+        text += f"\nStill to sort: {', '.join(left['unsorted'][:12])}{' ...' if len(left['unsorted']) > 12 else ''}"
+    elif not ws.state.get("house"):
+        text += "\nAll sources sorted. NEXT: describe_house from what the plans and photos show, then build."
+    return ToolResult(text)
 
 
 def set_source_kind(pj: Project, source_id: str, kind: str) -> ToolResult:
@@ -2401,70 +2462,80 @@ def triangulate(pj: Project, photo_a: str, px_a: list[float], photo_b: str, px_b
 
 GUIDE = """\
 Extracting a house from its plans and photos (all local; the files stay in the house folder).
-Build first, refine later: get walls into the model within the first minutes (write_model), then
-correct them against the plan and photos. Look at pages and photos with view_page / view_photo
-(they read every format, AVIF and HEIC too; crop= zooms in), not by opening the files; everything
-needed is in these tools, so do not write image-analysis or conversion scripts, install packages
-or look for source code. model_schema lists the model's fields.
+LOOK AT EVERYTHING FIRST, THEN BUILD. The photos show what plans leave out (the roof above all),
+so the house is understood from all its sources before the first wall; then it is built in one go
+and checked against the photos at each stage. Look at pages and photos with view_page /
+view_photo (they read every format, AVIF and HEIC too; crop= zooms in), not by opening the files;
+everything needed is in these tools, so do not write image-analysis or conversion scripts,
+install packages or look for source code. model_schema lists the model's fields.
 
-1. add_sources with the plan PDFs/scans and the photos (a file that is already there is skipped);
-   look at the contact sheets. classify_source every page and photo: pages as floor_plan (with
-   its level_id: KG/Keller = basement, EG = ground, OG/DG = upper/attic), section (Schnitt, with
-   heights), elevation (Ansicht, with the facing N/E/S/W), site_plan, detail, text (area lists) or
-   other, with the printed title and scale; photos as facade (with the facing), aerial, interior
-   or other. note_source is for free remarks. A file taken for the wrong thing: set_source_kind;
-   one that does not belong here: remove_source.
-   Then, once, ask_user what the sources leave open and that changes the model a lot (how many
-   storeys, the roof shape when no elevation or photo shows it, written sizes that disagree with
-   the drawing), each with your recommendation, and go on: do not wait to know everything.
-2. A phone photo of a paper plan: rectify_page with the sheet's four corners first. Then
+1. SURVEY. add_sources with the plan PDFs/scans and the photos (a file that is already there is
+   skipped); look at the contact sheets. Then view and classify_source EVERY page and photo:
+   pages as floor_plan (with its level_id: KG/Keller = basement, EG = ground, OG/DG =
+   upper/attic), section (Schnitt, with heights), elevation (Ansicht, with the facing N/E/S/W),
+   site_plan, detail, text (area lists) or other (copies too), with the printed title and scale;
+   photos as facade (with the facing), aerial, interior or other. For every outside photo (and
+   elevation) write shows=: the roof of each part (shape, ridge direction, cross gables, hips,
+   dormers, roughly how steep), storeys, materials, porch, canopy, terrace, garage. Aerial and
+   corner photos say most about the roof: look at them closely (crop=). note_source is for free
+   remarks; a file taken for the wrong thing: set_source_kind; one that does not belong:
+   remove_source. The wall and roof tools wait until this is done.
+2. describe_house: the house as plans and photos show it together, in a few sentences (kind of
+   house and which part of it, storeys, each roof, garage, materials, what is unclear). Then,
+   once, ask_user only what neither the plans nor the photos settle and that changes the model
+   a lot, each with your recommendation, and go on: do not wait to know everything.
+3. A phone photo of a paper plan: rectify_page with the sheet's four corners first. Then
    normalize_page each floor plan so all levels share one orientation (same facade the same way).
-3. calibrate_scale with dimension lines along both axes (the dimensions are the truth; German
+4. calibrate_scale with dimension lines along both axes (the dimensions are the truth; German
    plans write 3,51⁵ = 3.515 m, 36⁵ = 0.365 m). The scale should be a standard one (1:50, 1:100).
    NO DIMENSIONS (estate-agent plans, sketches): assume one, at once, and move on. Measure an
    interior door opening on view_page (calibrate_scale across it, 0.885 m), or a bed's length
    (2.00 m), a bathtub (1.70 m), a garage's width (3.0 m). Check with a second object; then write
    the model. write_model warns when door widths or wall thicknesses say the scale is off, and
    note the assumption (meta.notes). A coloured plan may arrive as a photo: set_source_kind.
-4. set_origin on every level page at the same physical corner, with its level_id. The page then
+5. set_origin on every level page at the same physical corner, with its level_id. The page then
    has a standard sheet (made by itself, kept in step with scale and origin): the drawing in the
    house frame at 100 px per metre, the same grid for all levels. view_page with standard=true
    shows it with a grid in metres, a quick check that the levels sit on each other.
-5. Walls, quickest route first: detect_walls(page), then build_from_plan(page, walls="detected",
+6. Walls, quickest route first: detect_walls(page), then build_from_plan(page, walls="detected",
    openings="detected") builds its candidates at once (ends joined, thickness from the plan; the
    gaps as windows where glass is drawn in an outside wall, else doors); overlay_plan, then
    remove_element what is not a wall (furniture drawn in the wall colour), update_elements the
    openings of the wrong kind, and add what is missing.
    To read walls yourself: view_page crops (grid = page px), profile across walls for faces and
-   thickness and along a wall's middle for its doors and windows (the gaps).
+   thickness and along a wall's middle for its doors and windows (the gaps), then
+   build_from_plan with the walls and openings as you read them, in page px (centre-line ends,
+   opening centres or edges): it converts to metres, closes corners, finds each opening's wall
+   and offset. No arithmetic by hand.
    Exterior 36.5/30/24 cm, interior 17.5/11.5 cm. A coloured plan (furniture, plants, lawn drawn
    in): detect_walls and profile with wall_color="auto" (or the walls' #rrggbb) so only the wall
    fill counts (profile also marks blue glass).
-6. build_from_plan with the walls and openings as you read them, in page px (centre-line ends,
-   opening centres or edges): it converts to metres, closes corners, finds each opening's wall and
-   offset. No arithmetic by hand. Then rooms: add_rooms(page, rooms=[{"name", "at": [x, y]}])
-   makes every enclosed space a room, named by a point inside it (its label on the plan); a
-   terrace or balcony goes in with write_model (outdoor: true). A space that should be two rooms,
-   or two that should be one, is a wall missing or too many. Check every level with overlay_plan and fix what
-   does not sit on the ink (update_element, move_wall_point). The user sees the overlay live
-   and can drag wall corners there too.
-7. Heights from sections. The roof: add_house_roof puts one roof over the whole house from its
+7. Rooms: add_rooms(page, rooms=[{"name", "at": [x, y]}]) makes every enclosed space a room,
+   named by a point inside it (its label on the plan); a terrace or balcony goes in with
+   write_model (outdoor: true). A space that should be two rooms, or two that should be one, is a
+   wall missing or too many. Check every level with overlay_plan and fix what does not sit on the
+   ink (update_element, move_wall_point). The user sees the overlay live and can drag corners.
+8. Fit a camera to one or two outside photos now, with the walls standing (aerial and corner
+   photos first): photo_landmarks numbers the model's corners (walls at floor and top, window and
+   door corners); calibrate_photo with 5-8 of them as [u, v, "K12"], spread over two facades (the
+   focal length comes from the file when the camera wrote it), then refine_photo_camera. Check
+   project_model: the walls should sit on the photo's walls. Heights from sections, or from the
+   photo (locate_on_photo on a wall plane, triangulate between two photos).
+9. The roof, as described and photographed: add_house_roof puts one roof over the house from its
    walls, any right-angled shape (L, T, U): kind hip (Walmdach), gable (Satteldach, gable walls
-   raised), shed (Pultdach) or flat; exclude_rooms for a garage with its own roof (then
-   add_house_roof flat with only_rooms), cover_rooms for a covered terrace. add_roof is for one
-   rectangle. Stairs with add_stair + fit_stair_well. Floor above the garden: set_ground, then
-   add_entrance_steps. Missed bits: add_wall, add_openings (at plan metres), add_pillar,
-   add_skylight; set_notes for notes. Many at once: add_furniture_list, update_elements (e.g. all
-   window frames: kind="windows").
-8. Photos: photo_landmarks numbers the model's corners (walls at floor and top, window and door
-   corners, eaves, ridge ends); calibrate_photo with 5-8 of them as [u, v, "K12"], spread over
-   two facades (the focal length comes from the file when the camera wrote it), then
-   refine_photo_camera fits the camera to the photo's edges. Check project_model: the
-   outlines should sit on the photo's edges. Then measure what plans don't show with
-   locate_on_photo (e.g. the ridge on the gable wall plane) or triangulate between two photos,
-   and fit roof parameters (update_element ridge_z / eave_z / pitch_deg). Re-calibrate after
-   big changes, then check again.
-9. Record assumptions (source / confidence fields, set_notes) and say what is uncertain."""
+   raised), shed (Pultdach) or flat; exclude_rooms for a part with its own roof (a garage, a
+   cross gable: then a second add_house_roof with only_rooms, or add_roof over one rectangle),
+   cover_rooms for a covered terrace; a dormer is its walls (add_wall) under a small add_roof,
+   a roof window add_skylight. Right after each
+   roof, project_model on the fitted photos and fix ridge_z / eave_z / pitch_deg / overhang until
+   it sits on the photo's roof. Stairs with add_stair + fit_stair_well. Floor above the garden:
+   set_ground, then add_entrance_steps. Missed bits: add_wall, add_openings (at plan metres),
+   add_pillar, add_skylight. Many at once: add_furniture_list, update_elements (e.g. all window
+   frames: kind="windows").
+10. Then the rest from the photos: windows and doors as built, facade and roof materials
+   (match_material), porch and canopy; interiors and furniture from the interior photos.
+   Re-calibrate after big changes. Record assumptions (source / confidence fields, set_notes) and
+   say what is uncertain."""
 
 
 def extraction_guide(pj: Project) -> ToolResult:
@@ -2485,6 +2556,7 @@ EXTRACT_TOOLS = {
         add_sources,
         list_sources,
         classify_source,
+        describe_house,
         note_source,
         set_source_kind,
         remove_source,

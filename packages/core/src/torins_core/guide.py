@@ -30,6 +30,8 @@ def next_steps(pj: Project) -> dict:
     with_walls = [lv for lv in levels if lv.get("walls")]
     plans = {pid: p for pid, p in pages.items() if _is_floor_plan(p)}
     sorted_ = [pid for pid, p in pages.items() if p.get("type") or p.get("level") or p.get("note")]
+    sorted_ += [ph for ph, p in photos.items() if p.get("type")]
+    sources = [*pages, *photos]
     scaled = [pid for pid, p in plans.items() if p.get("px_per_m") and p.get("origin_px")]
     wall_levels = {lv["id"] for lv in with_walls}
     plan_levels = {p["level"] for p in plans.values() if p.get("level")}
@@ -43,10 +45,10 @@ def next_steps(pj: Project) -> dict:
         {"key": "plans", "done": bool(pages) or built, "have": len(pages), "ids": []},
         {
             "key": "sort",
-            "done": built or (bool(pages) and len(sorted_) == len(pages)),
+            "done": built or (bool(pages) and len(sorted_) == len(sources) and (not photos or bool(st.get("house")))),
             "have": len(sorted_),
-            "of": len(pages),
-            "ids": [p for p in pages if p not in sorted_],
+            "of": len(sources),
+            "ids": [p for p in sources if p not in sorted_],
         },
         {
             "key": "scale",
