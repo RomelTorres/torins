@@ -114,7 +114,13 @@ try {
     const esc = () => page.keyboard.press("Escape");
     await page.locator(tid("view-sources")).click();
     await page.locator(tid("source-item")).first().click();
-    await still("sources", 2500);
+    await page.waitForTimeout(2500);
+    {
+      const b = await page.locator(".zoom-box svg, .zoom-box img").first().boundingBox();
+      await page.mouse.move(b.x + b.width * 0.47, b.y + b.height * 0.46);
+      for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, -120); await page.waitForTimeout(80); }
+    }
+    await still("sources", 1200);
     await page.locator(tid("view-3d")).click();
     await view([c[0] - r * 0.62, c[1] - r * 0.88, r * 0.36], [c[0], c[1], 0.8]);
     await page.locator(tid("tab-history")).click();
@@ -129,6 +135,12 @@ try {
     await page.locator(tid("agent-settings")).click();
     await page.locator(tid("connect-other")).click();
     await page.locator(tid("connect-dialog")).waitFor({ timeout: 15000 });
+    // no home folder (a user name) or temporary folder in a published picture
+    await page.evaluate(() => {
+      const w = document.createTreeWalker(document.querySelector('[data-testid="connect-dialog"]'), NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode())
+        n.nodeValue = n.nodeValue.replace(/(\/home|\/Users)\/[^"\s]*\/(bin\/python[\d.]*)/g, "~/…/$2").replace(/\/home\/[^/"\s]+|\/Users\/[^/"\s]+|C:\\Users\\[^\\"\s]+/g, "~").replace(/\/tmp\/torins-rec-[^/"\s]+/g, "~/Torins");
+    });
     await still("connect");
     await esc();
   }
