@@ -94,7 +94,10 @@ def test_the_first_walls_wait_until_the_photos_are_looked_at_and_the_house_descr
     assert "shows=" in run("detect_walls", {}).text  # an outside photo needs what it shows
     tool("classify_source", {"source_id": "ph0", "type": "facade", "shows": "two storeys, gable roof, ridge east-west, red brick"})
     assert "describe_house" in run("detect_walls", {}).text and not called
-    assert tool("describe_house", {"description": "A detached two-storey brick house with a gable roof, ridge east-west, no garage."}).is_error is False
+    assert (
+        tool("describe_house", {"description": "A detached two-storey brick house with a gable roof, ridge east-west, no garage."}).is_error
+        is False
+    )
     assert not run("build_from_plan", {}).is_error and called == ["build_from_plan"]
 
 
