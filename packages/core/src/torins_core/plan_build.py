@@ -381,14 +381,18 @@ def build_from_plan(
         openings = found_openings
     m = pj.load()
     lv = _level(m, lid, create=True)
-    new = []
+    new, px_thick = [], []
     for w in _wall_items(walls):
         wid = str(w.get("id") or "")
         if not wid or detected:
             wid = _free_id(m, wid or "w")
         _new_id(m, wid)
         a, b = _snap(list(to_m(w["start"])), list(to_m(w["end"])))
-        wall = {"id": wid, "start": a, "end": b, "thickness": float(w.get("thickness", thickness))}
+        t = float(w["thickness_px"]) / px_m if "thickness_px" in w else float(w.get("thickness", thickness))
+        if t > 1.0:  # no house wall is a metre thick: page pixels, like the ends (a slip smaller models make)
+            px_thick.append(wid)
+            t = max(0.08, t / px_m)
+        wall = {"id": wid, "start": a, "end": b, "thickness": round(t, 2)}
         for k in ("height", "base", "finish", "trim_to_roof"):
             if k in w:
                 wall[k] = w[k]
@@ -401,7 +405,8 @@ def build_from_plan(
         raise ToolError("give walls and/or openings")
     n_open = sum(1 for r in rows[len(new) :] if not r.lstrip().startswith("skipped"))
     _save(pj, m, f"Built {len(new)} walls and {n_open} openings from {page}", f"build_from_plan {page}")
-    return ToolResult(f"level {lid}, from {page} (plan metres):\n" + "\n".join(rows) + "\nCheck with overlay_plan.")
+    note = f"\nThickness of {', '.join(px_thick)} read as page px (give metres, e.g. 0.24)." if px_thick else ""
+    return ToolResult(f"level {lid}, from {page} (plan metres):\n" + "\n".join(rows) + note + "\nCheck with overlay_plan.")
 
 
 def add_openings(pj: Project, level_id: str, openings: list) -> ToolResult:

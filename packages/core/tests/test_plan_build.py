@@ -69,7 +69,7 @@ def test_build_from_plan_pixels(pj):
         thickness=0.3,
         walls=[
             ["s", [199, 1001], [1202, 999]],  # a pixel or two off, as read
-            ["e", [1200, 1000], [1200, 400]],
+            ["e", [1200, 1000], [1200, 400], 30],  # thickness in page px by mistake: 0.30 m
             {"id": "n", "start": [1200, 400], "end": [200, 401]},
             ["w", [203, 402], [200, 1000], 0.36],
         ],
@@ -89,7 +89,7 @@ def test_build_from_plan_pixels(pj):
     assert win["offset"] == pytest.approx(3.6, abs=0.03) and win["sill_height"] == 0.9
     # the east wall runs south to north: 2.5 m up is 2.5 m from its start
     assert o["d_e"]["wall_id"] == "e" and o["d_e"]["offset"] == pytest.approx(2.5, abs=0.03)
-    assert "Check with overlay_plan" in r.text
+    assert "Check with overlay_plan" in r.text and "Thickness of e read as page px" in r.text
 
 
 def test_build_from_plan_says_what_is_wrong(pj):
