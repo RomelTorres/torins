@@ -159,8 +159,9 @@ Inspired by [SOMA](https://github.com/Kai-Jungsthoefel/SOMA) by Kai Jungsthöfel
 for designing parts in CadQuery together with a coding agent. Its way of putting the agent next
 to the model, the history you can look back through and restore, measuring, views, one Export
 menu, "use it from another app" and the How it works help shaped the same features in Torins (the
-design only: no SOMA code is used). SOMA builds any part from your words, sketches and photos;
-Torins does one thing, houses from their plans and photos, with tools made for that.
+design only: no SOMA code is used). SOMA builds any part from your words, sketches and photos,
+and even [a furnished flat from a floor plan sketch](https://somacad.app/guides/3d-floor-plan-from-sketch/);
+Torins does one thing, houses from their plans and photos, with tools that measure the plans.
 
 ## License
 
