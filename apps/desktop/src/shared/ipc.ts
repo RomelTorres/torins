@@ -301,6 +301,8 @@ export interface LibraryApi {
 export interface TorinsApi {
   rpc<M extends RpcMethod>(method: M, params: RpcMethods[M][0]): Promise<RpcMethods[M][1]>;
   readFile(path: string): Promise<ArrayBuffer>;
+  /** GPU-compress a downloaded material's maps in the background (KTX2), for its next use. */
+  compressMaterial(dir: string): void;
   app: { get(): Promise<AppState>; set(changes: Partial<AppState>): Promise<AppState> };
   library: LibraryApi;
   /** File-system paths of dropped files (the sandboxed page cannot read File.path). */

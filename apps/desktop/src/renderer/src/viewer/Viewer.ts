@@ -2,6 +2,7 @@
 // Model coordinates (house.json): x east, y north, z up. glTF / three: x, y up, z = -north.
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js";
 import type { House } from "@torins/schema";
@@ -13,13 +14,41 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 
-type AssetFiles = { files: { color: string; normal: string; rough: string }; size_m: [number, number]; avg?: string } | null;
+/** KTX2Loader with its transcoding workers loaded from basis/ktx2-worker.js (made at build time)
+ * instead of a blob: a blob worker inherits the page's Content-Security-Policy, and the
+ * transcoder's Emscripten glue needs eval, which the page does not allow. */
+class FileWorkerKTX2Loader extends KTX2Loader {
+  override init(): Promise<void> {
+    const self = this as unknown as {
+      transcoderPending?: Promise<void>;
+      transcoderBinary: ArrayBuffer;
+      workerConfig: unknown;
+      workerPool: { setWorkerCreator(fn: () => Worker): void };
+    };
+    self.transcoderPending ??= new THREE.FileLoader().setResponseType("arraybuffer").loadAsync("./basis/basis_transcoder.wasm").then((bin) => {
+      self.transcoderBinary = bin as ArrayBuffer;
+      self.workerPool.setWorkerCreator(() => {
+        const worker = new Worker("./basis/ktx2-worker.js");
+        const transcoderBinary = self.transcoderBinary.slice(0);
+        worker.postMessage({ type: "init", config: self.workerConfig, transcoderBinary }, [transcoderBinary]);
+        return worker;
+      });
+    });
+    return self.transcoderPending;
+  }
+}
+
+type Maps = { color: string; normal: string; rough: string };
+/** files: the JPGs; gpu: the same maps GPU-compressed (KTX2), once they exist; dir: the material's folder */
+type AssetFiles = { files: Maps; gpu?: Maps; dir?: string; size_m: [number, number]; avg?: string } | null;
 /** Where the viewer gets real materials and skies (the core finds or downloads them; main reads files). */
 export interface AssetSource {
   local(ids: string[]): Promise<Record<string, AssetFiles>>;
   models(ids: string[]): Promise<Record<string, { gltf: string; files: Record<string, string> } | null>>;
   sky(id?: string): Promise<{ id: string; file: string | null; paint_base: AssetFiles }>;
   read(path: string): Promise<ArrayBuffer>;
+  /** compress the maps of a material without KTX2 yet, for next time */
+  compress?(dir: string): void;
 }
 
 export type V3 = [number, number, number];
@@ -256,6 +285,7 @@ export class Viewer {
     removeEventListener("keyup", this.onKeyUp);
     this.walk.unlock();
     this.tracer?.dispose();
+    this.ktx2?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -386,6 +416,20 @@ export class Viewer {
     });
   }
 
+  private ktx2: KTX2Loader | null = null;
+  /** A KTX2 map: transcoded to the GPU's own compressed format, so it stays small in video memory. */
+  private async compressedTexture(path: string, srgb: boolean): Promise<THREE.Texture> {
+    this.ktx2 ??= new FileWorkerKTX2Loader().detectSupport(this.renderer);
+    const buf = await this.assets!.read(path);
+    const t = await new Promise<THREE.Texture>((ok, bad) => {
+      const late = setTimeout(() => bad(new Error("KTX2 transcoding did not finish in 20 s")), 20000);
+      this.ktx2!.parse(buf, (tex) => (clearTimeout(late), ok(tex)), (e) => (clearTimeout(late), bad(e)));
+    });
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    return t;
+  }
+
   private async texture(path: string, srgb: boolean): Promise<THREE.Texture> {
     const url = URL.createObjectURL(new Blob([await this.assets!.read(path)], { type: "image/jpeg" }));
     try {
@@ -399,7 +443,17 @@ export class Viewer {
   }
 
   private async texSet(f: NonNullable<AssetFiles>): Promise<TexSet> {
+    if (f.gpu) {
+      const gpu = f.gpu;
+      try {
+        const [color, normal, rough] = await Promise.all([this.compressedTexture(gpu.color, true), this.compressedTexture(gpu.normal, false), this.compressedTexture(gpu.rough, false)]);
+        return { color, normal, rough, size: f.size_m, avg: f.avg };
+      } catch (e) {
+        console.warn("KTX2 maps could not be used, the JPGs instead:", e); // eslint-disable-line no-console
+      }
+    }
     const [color, normal, rough] = await Promise.all([this.texture(f.files.color, true), this.texture(f.files.normal, false), this.texture(f.files.rough, false)]);
+    if (!f.gpu && f.dir) this.assets?.compress?.(f.dir);
     return { color, normal, rough, size: f.size_m, avg: f.avg };
   }
 

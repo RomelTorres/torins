@@ -168,6 +168,7 @@ export function House(props: { project: ProjectInfo; onHome: () => void }) {
       models: (ids) => api.rpc("assets.models", { ids }),
       sky: (id) => api.rpc("assets.sky", id ? { sky_id: id } : {}),
       read: (p) => api.readFile(p),
+      compress: (dir) => api.compressMaterial(dir),
     });
     return () => {
       clearTimeout(thumbTimer.current);

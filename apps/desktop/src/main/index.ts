@@ -1,6 +1,6 @@
 // Electron main process: window, the core sidecar, the library of houses, dialogs, the menu,
 // and the IPC the renderer may use.
-import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, shell, utilityProcess, type MenuItemConstructorOptions, type UtilityProcess } from "electron";
 import { existsSync } from "node:fs";
 import { copyFile, readFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, isAbsolute } from "node:path";
@@ -238,6 +238,40 @@ ipcMain.handle("torins:readFile", async (_e, path: string) => {
   const buf = await readFile(path);
   return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
 });
+
+// Materials are GPU-compressed (KTX2) after their first use, one at a time in a utility process:
+// downloaded ones next to their JPGs, built-in ones (the app's folder may be read-only) into
+// <cache>/gpu/<the same path>, where the core looks for them too.
+const compressing = { queue: [] as [string, string][], busy: false, proc: null as UtilityProcess | null };
+function compressNext(): void {
+  if (compressing.busy || !compressing.queue.length) return;
+  compressing.busy = true;
+  const job = compressing.queue[0]!;
+  if (!compressing.proc) {
+    compressing.proc = utilityProcess.fork(join(here, "ktx2.js"), [], { serviceName: "Torins textures", stdio: "ignore" });
+    compressing.proc.on("message", () => {
+      compressing.queue.shift();
+      compressing.busy = false;
+      compressNext();
+    });
+    compressing.proc.on("exit", () => {
+      compressing.proc = null;
+      if (compressing.busy) compressing.queue.shift(); // it died on this one: skip it
+      compressing.busy = false;
+      compressNext();
+    });
+  }
+  compressing.proc.postMessage([job]);
+}
+ipcMain.on("torins:compressMaterial", (_e, dir: string) => {
+  const p = resolve(String(dir));
+  const [starter, cache] = assetDirs() as [string, string];
+  const out = inside(p, cache) ? p : inside(p, starter) ? join(cache, "gpu", relative(starter, p)) : null;
+  if (!out || compressing.queue.some(([d]) => d === p)) return;
+  compressing.queue.push([p, out]);
+  compressNext();
+});
+app.on("will-quit", () => compressing.proc?.kill());
 
 ipcMain.handle("torins:addSourcesDialog", async () => {
   const r = await dialog.showOpenDialog(win!, {

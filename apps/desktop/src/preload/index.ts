@@ -5,6 +5,7 @@ import type { MenuCommand, SidecarNote, TermEvent, TorinsApi } from "../shared/i
 const api: TorinsApi = {
   rpc: (method, params) => ipcRenderer.invoke("torins:rpc", method, params),
   readFile: (path) => ipcRenderer.invoke("torins:readFile", path),
+  compressMaterial: (dir) => ipcRenderer.send("torins:compressMaterial", dir),
   app: {
     get: () => ipcRenderer.invoke("torins:app.get"),
     set: (changes) => ipcRenderer.invoke("torins:app.set", changes),

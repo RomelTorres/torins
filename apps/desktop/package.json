@@ -23,6 +23,8 @@
     "@torins/schema": "0.2.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
+    "jpeg-js": "^0.4.4",
+    "ktx2-encoder": "^0.6.0",
     "lucide-react": "^1.84.0",
     "node-pty": "^1.1.0",
     "react": "^19.3.1",

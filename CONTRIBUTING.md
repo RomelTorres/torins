@@ -112,8 +112,8 @@ Check the agent frames before committing them: the terminal shows whatever Claud
 - [x] M4: parametric stairs and roofs (any right-angled outline)
 - [x] M5: extraction studio: plan tools, `build_from_plan`, photo calibration and edge fitting,
       the Sources view; tested end to end with Claude Code and OpenCode + Qwen
-- [~] M6: realism: real materials, photo mode, furniture, Blender bakes and stills (open: KTX2
-      textures, light in small rooms)
+- [~] M6: realism: real materials, photo mode, furniture, Blender bakes and stills (open: light in
+      small rooms)
 - [~] M8: installers (Linux, macOS, Windows) and releases; open: code signing
 
 ## Code style

@@ -157,6 +157,31 @@ def average_color(d: Path) -> str:
     return _avg_cache[key]
 
 
+def _gpu_dir(d: Path) -> Path:
+    """Where a material's KTX2 copies are: next to its maps, or for the built-in set (whose folder
+    may be read-only) under the cache's gpu/ folder at the same path."""
+    st = starter_dir()
+    if st:
+        try:
+            return cache_dir() / "gpu" / d.resolve().relative_to(st.resolve())
+        except ValueError:
+            pass
+    return d
+
+
+def _gpu_maps(d: Path) -> dict | None:
+    """The KTX2 copies of a material's maps (the desktop app makes them after the material's first
+    use; Blender reads the JPGs)."""
+    out = {}
+    g = _gpu_dir(d)
+    for k in MAPS:
+        jpg, ktx = d / f"{k}.jpg", g / f"{k}.ktx2"
+        if not ktx.is_file() or (jpg.is_file() and ktx.stat().st_mtime < jpg.stat().st_mtime):
+            return None
+        out[k] = str(ktx)
+    return out
+
+
 def local(asset_id: str) -> dict | None:
     """What the viewer and Blender need: the map files, the real size and the average colour."""
     d = material_dir(asset_id)
@@ -167,6 +192,8 @@ def local(asset_id: str) -> dict | None:
         "id": asset_id,
         "dir": str(d),
         "files": {k: str(d / f"{k}.jpg") for k in MAPS},
+        # the same maps GPU-compressed (KTX2, Basis), for the viewer: when all are there and newer
+        **({"gpu": gpu} if (gpu := _gpu_maps(d)) else {}),
         "size_m": m.get("size_m", [1.0, 1.0]),
         "avg": m.get("avg") or average_color(d),
         "name": m.get("name"),

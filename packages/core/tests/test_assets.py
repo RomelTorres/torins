@@ -236,3 +236,29 @@ def test_avif_photos_are_read(tmp_path):
     assert img is not None and img.shape == (40, 60, 3)
     assert abs(int(img[..., 2].mean()) - 200) < 12  # BGR: red in the last channel
     assert guess_kind(f) == "photo"
+
+
+def test_gpu_maps_are_listed_only_when_all_are_there_and_newer(offline):
+    import os
+
+    fake_material(offline / "cache", "polyhaven:old_brick", "Old Brick")
+    d = offline / "cache" / "materials" / "polyhaven" / "old_brick"
+    assert "gpu" not in assets.local("polyhaven:old_brick")
+    for k in ("color", "normal"):
+        (d / f"{k}.ktx2").write_bytes(b"x")
+    assert "gpu" not in assets.local("polyhaven:old_brick")  # one is missing
+    (d / "rough.ktx2").write_bytes(b"x")
+    gpu = assets.local("polyhaven:old_brick")["gpu"]
+    assert set(gpu) == {"color", "normal", "rough"} and gpu["color"].endswith("color.ktx2")
+    t = (d / "color.ktx2").stat().st_mtime
+    os.utime(d / "color.jpg", (t + 10, t + 10))  # the map changed after it was compressed
+    assert "gpu" not in assets.local("polyhaven:old_brick")
+
+
+def test_gpu_maps_of_the_built_in_set_live_in_the_cache(offline):
+    fake_material(offline / "starter", "polyhaven:red_brick_03", "Red Brick 03")
+    g = offline / "cache" / "gpu" / "materials" / "polyhaven" / "red_brick_03"
+    g.mkdir(parents=True)
+    for k in assets.MAPS:
+        (g / f"{k}.ktx2").write_bytes(b"x")
+    assert assets.local("polyhaven:red_brick_03")["gpu"]["normal"] == str(g / "normal.ktx2")

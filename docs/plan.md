@@ -205,11 +205,14 @@ schema has `Material.texture` and `texture_scale_m`, unused so far.
 - **Built-in starter set:** about 25 materials that cover a typical house (white / grey plaster,
   three bricks, render, concrete, two roof tiles, slate, oak / walnut / pine boards, parquet,
   two floor tiles, two wall tiles, carpet, linen, leather, brushed steel, glass) and two or three
-  HDRIs (overcast, sunny, evening). 1K, GPU-compressed (KTX2 / Basis) for the viewer, about
-  30-60 MB in the app. Offline works for a normal house.
+  HDRIs (overcast, sunny, evening). 1K JPGs, about 50 MB in the app. Offline works for a
+  normal house.
 - **On demand:** anything else is downloaded at 1K (2K for photo mode and stills when asked)
   into one cache for all houses (`userData/assets`), with the licence and source URL next to it.
-  KTX2 is made from the JPG / PNG on download; Blender reads the originals.
+  The viewer uses GPU-compressed copies (KTX2: UASTC colour and normal maps, ETC1S roughness;
+  4x less video memory, no decoding), made in a utility process after a material's first use,
+  into the cache (`gpu/` for the built-in set). Not shipped: UASTC is a little bigger than the
+  JPGs, and ETC1S loses the tile joints in the small mip levels. Blender reads the originals.
 - **Paint is not a texture:** a paint is a colour over one shared subtle plaster texture, so the
   existing paints keep working and cost nothing.
 - **Sharing:** Share copies the textures a house uses into the zip (`assets/`), so it opens on a
@@ -314,7 +317,7 @@ lightmap in Cycles (about 35 s for the reference house: one joined object, verti
 surfaces unwrap as whole islands, denoised per island in the core); the live view then draws the
 house from the bake with the sun direct and live, no sky diffuse or headlamp on top, and +1 EV while
 walking. A bake belongs to one exact house file and goes stale with any edit (slider previews stay
-unbaked). Still open in M6: KTX2 compression of the starter set, packaging `resources/assets` into the installers, and the in-depth
+unbaked). Still open in M6: packaging `resources/assets` into the installers, and the in-depth
 test on the reference house. Known e2e flake: once in about four runs the selection jumped from the
 west wall to the roof after the slider undo; not explained yet.
 
