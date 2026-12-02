@@ -101,6 +101,11 @@ try {
     if (w >= 1300) break;
     log(`window is ${w} px wide: resizing`);
     await lockSize();
+    // sway (and Regolith on it) tiles every window and ignores the size an app asks for: float it
+    if (process.env.SWAYSOCK)
+      try {
+        execFileSync("swaymsg", ['[title="· Torins$"] floating enable, resize set 1400 900, move position 0 0'], { stdio: "ignore" });
+      } catch {}
   }
   if (resumeMsg) {
     await page.waitForSelector(tid("house"), { timeout: 120000 });
