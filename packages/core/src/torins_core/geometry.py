@@ -28,7 +28,7 @@ from torins_core.rooms import slabs as room_slabs
 
 # Raise when the same model builds into different shapes (bakes made before are then stale).
 # 2: floors and ceilings reach the walls (rooms.slabs).
-GEOMETRY_VERSION = 10  # 10: a roof trims only walls under it, not those beside or on it; 9: roof windows get their glass from the roof; 8: the house facade material; 7: outside faces with no finish are the facade render; 6: unset doors open into the room, wide ones shut; 2: floors and ceilings reach the walls; 3: terraces too, roofs over any outline; 4: trims under valleys; 5: terraces grow only toward walls, raised floors stand on a plinth
+GEOMETRY_VERSION = 11  # 11: walls under a cross gable rise to it; 10: a roof trims only walls under it, not those beside or on it; 9: roof windows get their glass from the roof; 8: the house facade material; 7: outside faces with no finish are the facade render; 6: unset doors open into the room, wide ones shut; 2: floors and ceilings reach the walls; 3: terraces too, roofs over any outline; 4: trims under valleys; 5: terraces grow only toward walls, raised floors stand on a plinth
 
 TOL = 0.02  # m: endpoint snapping tolerance for wall junctions
 FRAME_W = 0.05  # window/door frame profile width
@@ -888,14 +888,20 @@ def build(house: dict) -> list[Part]:
 
     cutters = []
     under_roof: list[tuple[float, m3.CrossSection]] = []  # per roof: its top, its plan outline
+    roof_low: list[float] = []  # per roof: its lowest point (the eaves)
+    under_space: list[tuple[int, Mesh]] = []  # (roof, the space below one of its faces)
     for ri, rf in enumerate(house.get("roofs", [])):
         whole = Part("roof", rf["id"], "", {"hg_roof_kind": rf.get("kind") or "face"})
         faces = roof_faces(rf)
         plan = m3.CrossSection([[(float(p[0]), float(p[1])) for p in f] for f in faces], m3.FillRule.NonZero)
         under_roof.append((max(float(p[2]) for f in faces for p in f), plan))
+        roof_low.append(min(float(p[2]) for f in faces for p in f))
         for face in faces:
             frf = {**rf, "points": face}
             slab, face_cutters, n = roof_meshes(frf)
+            if rf.get("trims", True):  # the space under this face, kept from the other roofs' cuts
+                fp = np.asarray(face, dtype=np.float64)
+                under_space.append((ri, sweep(fp - n * frf.get("thickness", 0.3), (0, 0, -200))))
             whole.solids.append(slab)
             for mat, tris in roof_part(frf, slab, n).groups.items():
                 for t in tris:
@@ -915,6 +921,16 @@ def build(house: dict) -> list[Part]:
         if pn["id"].startswith("skylight") and pn.get("material") == "glass":
             continue  # a roof window's glass, from before the roof made it itself
         parts.append(panel_part(pn))
+
+    # A roof cuts nothing that another roof covers from above: under a cross gable rising out of
+    # the main roof, the gable wall stays up to the cross gable, not to the main roof's slope.
+    # Only a roof that rises out of the other (its eaves below the other's top) spares it: an
+    # overhang floating above a garage roof does not.
+    spaces = [(ri, sp, bbox(sp)) for ri, sp in under_space]
+    for i, (c, cb, ri) in enumerate(cutters):
+        keep = [m for rj, m, mb in spaces if rj != ri and roof_low[rj] < under_roof[ri][0] - 0.05 and xy_overlap(cb, mb)]
+        if keep:
+            cutters[i] = (subtract(c, keep), cb, ri)
 
     def trim(m: Mesh, foot: list[np.ndarray] | None = None) -> Mesh:
         """Cut what rises above the roofs. A wall is cut only by a roof it stands under: one

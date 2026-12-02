@@ -248,7 +248,10 @@ def finish_check(pj: Project) -> str:
         todo.append(f"furniture: only {len(furnished)} of {len(rooms)} rooms have any. add_furniture_list for the rest")
     if not todo:
         return ""
-    lines = ["[torins] The house stands but is not finished. Before you stop, do:"] + [f"- {t}" for t in todo]
+    lines = [
+        '[torins] The house stands but is not finished. Do these now, in this turn; do not end with them as a "not done yet" list:'
+    ] + [f"- {t}" for t in todo]
+    lines.append("- and whatever your description names that the model still lacks (a canopy, chimney, balcony, cladding)")
     if house:
         lines.append(f"The house as you described it: {house}")
     return "\n".join(lines) + "\n\n"

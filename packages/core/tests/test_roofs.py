@@ -1,5 +1,6 @@
 import math
 
+import numpy as np
 import pytest
 
 from torins_core import geometry, roofs
@@ -105,6 +106,42 @@ def test_a_roof_beside_or_below_a_wall_leaves_it_whole():
     assert walls["house"][:, :, 0].min() == pytest.approx(-0.18)  # with its whole thickness
     assert walls["upper"][:, :, 0].min() == pytest.approx(-0.12)  # the wall standing on the slab
     assert walls["garage"][:, :, 2].max() <= 2.75 - 0.3 + 0.01  # the garage's own wall is trimmed
+
+
+def test_a_gable_wall_under_a_cross_gable_rises_to_it():
+    """A cross gable rising out of the main roof's slope: the wall at its end reaches its ridge,
+    not the main roof's slope behind it."""
+    house = {
+        "schema_version": 2,
+        "name": "Cross gable",
+        "levels": [
+            {
+                "id": "L0",
+                "elevation": 0,
+                "wall_height": 3.0,
+                "walls": [{"id": "west", "start": [0, 0], "end": [0, 10], "thickness": 0.3, "height": 12.0}],
+                "rooms": [{"id": "r", "name": "Room", "polygon": [[0, 0], [10, 0], [10, 10], [0, 10]]}],
+            }
+        ],
+        "roofs": [
+            # main gable, ridge along x at y = 5, 9 m high
+            {
+                "id": "main",
+                "kind": "gable",
+                "outline": [[-0.4, -0.4], [10.4, -0.4], [10.4, 10.4], [-0.4, 10.4]],
+                "eave_z": 3.0,
+                "ridge_z": 8.4,
+            },
+            # cross gable over the south part, ridge along x at y = 2, 6 m high, its gable end at x = -0.5
+            {"id": "cross", "kind": "gable", "outline": [[-0.5, -0.4], [3, -0.4], [3, 4.4], [-0.5, 4.4]], "eave_z": 3.0, "ridge_z": 6.0},
+        ],
+    }
+    model = validate(house).model_dump(mode="json")
+    wall = next(p for p in geometry.build(model) if p.kind == "wall").triangles().reshape(-1, 3)
+    south = wall[wall[:, 1] < 0.5]  # at the south end the main roof is at ~3.5 m, the cross gable at ~3.4
+    mid = wall[np.abs(wall[:, 1] - 2.0) < 0.3]  # under the cross gable's ridge (6 m), above the main slope (~5.4)
+    assert south[:, 2].max() < 4.0
+    assert mid[:, 2].max() > 5.5
 
 
 def test_add_roof_and_stair_tools(tmp_path):
