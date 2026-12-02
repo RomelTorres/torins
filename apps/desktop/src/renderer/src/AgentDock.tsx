@@ -187,6 +187,7 @@ export function AgentDock(props: {
     setBusy(true);
     try {
       let s = sessions.find((x) => x.id === active && x.exited === undefined) ?? sessions.findLast((x) => x.exited === undefined);
+      const fresh = !s;
       if (!s) {
         // this house's own choice, else the app-wide default, else the first one installed
         const want = [settings?.default_agent, app.default_agent].map((id) => agents.find((a) => a.id === id && a.ready)).find(Boolean) ?? agents.find((a) => a.ready);
@@ -196,7 +197,19 @@ export function AgentDock(props: {
       }
       setActive(s.id);
       setCollapsed(false);
-      api.termWrite(s.id, text.replace(/\s*\n\s*/g, " ") + " ");
+      const typed = text.replace(/\s*\n\s*/g, " ") + " ";
+      api.termWrite(s.id, typed);
+      if (fresh) {
+        // an agent that just started may still drop what is typed (Claude Code while it loads):
+        // look for the start of the request on its screen, and type it again if it is not there
+        const probe = typed.replace(/\s+/g, "").slice(0, 16);
+        for (let k = 0; k < 3; k++) {
+          const t0 = Date.now();
+          while (Date.now() - t0 < 4000 && !s.screen.replace(/\s+/g, "").includes(probe)) await sleep(250);
+          if (s.screen.replace(/\s+/g, "").includes(probe) || s.exited !== undefined) break;
+          api.termWrite(s.id, typed);
+        }
+      }
       s.term.scrollToBottom();
       s.term.focus();
       return s.agent.name;
