@@ -154,17 +154,14 @@ other app's changes as they happen.
 
 ## How it works
 
-```
- ┌──────────── Torins (Electron) ─────────────┐
- │ 3D view (three.js) · inspector · history   │        your agent in a terminal
- │ sources · photo mode · agent terminals ────┼──────▶ (Claude Code, OpenCode, …)
- └───────────────┬────────────────────────────┘              │
-                 │ JSON-RPC                                  │ MCP: the torins tools
-         ┌───────▼───────────────────────────────────────────▼───┐
-         │ torins-core (Python): the house model and its checks,  │
-         │ plan and photo tools, geometry and glTF, roofs,        │
-         │ stairs, materials, history (git)                       │
-         └────────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+  app["<b>Torins</b> (Electron)<br>3D view · inspector · history<br>sources · photo mode"]
+  agent["<b>Your agent</b> in a terminal<br>Claude Code, OpenCode, Codex, Gemini CLI"]
+  core["<b>torins-core</b> (Python)<br>the house model and its checks<br>plan and photo tools · geometry and glTF<br>roofs · stairs · materials · history (git)"]
+  app -- "runs" --> agent
+  app -- "JSON-RPC" --> core
+  agent -- "MCP: the Torins tools" --> core
 ```
 
 - **Torins has no AI of its own.** It runs the agent you choose and gives it an MCP server with
