@@ -155,13 +155,13 @@ other app's changes as they happen.
 ## How it works
 
 ```mermaid
-flowchart LR
-  app["<b>Torins</b> (Electron)<br>3D view · inspector · history<br>sources · photo mode"]
-  agent["<b>Your agent</b> in a terminal<br>Claude Code, OpenCode, Codex, Gemini CLI"]
-  core["<b>torins-core</b> (Python)<br>the house model and its checks<br>plan and photo tools · geometry and glTF<br>roofs · stairs · materials · history (git)"]
-  app -- "runs" --> agent
-  app -- "JSON-RPC" --> core
-  agent -- "MCP: the Torins tools" --> core
+flowchart TB
+  app["<b>Torins</b> · the app<br>3D view, sources, history"]
+  agent["<b>Your agent</b><br>Claude Code, OpenCode, …"]
+  core["<b>torins-core</b> · Python<br>the house model, plan tools,<br>geometry, roofs, history"]
+  app -- runs --> agent
+  app -- JSON-RPC --> core
+  agent -- "MCP tools" --> core
 ```
 
 - **Torins has no AI of its own.** It runs the agent you choose and gives it an MCP server with
