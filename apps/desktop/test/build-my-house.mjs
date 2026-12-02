@@ -104,7 +104,7 @@ try {
     // sway (and Regolith on it) tiles every window and ignores the size an app asks for: float it
     if (process.env.SWAYSOCK)
       try {
-        execFileSync("swaymsg", ['[title="· Torins$"] floating enable, resize set 1400 900, move position 0 0'], { stdio: "ignore" });
+        execFileSync("swaymsg", [`[pid=${app.process().pid}] floating enable, resize set 1400 900, move position 0 0`], { stdio: "ignore" });
       } catch {}
   }
   if (resumeMsg) {
@@ -141,13 +141,15 @@ try {
     await page.waitForTimeout(1000);
     const txt = (await termText()).replace(/\s+/g, " ");
     // the folder is the house this run just made: trust it ("Yes" may not be the highlighted choice)
-    if (/trust (this|the) folder|do you trust/i.test(txt) && /Enter to confirm/.test(txt)) {
-      if (/❯\s*(\d\.\s*)?No/.test(txt)) await term("DOWN");
+    // compared without any spaces: a narrow terminal breaks words over lines
+    const bare = txt.replace(/\s+/g, "");
+    if (/trust(this|the)folder|doyoutrust/i.test(bare) && /Entertoconfirm/.test(bare)) {
+      if (/❯(\d\.)?No/.test(bare)) await term("DOWN");
       await page.waitForTimeout(300);
-      if (/❯\s*(\d\.\s*)?Yes/.test((await termText()).replace(/\s+/g, " "))) await term("ENTER");
+      if (/❯(\d\.)?Yes/.test((await termText()).replace(/\s+/g, ""))) await term("ENTER");
       await page.waitForTimeout(1500);
     }
-    asked = /Build my house from these plans/.test(txt);
+    asked = /Build my house from these plans|what you were unsure about/.test(txt); // a long request scrolls in the input box
   }
   if (!asked) throw new Error(`the request never reached ${agent}:\n${await termText()}`);
   await term("ENTER");
