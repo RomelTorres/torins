@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 from pathlib import Path
@@ -51,6 +52,7 @@ def get_markup(pj: Project, number: int | None = None) -> ToolResult:
     return ToolResult(bridge.markup_text(m), images=[img] if img.exists() else [])
 
 
+_RECOMMENDED = re.compile(r"\s*[(\[]?\b(recommended|suggested|empfohlen|recomendad[oa])\b[)\]]?", re.I)
 ASK_WAIT = 600.0  # seconds the card stays up; then the agent goes on with its recommendations
 ASK_PICKUP = 3.0  # an open window takes a request within a poll (0.3 s)
 
@@ -65,7 +67,8 @@ def ask_user(pj: Project, questions: list[dict]) -> ToolResult:
     rest and name them in one sentence when you are done.
 
     questions: [{"question": "...", "options": ["...", "..."], "recommended": 0}], each option a
-    few words; "recommended" is the index of the answer you would pick.
+    few words (or {"label": "...", "description": "..."}); "recommended" is the index of the
+    answer you would pick.
     """
     if not isinstance(questions, list) or not 1 <= len(questions) <= 4:
         raise ToolError("questions: a list of 1 to 4 {'question', 'options', 'recommended'}")
@@ -73,12 +76,26 @@ def ask_user(pj: Project, questions: list[dict]) -> ToolResult:
     for q in questions:
         if not isinstance(q, dict) or not str(q.get("question", "")).strip():
             raise ToolError(f"each question is {{'question': text, 'options': [2-4 texts], 'recommended': index}}, got {q!r}")
-        opts = [" ".join(str(o).split())[:120] for o in q.get("options") or [] if str(o).strip()]
+        opts, notes, rec = [], [], q.get("recommended")
+        for o in q.get("options") or []:
+            # models also send {"label", "description"} and mark their pick in the label
+            label, note = (o.get("label") or o.get("text") or "", o.get("description") or "") if isinstance(o, dict) else (o, "")
+            label = " ".join(str(label).split())
+            if not label:
+                continue
+            m = _RECOMMENDED.search(label)
+            if m:
+                label = (label[: m.start()] + label[m.end() :]).strip(" -–:")
+                if not isinstance(rec, int):
+                    rec = len(opts)
+            opts.append(label[:120])
+            notes.append(" ".join(str(note).split())[:160])
         if not 2 <= len(opts) <= 4:
             raise ToolError(f"question {q['question']!r}: give 2 to 4 options")
-        rec = q.get("recommended")
-        rec = rec if isinstance(rec, int) and 0 <= rec < len(opts) else None
-        qs.append({"question": " ".join(str(q["question"]).split())[:300], "options": opts, "recommended": rec})
+        if isinstance(rec, str):
+            rec = next((i for i, o in enumerate(opts) if o.lower() == rec.strip().lower()), None)
+        rec = rec if isinstance(rec, int) and not isinstance(rec, bool) and 0 <= rec < len(opts) else None
+        qs.append({"question": " ".join(str(q["question"]).split())[:300], "options": opts, "notes": notes, "recommended": rec})
     ask_id = uuid.uuid4().hex[:12]
     req = bridge.request(pj.root, "ask", id=ask_id, questions=qs)
     t0 = time.monotonic()

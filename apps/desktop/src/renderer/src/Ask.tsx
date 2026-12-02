@@ -7,7 +7,7 @@ import { Button, IconButton, cx } from "./ui";
 
 export interface AskSpec {
   id: string;
-  questions: { question: string; options: string[]; recommended: number | null }[];
+  questions: { question: string; options: string[]; notes?: string[]; recommended: number | null }[];
 }
 
 export function AskCard(props: { ask: AskSpec; onAnswer: (answers: (string | null)[]) => void; onDismiss: () => void }) {
@@ -28,7 +28,7 @@ export function AskCard(props: { ask: AskSpec; onAnswer: (answers: (string | nul
           <legend>{q.question}</legend>
           <div className="ask-options">
             {q.options.map((o, k) => (
-              <button type="button" key={k} className={cx("ask-option", pick[i] === k && "on")} aria-pressed={pick[i] === k}
+              <button type="button" key={k} className={cx("ask-option", pick[i] === k && "on")} aria-pressed={pick[i] === k} title={q.notes?.[k] || undefined}
                 data-testid={`ask-${i}-${k}`} onClick={() => set(i, k)}>
                 {o}{q.recommended === k && <small>{t("ask.recommended")}</small>}
               </button>

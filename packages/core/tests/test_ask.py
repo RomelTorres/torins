@@ -63,3 +63,33 @@ def test_no_window_open(pj, monkeypatch):
 def test_bad_questions(pj):
     assert ask(pj, []).is_error
     assert "2 to 4 options" in ask(pj, [{"question": "Q?", "options": ["only one"]}]).text
+
+
+def test_options_as_objects_with_the_pick_in_the_label(pj):
+    seen = {}
+
+    def run():
+        for _ in range(100):
+            reqs = bridge.take_requests(pj.root)
+            if reqs:
+                seen["req"] = reqs[0]
+                bridge.write_answer(pj.root, reqs[0]["id"], [None])
+                return
+            time.sleep(0.05)
+
+    threading.Thread(target=run, daemon=True).start()
+    r = ask(
+        pj,
+        [
+            {
+                "question": "Roof?",
+                "options": [
+                    {"label": "Gable", "description": "two slopes"},
+                    {"label": "Hip roof (recommended)", "description": "four slopes"},
+                ],
+            }
+        ],
+    )
+    q = seen["req"]["questions"][0]
+    assert q["options"] == ["Hip roof", "Gable"][::-1] and q["recommended"] == 1 and q["notes"] == ["two slopes", "four slopes"]
+    assert "use your recommendation" in r.text
