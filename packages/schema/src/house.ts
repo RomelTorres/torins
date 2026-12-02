@@ -264,8 +264,14 @@ export interface Wall {
   trim_to_roof?: boolean;
 }
 export interface WallFinish {
-  left?: string;
-  right?: string;
+  /**
+   * Material of the face left of start→end; unset: the facade render outside, white paint inside
+   */
+  left?: string | null;
+  /**
+   * Material of the face right of start→end; unset: as left
+   */
+  right?: string | null;
 }
 /**
  * This interface was referenced by `undefined`'s JSON-Schema definition
@@ -487,6 +493,12 @@ export interface Meta1 {
  * via the `definition` "WallFinish".
  */
 export interface WallFinish1 {
-  left?: string;
-  right?: string;
+  /**
+   * Material of the face left of start→end; unset: the facade render outside, white paint inside
+   */
+  left?: string | null;
+  /**
+   * Material of the face right of start→end; unset: as left
+   */
+  right?: string | null;
 }

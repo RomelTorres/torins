@@ -255,7 +255,7 @@ def summary(pj: Project) -> ToolResult:
         for w in lv.get("walls", []):
             for side, room in wall_sides(lv, w).items():
                 if room:
-                    faces.setdefault(room, set()).add((w.get("finish") or {}).get(side, "paint_white"))
+                    faces.setdefault(room, set()).add((w.get("finish") or {}).get(side) or "paint_white")
         for r in lv.get("rooms", []):
             area, _ = _area_centroid(r["polygon"])
             lines.append(
@@ -292,7 +292,7 @@ def describe(pj: Project, element_id: str) -> ToolResult:
         out["faces"] = wall_sides(lv, e)
     if coll == "rooms":
         out["walls"] = [
-            {"wall": w["id"], "side": s, "finish": (w.get("finish") or {}).get(s, "paint_white")}
+            {"wall": w["id"], "side": s, "finish": (w.get("finish") or {}).get(s) or "paint_white"}
             for w in lv.get("walls", [])
             for s, r in wall_sides(lv, w).items()
             if r == e["id"]
@@ -364,7 +364,7 @@ def paint_room(pj: Project, room_id: str, material_id: str, surface: str = "wall
                     pieces = [w]
                 for pw in pieces:
                     if any(s_[0] == room_id for s_ in wall_side_spans(lv, pw)[side] if s_[2] - s_[1] > 0.1):
-                        pw.setdefault("finish", {"left": "paint_white", "right": "paint_white"})[side] = material_id
+                        pw.setdefault("finish", {})[side] = material_id
                         n += 1
                 break
     else:
@@ -392,7 +392,7 @@ def set_wall_finish(pj: Project, wall_id: str, side: str, material_id: str) -> T
         chosen = [s for s, r in sides.items() if r == side]
         if not chosen:
             raise ToolError(f"wall {wall_id} does not face room {side!r}; its sides face {sides}")
-    fin = w.setdefault("finish", {"left": "paint_white", "right": "paint_white"})
+    fin = w.setdefault("finish", {})
     for s in chosen:
         fin[s] = material_id
     face = sides[chosen[0]] if len(chosen) == 1 else None

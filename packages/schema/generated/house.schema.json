@@ -1369,8 +1369,8 @@
         "finish": {
           "$ref": "#/$defs/WallFinish",
           "default": {
-            "left": "paint_white",
-            "right": "paint_white"
+            "left": null,
+            "right": null
           }
         },
         "height": {
@@ -1445,18 +1445,34 @@
       "additionalProperties": false,
       "properties": {
         "left": {
-          "default": "paint_white",
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9_\\-]+$",
-          "title": "Left",
-          "type": "string"
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_\\-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Material of the face left of start\u2192end; unset: the facade render outside, white paint inside",
+          "title": "Left"
         },
         "right": {
-          "default": "paint_white",
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9_\\-]+$",
-          "title": "Right",
-          "type": "string"
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_\\-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Material of the face right of start\u2192end; unset: as left",
+          "title": "Right"
         }
       },
       "title": "WallFinish",

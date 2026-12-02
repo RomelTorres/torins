@@ -71,8 +71,10 @@ class Material(_Model):
 
 
 class WallFinish(_Model):
-    left: Id = "paint_white"
-    right: Id = "paint_white"
+    left: Id | None = Field(
+        None, description="Material of the face left of start→end; unset: the facade render outside, white paint inside"
+    )
+    right: Id | None = Field(None, description="Material of the face right of start→end; unset: as left")
 
 
 class Wall(_Model):

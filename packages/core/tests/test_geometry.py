@@ -122,3 +122,10 @@ def test_unfinished_wall_faces_are_render_outside_and_paint_inside():
     assert default_face(w, lv, 1) == "paint_white"
     assert default_face(w, lv, -1) == "plaster_exterior"
     assert default_face(w, {"rooms": []}, -1) == "paint_white"  # no rooms: as before
+
+
+def test_an_unset_wall_finish_stays_unset_through_the_schema():
+    from torins_core.schema import Wall
+
+    w = Wall.model_validate({"id": "w", "start": [0, 0], "end": [4, 0], "thickness": 0.3}).model_dump(mode="json")
+    assert w["finish"] == {"left": None, "right": None}

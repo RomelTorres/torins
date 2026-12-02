@@ -38,7 +38,7 @@ const lock = () =>
 await lock();
 await page.waitForSelector(tid("house"), { timeout: 120000 });
 await page.waitForFunction(() => { let k = 0; window.__viewer?.scene.traverse((o) => { if (o.isMesh) k++; }); return k > 10; }, null, { timeout: 60000 });
-await page.waitForTimeout(5000); // textures and sky
+await page.waitForTimeout(Number(process.env.REC_SETTLE_S || 5) * 1000); // textures and sky (longer when they still download)
 const v = (fn, arg) => page.evaluate(fn, arg);
 const view = (at, look) => v(([a, b]) => window.__viewer.setView(a, b), [at, look]);
 const frames = (name) => {
