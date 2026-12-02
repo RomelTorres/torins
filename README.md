@@ -78,7 +78,7 @@ installed (optional), Torins also bakes daylight into the rooms and renders stil
 
 ## Download
 
-| | |
+| System | Installer |
 |---|---|
 | **Windows** 10 / 11 | [`Torins-…-win-x64.exe`](https://github.com/RomelTorres/torins/releases/latest) |
 | **macOS** (Apple silicon) | [`Torins-…-mac-arm64.dmg`](https://github.com/RomelTorres/torins/releases/latest) |
@@ -119,7 +119,7 @@ sudo apt install ./Torins-*.deb                      # or the deb
 Torins starts the agent you have installed, with your own login and settings. Install at least
 one; Torins finds it by itself.
 
-| Agent | Install | |
+| Agent | Install | Notes |
 |---|---|---|
 | [Claude Code](https://docs.claude.com/en/docs/claude-code) | `npm install -g @anthropic-ai/claude-code` | The best results so far. |
 | [OpenCode](https://opencode.ai) | `npm install -g opencode-ai` | Any provider, local models too (tested with Qwen 3.8 27B). |
@@ -144,7 +144,7 @@ other app's changes as they happen.
 <details open>
 <summary><b>Tips</b></summary>
 
-| | |
+| | How |
 |---|---|
 | **Point instead of describing** | Select something and press **Send to assistant** (<kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>Enter</kbd>), or press **Mark up**, draw on the view, and send the drawing. |
 | **History** | Every change in plain words. Undo and redo work for the agent's edits too; click an entry to see the house as it was then, and **Restore** it if you like. Nothing is lost. |
