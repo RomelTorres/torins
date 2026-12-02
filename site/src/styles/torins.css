@@ -1,0 +1,38 @@
+/* Torins colours and type (the app's tokens: apps/desktop/src/renderer/src/styles/tokens.css) */
+:root {
+  --sl-font: "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --sl-color-accent-low: #3a1a10;
+  --sl-color-accent: #dd7b58;
+  --sl-color-accent-high: #f6d3c4;
+  --sl-color-white: #ece9e4;
+  --sl-color-black: #121416;
+}
+:root[data-theme="light"] {
+  --sl-color-accent-low: #f4ddd3;
+  --sl-color-accent: #b5502f;
+  --sl-color-accent-high: #6e2c17;
+  --sl-color-white: #1d2024;
+  --sl-color-black: #f5f3ef;
+  --sl-color-gray-7: #efece6;
+  --sl-color-gray-6: #e7e3db;
+}
+
+/* home page */
+.hero { padding-bottom: 1rem; }
+.hero img { border-radius: 14px; box-shadow: 0 18px 50px rgb(0 0 0 / 0.22); }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin: 2rem 0; }
+.steps > div { border: 1px solid var(--sl-color-gray-5); border-radius: 12px; padding: 1rem 1.1rem; background: var(--sl-color-gray-7, transparent); }
+.steps b { display: block; font-size: 1.05rem; margin-bottom: 0.3rem; color: var(--sl-color-white); }
+.steps .n { display: inline-grid; place-items: center; width: 1.7rem; height: 1.7rem; border-radius: 99px; background: var(--sl-color-accent); color: var(--sl-color-black); font-weight: 700; margin-right: 0.4rem; }
+.feature { display: grid; grid-template-columns: 1.3fr 1fr; gap: 1.6rem; align-items: center; margin: 2.5rem 0; }
+.feature:nth-of-type(even) { grid-template-columns: 1fr 1.3fr; }
+.feature:nth-of-type(even) > img { order: 2; }
+.feature img { width: 100%; border-radius: 10px; border: 1px solid var(--sl-color-gray-5); }
+.feature h3 { margin-top: 0; }
+@media (max-width: 50rem) {
+  .feature, .feature:nth-of-type(even) { grid-template-columns: 1fr; }
+  .feature:nth-of-type(even) > img { order: 0; }
+}
+.made-by { text-align: center; color: var(--sl-color-gray-3); margin-top: 3rem; font-size: 0.9rem; }
+/* Starlight spaces every block after the first; the grid does the spacing here */
+.steps > div, .feature > * { margin-top: 0 !important; }

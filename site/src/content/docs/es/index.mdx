@@ -1,0 +1,74 @@
+---
+title: Torins
+description: Tu casa en 3D, construida a partir de sus planos y fotos por el agente de IA que ya usas. Recórrela, ilumínala como una foto y cámbiala pidiéndolo.
+template: splash
+hero:
+  title: Tu casa en 3D, construida desde sus planos
+  tagline: Arrastra los planos y unas cuantas fotos. El agente de IA que ya usas construye el modelo. Recórrelo, ilumínalo como una foto y cámbialo pidiéndolo.
+---
+
+import Download from "../../../components/Download.astro";
+
+<Download lang="es" />
+
+<p align="center"><img src="/torins/media/orbit.gif" alt="La casa de ejemplo en Torins, vista desde todos los lados" width="900" /></p>
+
+<div class="steps">
+  <div><b><span class="n">1</span>Arrastra los planos</b>PDFs del arquitecto, el plano en color de una inmobiliaria, una foto con el móvil de un plano en papel, y fotos de la casa.</div>
+  <div><b><span class="n">2</span>Tu agente la construye</b>Claude Code, OpenCode con cualquier modelo (también locales), Codex o Gemini CLI. Torins le da las herramientas para medir los planos.</div>
+  <div><b><span class="n">3</span>Recorre, ilumina, cambia</b>Haz clic en cualquier cosa y di lo que quieres. Cada cambio queda en el historial y se puede deshacer.</div>
+</div>
+
+<div class="feature">
+<img src="/torins/media/agent.gif" alt="Claude Code pinta una pared" />
+<div>
+
+### Cámbiala pidiéndolo
+
+Haz clic en una pared y di «pinta esto de verde salvia», o dibuja sobre la vista y di «aquí un escritorio». El agente edita el modelo y la vista se reconstruye sobre la marcha.
+
+</div>
+</div>
+
+<div class="feature">
+<img src="/torins/media/ask.jpg" alt="Las preguntas del asistente con respuestas para hacer clic" />
+<div>
+
+### Pregunta antes de suponer
+
+Cuando los planos dejan abierto algo importante (una planta, el tejado, dos medidas que no coinciden), el agente pregunta una vez, con respuestas para hacer clic y su sugerencia ya elegida. Luego construye.
+
+</div>
+</div>
+
+<div class="feature">
+<img src="/torins/media/adjust.gif" alt="Un control deslizante alarga la mesa y las sillas se mueven con ella" />
+<div>
+
+### Prueba medidas con un control deslizante
+
+Di «haz ajustable la mesa» y arrastra. Un control puede mover varias cosas a la vez: la mesa crece y las sillas la siguen. Cada prueba es un paso en el historial.
+
+</div>
+</div>
+
+<div class="feature">
+<img src="/torins/media/photo.gif" alt="Modo foto: la luz se va calculando" />
+<div>
+
+### Ilumínala como una foto
+
+El modo foto calcula la vista con trazado de rutas dentro de la app. Con [Blender](https://www.blender.org) instalado (opcional), Torins también hornea la luz del día en las habitaciones y renderiza imágenes.
+
+</div>
+</div>
+
+## Tu agente, tu ordenador
+
+Torins no tiene IA propia. Ejecuta el agente que elijas en un terminal junto a la vista 3D y le da unas 70 herramientas: leer la escala de un plano, encontrar paredes, puertas y ventanas en el dibujo, habitaciones, tejados, escaleras, materiales y muebles, y comparar el modelo con los planos y tus fotos. Las herramientas miden, así que incluso un modelo local pequeño construye una casa.
+
+Todo se queda en tu ordenador. Una casa es una carpeta normal con un modelo JSON y su propio historial.
+
+<Download lang="es" />
+
+<p class="made-by">Hecho por Romel Torres · <a href="https://github.com/RomelTorres/torins">GitHub</a> · English, Deutsch, Español · Linux, macOS, Windows</p>

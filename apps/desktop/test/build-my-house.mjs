@@ -155,6 +155,14 @@ try {
       }
       rmSync(keys);
     }
+    // the assistant's questions (ask_user): log them, look like a person reading, accept the suggestions
+    const askCard = page.locator(tid("ask"));
+    if (await askCard.isVisible().catch(() => false)) {
+      log("ASK CARD:", JSON.stringify(await askCard.innerText().catch(() => "")));
+      await page.waitForTimeout(Number(process.env.ASK_WAIT_S || 15) * 1000);
+      await page.locator(tid("ask-send")).click().catch(() => {});
+      log("answered with the suggestions");
+    }
     const screen = await termText();
     if (screen !== last) { last = screen; quietSince = Date.now(); }
     const flat = screen.replace(/\s+/g, " ");
@@ -167,6 +175,7 @@ try {
   }
   s = await state();
   log("final model", JSON.stringify(s));
+  log("parameters", JSON.stringify(await page.evaluate(async () => ((await window.torins.rpc("model.get", {})).parameters ?? []).map((p) => `${p.name} ${p.value}`)).catch(() => [])));
   log("history", JSON.stringify(await page.evaluate(async () => (await window.torins.rpc("history.log", { limit: 200 })).entries.map((e) => e.message)).catch(() => [])));
   log("terminal", (await termText()).replace(/\s+/g, " ").slice(-1500));
   exportSession();

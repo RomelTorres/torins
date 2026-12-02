@@ -1,0 +1,47 @@
+---
+// One big "Download for <your system>" button: the visitor's OS picks the asset of the latest
+// release (GitHub's API, in the browser). Without JavaScript or when the API fails, the button
+// and the links below go to the releases page.
+interface Props { lang?: "en" | "de" | "es" }
+const { lang = "en" } = Astro.props;
+const T = {
+  en: { for: "Download for", any: "Download", other: "Other systems and all files", free: "Free and open source · MIT" },
+  de: { for: "Herunterladen für", any: "Herunterladen", other: "Andere Systeme und alle Dateien", free: "Kostenlos und quelloffen · MIT" },
+  es: { for: "Descargar para", any: "Descargar", other: "Otros sistemas y todos los archivos", free: "Gratis y de código abierto · MIT" },
+}[lang];
+const releases = "https://github.com/RomelTorres/torins/releases/latest";
+---
+<div class="download" data-for={T.for}>
+  <a class="dl-main" href={releases}><span class="dl-label">{T.any}</span><small class="dl-file"></small></a>
+  <div class="dl-meta"><a href={releases}>{T.other}</a> · <span>{T.free}</span></div>
+</div>
+<script>
+  type Asset = { name: string; browser_download_url: string };
+  const box = document.querySelector<HTMLElement>(".download");
+  const ua = navigator.userAgent;
+  const os = /Windows/.test(ua) ? "Windows" : /Mac OS X|Macintosh/.test(ua) ? "macOS" : /Linux|X11/.test(ua) && !/Android/.test(ua) ? "Linux" : null;
+  const pick: Record<string, RegExp> = { Windows: /win-x64\.exe$/, macOS: /mac-arm64\.dmg$/, Linux: /\.AppImage$/ };
+  if (box && os) {
+    fetch("https://api.github.com/repos/RomelTorres/torins/releases/latest")
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then((rel: { tag_name: string; assets: Asset[] }) => {
+        const a = rel.assets.find((x) => pick[os]!.test(x.name));
+        if (!a) return;
+        const link = box.querySelector<HTMLAnchorElement>(".dl-main")!;
+        link.href = a.browser_download_url;
+        link.querySelector(".dl-label")!.textContent = `${box.dataset.for} ${os}`;
+        link.querySelector(".dl-file")!.textContent = `${rel.tag_name} · ${a.name}`;
+      })
+      .catch(() => {});
+  }
+</script>
+<style>
+  .download { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; margin: 1.5rem 0 0.5rem; }
+  .dl-main { display: inline-flex; flex-direction: column; align-items: center; padding: 0.85rem 2rem; border-radius: 999px;
+    background: var(--sl-color-accent); color: var(--sl-color-black); text-decoration: none; font-weight: 600; font-size: 1.15rem;
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.15); }
+  .dl-main:hover { filter: brightness(1.08); }
+  .dl-file { font-weight: 400; font-size: 0.75rem; opacity: 0.85; }
+  .dl-file:empty { display: none; }
+  .dl-meta { font-size: 0.85rem; color: var(--sl-color-gray-3); }
+</style>

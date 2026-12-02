@@ -1,0 +1,42 @@
+---
+title: Getting started
+description: The sample house, your first house from its plans, and how to check what the agent built.
+---
+
+import { Steps } from "@astrojs/starlight/components";
+
+<Steps>
+
+1. **Look around the sample house.** Start Torins and press **Try the sample house**. Drag to
+   orbit, double-click a floor to walk there, press **Photo** for a path-traced picture.
+
+2. **Make your own.** Press **New house** and drop the floor plans and photos onto the window:
+   PDFs, scans, phone photos, any image format (HEIC and AVIF too).
+
+3. **Ask your agent to build it.** Pick your agent in the dock at the bottom and say *"Build the
+   house from the plans."* It follows the guide Torins gives it: sort the pages, set the scale,
+   walls, doors and windows, rooms, roof, then a check against the photos. When the plans leave
+   something important open, a card asks you with answers to click. A house takes about 15
+   minutes with Claude Code.
+
+4. **Check it.** **Sources** lays the model over each plan and photo. Click anything wrong and
+   tell the agent, or drag wall corners yourself.
+
+</Steps>
+
+## Good to know
+
+- **Point instead of describing.** Select something and press **Send to assistant**
+  (<kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>Enter</kbd>), or press **Mark up**, draw on the view, and
+  send the drawing.
+- **History** lists every change in plain words. Undo and redo work for the agent's edits too.
+  Click an entry to see the house as it was then, and **Restore** it if you like.
+- **Adjust** holds the sliders the agent made for you.
+- **Measure** (<kbd>M</kbd>), **Views** (from above or straight from a side), and **Roof** and
+  **Furniture** to hide what is in the way.
+- **Export** saves the 3D model (GLB, for Blender), a picture, the drawings as PDF, or the whole
+  house as one zip to share.
+- **Language**: English, Deutsch, Español. Torins follows your system; change it under
+  Settings › Language.
+- **Your files**: a house is an ordinary folder (`My house.house/`) with `house.json`, your plans
+  and photos, and a git history. Copy it, back it up, open it in another Torins.

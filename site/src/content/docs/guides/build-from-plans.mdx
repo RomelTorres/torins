@@ -1,0 +1,39 @@
+---
+title: Build a house from its plans
+description: What the agent does with your floor plans, what it asks you, and how to check the result.
+sidebar:
+  order: 1
+---
+
+Torins builds from what you have: an architect's PDF with dimensions, an estate agent's coloured
+plan without any, or a phone photo of a paper plan. Add photos of the outside too; they are how the
+roof, the heights and the windows get checked.
+
+## What the agent does
+
+1. **Sorts the pages.** Each page becomes a floor plan of a level, a section, an elevation, a site
+   plan or something else.
+2. **Sets the scale.** From the dimension lines when the plan has them. Without dimensions it
+   measures something with a known size, a door (about 0.9 m) or a bed (2 m), and checks with a
+   second one.
+3. **Finds the walls, doors and windows in the drawing.** The tools follow the drawn wall lines
+   and turn the gaps in them into openings: a window where glass is drawn across a gap in an
+   outside wall, a door otherwise. A first model takes one step.
+4. **Rooms, roof and stairs.** Rooms are fitted to the walls; the roof goes over the outline; the
+   stairs are checked against the usual building rules.
+5. **Checks against your photos.** The agent fits a camera to each photo and lays the model over
+   it, then corrects what is off.
+
+## When it asks
+
+When the plans leave something open that changes the model a lot (how many storeys, the roof
+shape when no elevation shows it, a drawn size that disagrees with the written one) the agent
+asks once, before it builds. The questions appear over the view with answers to click; its
+suggestion is chosen already, so **Send answers** accepts it. **Something else…** takes your own
+words, and closing the card lets the agent decide.
+
+## Checking the result
+
+Open **Sources**: every plan and photo with the model laid over it. Where a wall is off, drag its
+corner, or click it and tell the agent what is wrong. Everything the agent changed is in
+**History**, and each change can be undone.

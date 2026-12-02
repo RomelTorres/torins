@@ -1,0 +1,52 @@
+---
+title: Install
+description: Download Torins for Windows, macOS or Linux, and install an agent for it to run.
+---
+
+import { Tabs, TabItem, Steps } from "@astrojs/starlight/components";
+import Download from "../../components/Download.astro";
+
+<Download />
+
+The installers carry everything Torins needs, its own Python included. They are not signed yet,
+so the first start takes one extra step.
+
+<Tabs syncKey="os">
+<TabItem label="Windows">
+Download `Torins-…-win-x64.exe` (Windows 10 or 11) and run it. SmartScreen says "Windows
+protected your PC": click **More info**, then **Run anyway**.
+</TabItem>
+<TabItem label="macOS">
+Download `Torins-…-mac-arm64.dmg` (Apple silicon), open it and drag Torins to Applications. Then
+run once in Terminal, or macOS refuses an unsigned app downloaded from the internet:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Torins.app
+```
+</TabItem>
+<TabItem label="Linux">
+The AppImage runs on any x64 distribution; the deb installs on Debian and Ubuntu.
+
+```sh
+chmod +x Torins-*.AppImage && ./Torins-*.AppImage   # Ubuntu 22.04 and later: sudo apt install libfuse2
+sudo apt install ./Torins-*.deb                      # or the deb
+```
+</TabItem>
+</Tabs>
+
+## An agent
+
+Torins starts the agent you have installed, with your own login and settings. Install at least
+one; Torins finds it by itself.
+
+| Agent | Install | Notes |
+|---|---|---|
+| [Claude Code](https://docs.claude.com/en/docs/claude-code) | `npm install -g @anthropic-ai/claude-code` | The best results so far. |
+| [OpenCode](https://opencode.ai) | `npm install -g opencode-ai` | Any provider, local models too (tested with Qwen 3.8 27B). |
+| Codex, Gemini CLI | their usual install | Set up, not tested much yet. |
+
+Without an agent you can still open houses, walk through them, edit by hand in the inspector, and
+use photo mode.
+
+**Blender** is optional. With it installed, Torins bakes daylight into the rooms and renders
+stills.

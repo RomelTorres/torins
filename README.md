@@ -13,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="https://romeltorres.github.io/torins/"><b>Website</b></a> &nbsp;·&nbsp;
   <a href="#download"><b>Download</b></a> &nbsp;·&nbsp;
   <a href="#what-it-does">What it does</a> &nbsp;·&nbsp;
   <a href="#getting-started">Getting started</a> &nbsp;·&nbsp;

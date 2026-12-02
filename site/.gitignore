@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.astro/
+# copied from logo/ and docs/media/ by scripts/assets.mjs
+public/media/
+public/favicon.png
+src/assets/torins-*.png

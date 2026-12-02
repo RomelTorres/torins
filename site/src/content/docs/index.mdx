@@ -1,0 +1,87 @@
+---
+title: Torins
+description: Your house in 3D, built from its floor plans and photos by the AI agent you already use. Walk through it, light it like a photo, and change it by asking.
+template: splash
+hero:
+  title: Your house in 3D, built from its plans
+  tagline: Drop in the floor plans and a few photos. The AI agent you already use builds the model. Walk through it, light it like a photo, and change it by asking.
+---
+
+import Download from "../../components/Download.astro";
+
+<Download />
+
+<p align="center"><img src="/torins/media/orbit.gif" alt="The sample house in Torins, seen from all sides" width="900" /></p>
+
+<div class="steps">
+  <div><b><span class="n">1</span>Drop in the plans</b>PDFs from the architect, an estate agent's coloured plan, a phone photo of a paper one, and pictures of the house.</div>
+  <div><b><span class="n">2</span>Your agent builds it</b>Claude Code, OpenCode with any model (local ones too), Codex or Gemini CLI. Torins gives it the tools to measure the plans.</div>
+  <div><b><span class="n">3</span>Walk, light, change</b>Click anything and say what you want. Every change is in the history and can be undone.</div>
+</div>
+
+<div class="feature">
+<img src="/torins/media/agent.gif" alt="Asking Claude Code to paint a wall" />
+<div>
+
+### Change it by asking
+
+Click a wall and say "paint this sage green", or draw on the view and say "a desk here". The agent edits the model and the view rebuilds as it goes. Every change is in the history, in plain words, and can be undone.
+
+</div>
+</div>
+
+<div class="feature">
+<img src="/torins/media/ask.jpg" alt="The assistant's questions with answers to click" />
+<div>
+
+### It asks before it guesses
+
+When the plans leave something open that matters (a storey, the roof, two sizes that disagree), the agent asks once, with answers to click and its suggestion chosen already. Then it builds.
+
+</div>
+</div>
+
+<div class="feature">
+<img src="/torins/media/adjust.gif" alt="A slider makes the dining table longer and the chairs move along" />
+<div>
+
+### Try sizes with a slider
+
+Say "make the table adjustable" and drag. One slider can move several things: the table grows, its chairs follow. Each try is one step in the history.
+
+</div>
+</div>
+
+<div class="feature">
+<img src="/torins/media/walk.gif" alt="Walking through the house" />
+<div>
+
+### Walk through it
+
+Rooms at eye height, real floor and wall materials (photo-scanned, at their true size), doors and windows where the plan has them. Roofs of any right-angled outline, stairs with landings or winders.
+
+</div>
+</div>
+
+<div class="feature">
+<img src="/torins/media/photo.gif" alt="Photo mode: path-traced light settling" />
+<div>
+
+### Light it like a photo
+
+Photo mode path-traces the view inside the app. With [Blender](https://www.blender.org) installed (optional), Torins also bakes daylight into the rooms and renders stills.
+
+</div>
+</div>
+
+## Your agent, your computer
+
+Torins has no AI of its own. It runs the agent you choose in a terminal beside the 3D view and gives it about 70 tools: reading a plan's scale, finding walls, doors and windows in the drawing, fitting rooms, roofs, stairs, materials and furniture, and checking the model against the plans and your photos. The tools do the measuring, so even a small local model can build a house.
+
+Everything stays on your computer. A house is an ordinary folder with a JSON model and its own history. Only what your agent sends to its own model provider leaves it, and the materials you download from [Poly Haven](https://polyhaven.com) or [ambientCG](https://ambientcg.com).
+
+Already use Claude Desktop, Cursor or VS Code? Torins gives you the entry to paste there, and shows that app's changes as they happen.
+
+<Download />
+
+<p class="made-by">Made by Romel Torres · <a href="https://github.com/RomelTorres/torins">GitHub</a> · English, Deutsch, Español · Linux, macOS, Windows</p>

@@ -1,0 +1,74 @@
+---
+title: Torins
+description: Dein Haus in 3D, gebaut aus seinen Grundrissen und Fotos von dem KI-Agenten, den du schon nutzt. Geh hindurch, beleuchte es wie ein Foto und ändere es, indem du fragst.
+template: splash
+hero:
+  title: Dein Haus in 3D, gebaut aus seinen Plänen
+  tagline: Leg die Grundrisse und ein paar Fotos hinein. Der KI-Agent, den du schon nutzt, baut das Modell. Geh hindurch, beleuchte es wie ein Foto und ändere es, indem du fragst.
+---
+
+import Download from "../../../components/Download.astro";
+
+<Download lang="de" />
+
+<p align="center"><img src="/torins/media/orbit.gif" alt="Das Beispielhaus in Torins, von allen Seiten" width="900" /></p>
+
+<div class="steps">
+  <div><b><span class="n">1</span>Pläne hineinlegen</b>PDFs vom Architekten, der farbige Plan eines Maklers, ein Handyfoto eines Papierplans, und Bilder des Hauses.</div>
+  <div><b><span class="n">2</span>Dein Agent baut es</b>Claude Code, OpenCode mit jedem Modell (auch lokalen), Codex oder Gemini CLI. Torins gibt ihm die Werkzeuge, um die Pläne zu vermessen.</div>
+  <div><b><span class="n">3</span>Durchgehen, beleuchten, ändern</b>Klick etwas an und sag, was du willst. Jede Änderung steht im Verlauf und lässt sich rückgängig machen.</div>
+</div>
+
+<div class="feature">
+<img src="/torins/media/agent.gif" alt="Claude Code streicht eine Wand" />
+<div>
+
+### Ändern, indem du fragst
+
+Klick eine Wand an und sag „streich die salbeigrün“, oder zeichne auf die Ansicht und sag „hier ein Schreibtisch“. Der Agent ändert das Modell, und die Ansicht baut sich dabei neu auf.
+
+</div>
+</div>
+
+<div class="feature">
+<img src="/torins/media/ask.jpg" alt="Die Fragen des Assistenten mit Antworten zum Anklicken" />
+<div>
+
+### Er fragt, bevor er rät
+
+Wenn die Pläne etwas Wichtiges offenlassen (ein Geschoss, das Dach, zwei Maße, die sich widersprechen), fragt der Agent einmal, mit Antworten zum Anklicken und seinem Vorschlag schon ausgewählt. Dann baut er.
+
+</div>
+</div>
+
+<div class="feature">
+<img src="/torins/media/adjust.gif" alt="Ein Schieberegler verlängert den Esstisch, die Stühle rücken mit" />
+<div>
+
+### Maße mit dem Schieberegler ausprobieren
+
+Sag „mach den Tisch verstellbar“ und zieh. Ein Regler kann mehreres zugleich bewegen: Der Tisch wächst, die Stühle rücken mit. Jeder Versuch ist ein Schritt im Verlauf.
+
+</div>
+</div>
+
+<div class="feature">
+<img src="/torins/media/photo.gif" alt="Fotomodus: das Licht wird berechnet" />
+<div>
+
+### Licht wie auf einem Foto
+
+Der Fotomodus berechnet die Ansicht mit Pathtracing direkt in der App. Mit [Blender](https://www.blender.org) (optional) backt Torins auch das Tageslicht in die Räume und rendert Standbilder.
+
+</div>
+</div>
+
+## Dein Agent, dein Computer
+
+Torins hat keine eigene KI. Es startet den Agenten deiner Wahl in einem Terminal neben der 3D-Ansicht und gibt ihm rund 70 Werkzeuge: den Maßstab eines Plans lesen, Wände, Türen und Fenster in der Zeichnung finden, Räume, Dächer, Treppen, Materialien und Möbel, und das Modell mit Plänen und Fotos abgleichen. Die Werkzeuge messen, deshalb baut sogar ein kleines lokales Modell ein Haus.
+
+Alles bleibt auf deinem Computer. Ein Haus ist ein gewöhnlicher Ordner mit einem JSON-Modell und seinem eigenen Verlauf.
+
+<Download lang="de" />
+
+<p class="made-by">Gemacht von Romel Torres · <a href="https://github.com/RomelTorres/torins">GitHub</a> · English, Deutsch, Español · Linux, macOS, Windows</p>
