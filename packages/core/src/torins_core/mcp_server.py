@@ -215,7 +215,8 @@ DORMER_WORDS = ("dormer", "gaube", "buhardilla")
 
 def finish_check(pj: Project) -> str:
     """What a house that stands still lacks before it looks like the house: its facade, the
-    dormers the agent described, furniture. Empty when nothing is missing."""
+    dormers the agent described. Furniture is not on it: the house is for walking through, and
+    furniture comes when the user asks. Empty when nothing is missing."""
     m = pj.load()
     try:
         house = _survey(pj)["house"]
@@ -237,15 +238,6 @@ def finish_check(pj: Project) -> str:
     holes = sum(len(rf.get("holes") or []) for rf in m.get("roofs", []))
     if any(wd in house.lower() for wd in DORMER_WORDS) and not holes:
         todo.append("the dormers you described: add_dormer for each (its front, cheeks, roof and windows in one step)")
-    rooms = [r for lv in m.get("levels", []) for r in lv.get("rooms", []) if r.get("kind") not in ("outdoor", "terrace")]
-    furnished = {f.get("room_id") for lv in m.get("levels", []) for f in lv.get("furniture", []) if f.get("room_id")}
-    if rooms and not any(lv.get("furniture") for lv in m.get("levels", [])):
-        todo.append(
-            f"furniture: none in the {len(rooms)} rooms. It is part of the house, not an extra: add_furniture_list level by level"
-            " (beds, wardrobes, sofa, dining table, kitchen run, bath), as the interior photos show, else as the plan draws it"
-        )
-    elif rooms and furnished and len(furnished) < len(rooms) // 2:
-        todo.append(f"furniture: only {len(furnished)} of {len(rooms)} rooms have any. add_furniture_list for the rest")
     if not todo:
         return ""
     lines = [

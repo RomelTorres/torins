@@ -127,8 +127,6 @@ def test_a_bare_shell_is_not_finished(tmp_path):
     pj.save(m, "bare")
     run = nudged(lambda n, a: ToolResult("said"), pj)
     t = run("say", {"message": "done"}).text
-    assert "set_facade" in t and "furniture" in t and t.endswith("said")
+    assert "set_facade" in t and "furniture" not in t and t.endswith("said")  # empty rooms are fine
     edit.set_facade(pj, "brick_red")
-    t = run("set_notes", {"notes": []}).text
-    assert "set_facade" not in t and "furniture" in t
-    assert "[torins]" not in run("say", {"message": "done"}).text  # twice at most
+    assert "[torins]" not in run("set_notes", {"notes": []}).text  # nothing left once the facade is set

@@ -1087,7 +1087,7 @@ def classify_source(
     if not is_page and t in OUTSIDE_PHOTOS and not d.get("shows"):
         text += "\nThis photo shows the outside: add shows= (the roof, storeys, materials ...) so the build can use it."
     elif not is_page and t == "interior" and not d.get("shows"):
-        text += "\nAdd shows= (which room, sloped ceiling, a dormer niche or roof window, the view, the furniture): it places dormers and furniture."
+        text += "\nAdd shows= (which room, sloped ceiling, a dormer niche or roof window, the view, the furniture): it places dormers."
     left = survey_gaps(ws)
     if left["unsorted"]:
         text += f"\nStill to sort: {', '.join(left['unsorted'][:12])}{' ...' if len(left['unsorted']) > 12 else ''}"
@@ -2593,7 +2593,8 @@ install packages or look for source code. model_schema lists the model's fields.
    frames: kind="windows").
 10. Then the rest from the photos: the facade in one step (set_facade: brick_red, plaster_exterior
    or match_material), single walls that differ (set_wall_finish), roof material, windows and
-   doors as built, porch, balcony, chimney and canopy; interiors and furniture from the interior photos.
+   doors as built, porch, balcony, chimney and canopy, interior finishes from the interior photos.
+   No furniture unless the user asks for it: rooms stay empty to walk through.
    Re-calibrate after big changes. Record assumptions (source / confidence fields, set_notes) and
    say what is uncertain."""
 
