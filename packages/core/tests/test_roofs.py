@@ -174,6 +174,34 @@ def test_a_wall_face_above_a_lower_roof_is_facade():
     assert len(brick) and brick[:, 2].max() > 6.5  # the gable end above the low roof is brick
 
 
+def test_an_upper_storey_does_not_reach_down_to_the_garden():
+    """Ground floor at garden level, a storey above it: the upper walls start at their own floor."""
+    room = {"id": "r", "name": "R", "polygon": [[0, 0], [4, 0], [4, 4], [0, 4]]}
+
+    def level(i, z):
+        return {
+            "id": i,
+            "elevation": z,
+            "wall_height": 2.5,
+            "walls": [{"id": f"{i}_w", "start": [0, 0], "end": [4, 0], "thickness": 0.2}],
+            "rooms": [{**room, "id": f"{i}_r"}],
+        }
+
+    house = {
+        "schema_version": 2,
+        "name": "Two",
+        "ground_elevation": 0.0,
+        "levels": [level("KG", -2.5), level("EG", 0.0), level("OG", 2.75)],
+    }
+    model = validate(house).model_dump(mode="json")
+    low = {p.id: p.triangles().reshape(-1, 3)[:, 2].min() for p in geometry.build(model) if p.kind == "wall"}
+    assert low["OG_w"] > 2.7 and low["EG_w"] > -0.1
+    house["ground_elevation"] = -0.3  # a raised ground floor stands on its plinth
+    model = validate(house).model_dump(mode="json")
+    low = {p.id: p.triangles().reshape(-1, 3)[:, 2].min() for p in geometry.build(model) if p.kind == "wall"}
+    assert low["EG_w"] < -0.25 and low["OG_w"] > 2.7
+
+
 def test_add_roof_and_stair_tools(tmp_path):
     import json
     from pathlib import Path

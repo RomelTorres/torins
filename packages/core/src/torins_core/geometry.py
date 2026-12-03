@@ -28,7 +28,7 @@ from torins_core.rooms import slabs as room_slabs
 
 # Raise when the same model builds into different shapes (bakes made before are then stale).
 # 2: floors and ceilings reach the walls (rooms.slabs).
-GEOMETRY_VERSION = 13  # 13: a roof touching a wall by a sliver does not cut it; 12: dormer roofs spare nothing behind their hole; wall faces above the roofs are facade; 11: walls under a cross gable rise to it; 10: a roof trims only walls under it, not those beside or on it; 9: roof windows get their glass from the roof; 8: the house facade material; 7: outside faces with no finish are the facade render; 6: unset doors open into the room, wide ones shut; 2: floors and ceilings reach the walls; 3: terraces too, roofs over any outline; 4: trims under valleys; 5: terraces grow only toward walls, raised floors stand on a plinth
+GEOMETRY_VERSION = 14  # 14: only a raised ground floor reaches down to the garden, never the storey above one at ground level; 13: a roof touching a wall by a sliver does not cut it; 12: dormer roofs spare nothing behind their hole; wall faces above the roofs are facade; 11: walls under a cross gable rise to it; 10: a roof trims only walls under it, not those beside or on it; 9: roof windows get their glass from the roof; 8: the house facade material; 7: outside faces with no finish are the facade render; 6: unset doors open into the room, wide ones shut; 2: floors and ceilings reach the walls; 3: terraces too, roofs over any outline; 4: trims under valleys; 5: terraces grow only toward walls, raised floors stand on a plinth
 
 TOL = 0.02  # m: endpoint snapping tolerance for wall junctions
 FRAME_W = 0.05  # window/door frame profile width
@@ -880,8 +880,11 @@ def build(house: dict) -> list[Part]:
     # A ground floor raised above the garden (ground_elevation below it) stands on a plinth: its
     # walls and outdoor floors (terraces) reach down to the ground.
     g_z = house.get("ground_elevation")
-    above = [lv["elevation"] for lv in house["levels"] if g_z is not None and lv["elevation"] > g_z + 1e-6]
-    raised = min(above) if above and min(above) - g_z <= 3.5 else None
+    # The lowest level at or above the garden is the ground floor; only it can be raised (a level
+    # right at the garden means the one above it is an upper storey, not a raised ground floor).
+    on_ground = [lv["elevation"] for lv in house["levels"] if g_z is not None and lv["elevation"] > g_z - 1e-6]
+    lowest = min(on_ground) if on_ground else None
+    raised = lowest if lowest is not None and 1e-6 < lowest - g_z <= 3.5 else None
 
     for lv in house["levels"]:
         walls = lv.get("walls", [])

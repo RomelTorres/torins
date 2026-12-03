@@ -454,6 +454,14 @@ def add_furniture(
             if position:  # keep the user's point along the wall
                 along = ((position[0] - px) * dx + (position[1] - py) * dy) / L
                 x, y = x + dx / L * along, y + dy / L * along
+            if _door_in_way(lv, x, y, rotation_deg, W, D):  # slide along the wall, out of the doorway
+                ux, uy = dx / L, dy / L
+                for k in range(1, int(2 * L / 0.2) + 1):
+                    sx = (k // 2 + 1) * 0.2 * (1 if k % 2 else -1)
+                    cx, cy = x + ux * sx, y + uy * sx
+                    if _inside((cx, cy), r["polygon"]) and not _door_in_way(lv, cx, cy, rotation_deg, W, D):
+                        x, y = cx, cy
+                        break
     fid = furniture_id or f"{kind}_{room_id}_{len(lv.get('furniture', [])) + 1}"
     item = {
         "id": fid,
@@ -469,7 +477,41 @@ def add_furniture(
         item["secondary_material"] = secondary_material_id
     lv.setdefault("furniture", []).append(item)
     _save(pj, m, f"Added {label(m, fid)[0].lower()}{label(m, fid)[1:]}", f"add {kind} {fid} to {room_id}")
-    return ToolResult(f"added {fid}: {json.dumps(item)}")
+    door = _door_in_way(lv, x, y, rotation_deg or 0.0, W, D)
+    warn = f" WARNING: it stands in the doorway of {door}; move it (update_element position) so the door stays usable" if door else ""
+    return ToolResult(f"added {fid}: {json.dumps(item)}{warn}")
+
+
+def _door_in_way(lv: dict, x: float, y: float, rot: float, W: float, D: float) -> str | None:
+    """The door whose way through (its width, 0.8 m out on each side of the wall) a piece of
+    furniture centred at (x, y) would stand in."""
+    a = math.radians(rot)
+    ax, ay, bx, by = math.cos(a), math.sin(a), -math.sin(a), math.cos(a)
+    corners = [(x + ax * u + bx * v, y + ay * u + by * v) for u in (-W / 2, W / 2) for v in (-D / 2, D / 2)]
+    walls = {w["id"]: w for w in lv.get("walls", [])}
+    for o in lv.get("openings", []):
+        w = walls.get(o.get("wall_id"))
+        if o.get("type") != "door" or not w:
+            continue
+        (sx, sy), (ex, ey) = w["start"], w["end"]
+        L = math.hypot(ex - sx, ey - sy)
+        if L < 1e-6:
+            continue
+        ux, uy = (ex - sx) / L, (ey - sy) / L
+        cx, cy = sx + ux * o["offset"], sy + uy * o["offset"]
+        hw, hd = o["width"] / 2, 0.8 + w.get("thickness", 0.2) / 2
+        # separating axes: the door zone's two axes and the piece's two
+        zone = [(cx + ux * s1 * hw - uy * s2 * hd, cy + uy * s1 * hw + ux * s2 * hd) for s1 in (-1, 1) for s2 in (-1, 1)]
+        apart = False
+        for px_, py_ in ((ux, uy), (-uy, ux), (ax, ay), (bx, by)):
+            p1 = [px_ * qx + py_ * qy for qx, qy in corners]
+            p2 = [px_ * qx + py_ * qy for qx, qy in zone]
+            if max(p1) <= min(p2) + 0.02 or max(p2) <= min(p1) + 0.02:
+                apart = True
+                break
+        if not apart:
+            return o["id"]
+    return None
 
 
 def update_element(pj: Project, element_id: str, fields: dict) -> ToolResult:
