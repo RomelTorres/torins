@@ -144,6 +144,36 @@ def test_a_gable_wall_under_a_cross_gable_rises_to_it():
     assert mid[:, 2].max() > 5.5
 
 
+def test_a_wall_face_above_a_lower_roof_is_facade():
+    """A higher roof beside a lower one: the end wall between them shows the facade above the
+    lower roof, though rooms lie on both sides of it."""
+    house = {
+        "schema_version": 2,
+        "name": "Step",
+        "facade": "brick_red",
+        "levels": [
+            {
+                "id": "L0",
+                "elevation": 0,
+                "wall_height": 3.0,
+                "walls": [{"id": "step", "start": [4, 0], "end": [4, 8], "thickness": 0.2, "height": 12.0}],
+                "rooms": [
+                    {"id": "a", "name": "A", "polygon": [[0, 0], [4, 0], [4, 8], [0, 8]]},
+                    {"id": "b", "name": "B", "polygon": [[4, 0], [10, 0], [10, 8], [4, 8]]},
+                ],
+            }
+        ],
+        "roofs": [
+            {"id": "high", "kind": "gable", "outline": [[-0.4, -0.4], [4.1, -0.4], [4.1, 8.4], [-0.4, 8.4]], "eave_z": 3.0, "ridge_z": 8.0},
+            {"id": "low", "kind": "gable", "outline": [[4.1, -0.4], [10.4, -0.4], [10.4, 8.4], [4.1, 8.4]], "eave_z": 3.0, "ridge_z": 5.0},
+        ],
+    }
+    model = validate(house).model_dump(mode="json")
+    wall = next(p for p in geometry.build(model) if p.kind == "wall")
+    brick = wall.triangles("brick_red").reshape(-1, 3)
+    assert len(brick) and brick[:, 2].max() > 6.5  # the gable end above the low roof is brick
+
+
 def test_add_roof_and_stair_tools(tmp_path):
     import json
     from pathlib import Path

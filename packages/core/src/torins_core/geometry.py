@@ -28,7 +28,7 @@ from torins_core.rooms import slabs as room_slabs
 
 # Raise when the same model builds into different shapes (bakes made before are then stale).
 # 2: floors and ceilings reach the walls (rooms.slabs).
-GEOMETRY_VERSION = 11  # 11: walls under a cross gable rise to it; 10: a roof trims only walls under it, not those beside or on it; 9: roof windows get their glass from the roof; 8: the house facade material; 7: outside faces with no finish are the facade render; 6: unset doors open into the room, wide ones shut; 2: floors and ceilings reach the walls; 3: terraces too, roofs over any outline; 4: trims under valleys; 5: terraces grow only toward walls, raised floors stand on a plinth
+GEOMETRY_VERSION = 13  # 13: a roof touching a wall by a sliver does not cut it; 12: dormer roofs spare nothing behind their hole; wall faces above the roofs are facade; 11: walls under a cross gable rise to it; 10: a roof trims only walls under it, not those beside or on it; 9: roof windows get their glass from the roof; 8: the house facade material; 7: outside faces with no finish are the facade render; 6: unset doors open into the room, wide ones shut; 2: floors and ceilings reach the walls; 3: terraces too, roofs over any outline; 4: trims under valleys; 5: terraces grow only toward walls, raised floors stand on a plinth
 
 TOL = 0.02  # m: endpoint snapping tolerance for wall junctions
 FRAME_W = 0.05  # window/door frame profile width
@@ -827,6 +827,47 @@ def panel_part(pn) -> Part:
 # --------------------------------------------------------------------------- the house
 
 
+def _open_air_faces(wp: Part, w: dict, faces: list[np.ndarray], facade: str) -> None:
+    """Faces painted as inside (a room behind them) that look out above the roofs (the end wall of
+    a higher gable standing over a lower roof) are the facade there."""
+    if not faces or any((w.get("finish") or {}).values()):
+        return
+    for mat in ("paint_white", WALL_EDGE):
+        if mat in wp.groups:
+            _to_facade(wp, mat, faces, facade)
+
+
+def _to_facade(wp: Part, mat: str, faces: list[np.ndarray], facade: str) -> None:
+    tris = np.concatenate(wp.groups[mat])
+    nrm, _ = tri_frames(tris)
+
+    def top(q) -> float | None:
+        tops = []
+        for f in faces:
+            if point_in_poly(q[:2], f[:, :2]):
+                n = np.cross(f[1] - f[0], f[2] - f[0])
+                if abs(n[2]) > 1e-9:
+                    tops.append(f[0, 2] - (n[0] * (q[0] - f[0, 0]) + n[1] * (q[1] - f[0, 1])) / n[2])
+        return max(tops) if tops else None
+
+    out = np.zeros(len(tris), dtype=bool)
+    for i, t in enumerate(tris):
+        if abs(nrm[i, 2]) > 0.3:  # tops and bottoms stay
+            continue
+        for v in t:  # a corner out in the open air beside the face (straddling the roof line counts)
+            q = v + nrm[i] * 0.3
+            z = top(q)
+            if z is not None and q[2] > z + 0.05:
+                out[i] = True
+                break
+    if out.any():
+        if (~out).any():
+            wp.groups[mat] = [tris[~out]]
+        else:
+            del wp.groups[mat]
+        wp.add(facade, tris[out])
+
+
 def build(house: dict) -> list[Part]:
     """All parts of a (validated, defaults-filled) house model dict."""
     parts: list[Part] = []
@@ -889,6 +930,7 @@ def build(house: dict) -> list[Part]:
     cutters = []
     under_roof: list[tuple[float, m3.CrossSection]] = []  # per roof: its top, its plan outline
     roof_low: list[float] = []  # per roof: its lowest point (the eaves)
+    top_faces: list[np.ndarray] = []  # every roof face's top surface
     under_space: list[tuple[int, Mesh]] = []  # (roof, the space below one of its faces)
     for ri, rf in enumerate(house.get("roofs", [])):
         whole = Part("roof", rf["id"], "", {"hg_roof_kind": rf.get("kind") or "face"})
@@ -896,10 +938,12 @@ def build(house: dict) -> list[Part]:
         plan = m3.CrossSection([[(float(p[0]), float(p[1])) for p in f] for f in faces], m3.FillRule.NonZero)
         under_roof.append((max(float(p[2]) for f in faces for p in f), plan))
         roof_low.append(min(float(p[2]) for f in faces for p in f))
+        top_faces += [np.asarray(f, dtype=np.float64) for f in faces]
         for face in faces:
             frf = {**rf, "points": face}
             slab, face_cutters, n = roof_meshes(frf)
-            if rf.get("trims", True):  # the space under this face, kept from the other roofs' cuts
+            if rf.get("trims", True) and not rf.get("dormer"):  # the space under this face, kept from the
+                # other roofs' cuts (a dormer has its hole for that: behind it, its roof lies on the main one)
                 fp = np.asarray(face, dtype=np.float64)
                 under_space.append((ri, sweep(fp - n * frf.get("thickness", 0.3), (0, 0, -200))))
             whole.solids.append(slab)
@@ -940,13 +984,14 @@ def build(house: dict) -> list[Part]:
         ok = set(range(len(under_roof)))
         if foot is not None:
             wf = m3.CrossSection([[(float(p[0]), float(p[1])) for p in foot]], m3.FillRule.NonZero)
-            ok = {i for i, (top, plan) in enumerate(under_roof) if top > b[0][2] + 0.1 and (wf ^ plan).area() > 1e-3}
+            ok = {i for i, (top, plan) in enumerate(under_roof) if top > b[0][2] + 0.1 and (wf ^ plan).area() > max(1e-3, 0.1 * wf.area())}
         hits = [c for c, cb, ri in cutters if ri in ok and xy_overlap(b, cb)]
         return subtract(m, hits) if hits else m
 
     for w, lv, m, foot in walls_m:
         tm = trim(m, foot) if w.get("trim_to_roof", True) else m
         wp = wall_part(w, lv, tm, house.get("facade"))
+        _open_air_faces(wp, w, top_faces, house.get("facade") or "plaster_exterior")
         wp.solids.append(tm)
         parts.append(wp)
     for r, lv, m in floors:
